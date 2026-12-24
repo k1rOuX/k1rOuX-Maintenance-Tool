@@ -1,2 +1,6 @@
-PyQt5==5.15.*
-PyInstaller>=6,<7
+# versions identiques à celles du PC où la compilation fonctionne
+PyQt5==5.15.6
+PyQt5-Qt5==5.15.2
+PyQt5_sip==12.20.2
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
