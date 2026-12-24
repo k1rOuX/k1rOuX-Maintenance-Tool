@@ -71,6 +71,74 @@ def lire_tableau_winget(lignes):
     return paquets
 
 
+def classer_sfc(journal, tourne=False):
+    """Résultat d'après les lignes [SR] de CBS.log, écrites en anglais quelle que soit
+    la langue de Windows. None si le journal ne permet pas de conclure."""
+    sr = [l.split("[SR]", 1)[1].strip() for l in journal.splitlines() if "[SR]" in l]
+    if any(l.startswith("Cannot repair member file") for l in sr):
+        return "sfc_non_repare"
+    if tourne:  # journal archivé pendant l'analyse : une partie des lignes manque
+        return None
+    nombres = [int(m.group(1)) for m in (re.match(r"Repairing (\d+) components", l)
+                                         for l in sr) if m]
+    if any(l.startswith(("Repaired file", "Repairing corrupted file")) for l in sr) or any(nombres):
+        return "sfc_repare"
+    # « Repairing 0 components / Repair complete » termine aussi une analyse saine
+    if 0 in nombres and any(l.startswith("Repair complete") for l in sr):
+        return "sfc_ok"
+    return None
+
+
+# complément quand le journal ne dit rien : messages français ou anglais de sfc
+MESSAGES_SFC = (
+    (r"repair pending|réparation système en attente", "sfc_attente"),
+    (r"could not (perform|start)|n.a pas (pu|réussi à) (démarrer|exécuter|effectuer)",
+     "sfc_impossible"),
+    (r"unable to fix|pas (réussi à|pu) (tous |toutes )?(les |en )?(réparer|corriger)",
+     "sfc_non_repare"),
+    (r"successfully repaired|a pu les réparer|les a réparés", "sfc_repare"),
+    (r"did not find any integrity violations|aucune violation d.intégrité", "sfc_ok"),
+)
+
+
+def taille_fichier(chemin):
+    try:
+        return os.path.getsize(chemin)
+    except OSError:
+        return 0
+
+
+def lire_depuis(chemin, debut):
+    """Retourne (texte ajouté depuis la position « debut », journal archivé entre-temps)."""
+    try:
+        with open(chemin, "rb") as fichier:
+            tourne = fichier.seek(0, os.SEEK_END) < debut
+            fichier.seek(0 if tourne else debut)
+            return fichier.read().decode("utf-8", errors="replace"), tourne
+    except OSError:
+        return "", False
+
+
+# codes de retour de winget (AppInstallerErrors.h) et de Windows Installer
+REDEMARRAGE_APRES = {0x8A150109, 0x8A15010B, 3010, 1641}  # réussi, à terminer au redémarrage
+DEJA_INSTALLE = {0x8A15010D, 0x8A15010E}
+CONSEILS_CODES = {
+    0x8A15010A: "conseil_redemarrer", 0x8A150101: "conseil_fermer",
+    0x8A150103: "conseil_fermer", 0x8A150111: "conseil_fermer",
+    0x8A150102: "conseil_en_cours", 0x8A150105: "conseil_disque",
+}
+
+
+def versions_inconnues(lignes):
+    """Nombre de logiciels que winget ne liste pas faute de version déterminable."""
+    for ligne in lignes:
+        if "--include-unknown" in ligne:
+            nombre = re.search(r"\d+", ligne)
+            if nombre:
+                return int(nombre.group())
+    return 0
+
+
 # messages de winget en français ou en anglais -> clé du conseil
 CONSEILS = (
     (r"technologie d.installation|install(ation|er)? technology", "conseil_technologie"),
@@ -414,7 +482,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         if resultat is None:
             self.partiel = True  # affiché ⚠️
             return False, t(self.langue, "analyse_annulee")
-        dossiers, fichiers, candidats = resultat
+        dossiers, fichiers, candidats, (refus, erreurs, exemples) = resultat
         self.gros_fichiers = candidats
         lignes = [t(self.langue, "space_resume")]
         disque = shutil.disk_usage(racine)
@@ -427,6 +495,12 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             lignes.append("▸ " + t(self.langue, titre))
             lignes += [f"{i:>2}.  {taille_lisible(o, self.langue):>10}   {p}"
                        for i, (o, p) in enumerate(heapq.nlargest(n, liste), 1)]
+        if refus:
+            lignes.append("🔵 " + t(self.langue, "space_refus", n=refus))
+        if erreurs:
+            self.partiel = True
+            lignes.append("🟠 " + t(self.langue, "space_partiel", n=erreurs))
+            lignes += ["    " + chemin for chemin in exemples]
         lignes.append(t(self.langue, "lectures", n=lecteurs))
         return True, "\n".join(lignes)
 
@@ -468,19 +542,22 @@ catch { "dns|www.microsoft.com|0|-1" }"""
 
     def check_updates(self):
         code, lignes = self._winget()
+        inconnues = versions_inconnues(lignes)
+        note = [t(self.langue, "maj_inconnues", n=inconnues)] if inconnues else []
         self.maj_disponibles = any(l.startswith("----------") for l in lignes)
         if not self.maj_disponibles:
             if code != 0:
                 return False, "\n".join(lignes)
-            return True, t(self.langue, "maj_non")
+            # le message de winget reste visible : rien n'est conclu sans lui
+            return True, "\n".join([t(self.langue, "maj_non")] + note + lignes)
         self.rapport = "===== winget upgrade =====\n" + "\n".join(lignes)
         paquets = self.paquets = lire_tableau_winget(lignes)
         if not paquets:  # format inattendu : on montre la sortie brute
-            return True, "\n".join([t(self.langue, "maj_oui")] + lignes)
+            return True, "\n".join([t(self.langue, "maj_illisible")] + lignes)
         resume = [t(self.langue, "maj_nombre", n=len(paquets))]
         resume += [f"•  {nom[:38]:<38}  {ancienne}  →  {nouvelle}"
                    for nom, _, ancienne, nouvelle in paquets]
-        return True, "\n".join(resume + [t(self.langue, "rapport")])
+        return True, "\n".join(resume + note + [t(self.langue, "rapport")])
 
     def update_all(self):
         """Un logiciel à la fois : avancement visible et arrêt possible entre deux."""
@@ -494,12 +571,16 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         if self.selection is not None:
             paquets = [p for p in paquets if p[1] in self.selection]
         self.paquets = tous
+        if not tous and traits:  # un tableau est là, mais il n'a pas pu être lu
+            self.partiel = True
+            return False, "\n".join([t(self.langue, "maj_illisible")] + lignes)
         if not paquets:
             self.maj_disponibles = bool(tous)
             return code == 0, "\n".join(lignes) if code else t(self.langue, "maj_non")
 
         avancer, total = self.progress, len(paquets)
         reussis, echecs, journal, faits = 0, [], [], set()
+        a_redemarrer, identifiants_echecs = [], {}
         for i, (nom, ident, ancienne, nouvelle) in enumerate(paquets):
             if self.arret():
                 break
@@ -518,26 +599,50 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             avancer(int((i + 1) * 100 / total))
             duree = "{}:{:02d}".format(*divmod(int(time.monotonic() - debut), 60))
             journal.append(f"===== {nom} (code {code & 0xFFFFFFFF:#010x}) =====\n" + "\n".join(sortie))
-            if code == 0:
+            resultat = code & 0xFFFFFFFF
+            if code == 0 or resultat in DEJA_INSTALLE:
                 reussis += 1
                 faits.add(ident)
                 self.log(f"✅ {nom}  ({duree})")
+            elif resultat in REDEMARRAGE_APRES:
+                reussis += 1
+                faits.add(ident)
+                a_redemarrer.append(nom)
+                self.log(f"✅ {nom}  ({duree})\n💡 " + t(self.langue, "redemarrage"))
             else:
                 echecs.append(nom)
+                identifiants_echecs[ident] = nom
                 raison = sortie[-1] if sortie else f"code {code & 0xFFFFFFFF:#010x}"
                 texte = "\n".join(sortie)
-                conseil = next(("\n💡 " + t(self.langue, cle) for motif, cle in CONSEILS
-                                if re.search(motif, texte, re.IGNORECASE)), "")
+                cle_code = CONSEILS_CODES.get(resultat)
+                conseil = "\n💡 " + t(self.langue, cle_code) if cle_code else next(
+                    ("\n💡 " + t(self.langue, cle) for motif, cle in CONSEILS
+                     if re.search(motif, texte, re.IGNORECASE)), "")
                 self.log(f"❌ {nom}  ({duree})\n{raison}{conseil}")
 
         self.rapport = "\n".join(journal)
+        probables = self._disparus(identifiants_echecs)
         restants = total - reussis - len(echecs)
         self.paquets = [p for p in tous if p[1] not in faits]
         self.maj_disponibles = bool(self.paquets)
         resume = [t(self.langue, "maj_bilan", ok=reussis, ko=len(echecs), r=restants)]
         resume += ["❌ " + nom for nom in echecs]
+        resume += ["💡 " + t(self.langue, "maj_verifier", nom=nom) for nom in probables]
+        if a_redemarrer:
+            resume.append("🔵 " + t(self.langue, "redemarrage") + " " + ", ".join(a_redemarrer))
         self.partiel = bool(echecs and reussis)
         return not echecs, "\n".join(resume)
+
+    def _disparus(self, echecs):
+        """Logiciels signalés en échec que winget ne propose pourtant plus."""
+        if not echecs or self.arret():
+            return []
+        code, lignes = self._winget()
+        restants = lire_tableau_winget(lignes)
+        if code != 0 or not restants:  # vérification non concluante
+            return []
+        presents = {p[1] for p in restants}
+        return [nom for ident, nom in echecs.items() if ident not in presents]
 
     def run_dism(self):
         for etape in ("CheckHealth", "ScanHealth", "RestoreHealth"):
@@ -567,9 +672,19 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         return True, suite + resume
 
     def run_sfc(self):
+        journal = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                               "Logs", "CBS", "CBS.log")
+        debut = taille_fichier(journal)
         # sfc écrit en UTF-16 quand sa sortie est redirigée
         code, sortie = self._executer(["sfc", "/scannow"], "utf-16-le")
-        return code == 0, t(self.langue, "termine", nom="SFC", code=code) + "\n" + sortie
+        cle = classer_sfc(*lire_depuis(journal, debut))
+        if cle is None:
+            cle = next((c for motif, c in MESSAGES_SFC
+                        if re.search(motif, sortie, re.IGNORECASE)), "sfc_inconnu")
+        self.partiel = cle == "sfc_inconnu"  # affiché ⚠️, jamais « tout va bien »
+        ok = cle in ("sfc_ok", "sfc_repare")
+        return ok, "\n".join([t(self.langue, cle),
+                              t(self.langue, "termine", nom="SFC", code=code), sortie])
 
     def create_restore_point(self):
         script = ("$ErrorActionPreference='Stop'; "

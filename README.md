@@ -43,6 +43,8 @@ Each step can also be run on its own. **Stop after current step** does not inter
 
 **DISM and SFC** are mainly useful for corrupted files or strange bugs. They can take a long time. Do not interrupt them: the application blocks closing and automatic sleep while they run. It cannot prevent a forced shutdown or a power cut.
 
+SFC results are read from Windows' log (`CBS.log`), so they are understood whatever the language of Windows: healthy, repaired, not repaired, or unrecognised.
+
 If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first.
 
 #### Tools

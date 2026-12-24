@@ -3,6 +3,7 @@ import json
 import os
 import struct
 import sys
+import tempfile
 import unittest
 from string import Formatter
 from unittest import mock
@@ -15,6 +16,7 @@ import extras
 import langues
 import maj
 import orphelins
+import parcours
 import reglages
 import smart
 
@@ -32,6 +34,115 @@ class Winget(unittest.TestCase):
                   "7-Zip      7zip.7zip   23.01    24.00      winget"]
         self.assertEqual(core.lire_tableau_winget(lignes),
                          [("7-Zip", "7zip.7zip", "23.01", "24.00")])
+
+
+def tableau(entete, *lignes):
+    return [entete, "-" * len(entete)] + list(lignes)
+
+
+def colonnes(*valeurs, largeurs):
+    return "".join(v.ljust(n) for v, n in zip(valeurs, largeurs)).rstrip()
+
+
+class TableauxWinget(unittest.TestCase):
+    # sortie réelle d'un Windows 11 en français
+    FRANCAIS = [
+        "Nom                                         ID                    Version  Disponible Source",
+        "-" * 92,
+        "Miniforge3 26.3.2-3 (Python 3.13.13 64-bit) CondaForge.Miniforge3 26.3.2-3 26.11.0-0  winget",
+        "PawnIO                                      namazso.PawnIO        2.0.1.0  2.2.0      winget",
+        "Winaero Tweaker                             winaero.tweaker       1.40.0.0 1.65.0.0   winget",
+        "3 mises à niveau disponibles.",
+        "2 package(s) a(ont) des numéros de version qui ne peuvent pas être déterminés. "
+        "Utilisez --include-unknown pour afficher tous les résultats."]
+
+    def test_francais_reel(self):
+        paquets = core.lire_tableau_winget(self.FRANCAIS)
+        self.assertEqual([p[1] for p in paquets],
+                         ["CondaForge.Miniforge3", "namazso.PawnIO", "winaero.tweaker"])
+        self.assertEqual(paquets[0][0], "Miniforge3 26.3.2-3 (Python 3.13.13 64-bit)")
+        self.assertEqual(core.versions_inconnues(self.FRANCAIS), 2)
+
+    def test_anglais_identifiant_long_et_version_inconnue(self):
+        n = (20, 45, 10, 11)
+        lignes = tableau(
+            colonnes("Name", "Id", "Version", "Available", "Source", largeurs=n),
+            colonnes("My Long App Name", "Publisher.AVeryLongPackageIdentifier.Desk…",
+                     "Unknown", "3.0", "winget", largeurs=n),
+            "1 upgrades available.")
+        self.assertEqual(core.lire_tableau_winget(lignes),
+                         [("My Long App Name", "Publisher.AVeryLongPackageIdentifier.Desk…",
+                           "Unknown", "3.0")])
+        self.assertEqual(core.versions_inconnues(lignes), 0)
+
+    def test_tableau_vide_ou_absent(self):
+        self.assertEqual(core.lire_tableau_winget(self.FRANCAIS[:2]), [])
+        self.assertEqual(core.lire_tableau_winget(
+            ["No installed package found matching input criteria."]), [])
+
+    def _mettre_a_jour(self, code_paquet, apres=None):
+        """Simule winget : liste, mise à jour de PawnIO, puis vérification."""
+        coeur = core.CoreMaintenance(log=lambda message: None, langue="fr")
+        coeur.selection = {"namazso.PawnIO"}
+        reponses = [(0, self.FRANCAIS), (code_paquet, ["..."]), (0, apres or self.FRANCAIS)]
+        with mock.patch.object(coeur, "_winget", side_effect=reponses):
+            return coeur.update_all()
+
+    def test_code_redemarrage_compte_comme_reussi(self):
+        for code in (0x8A150109, 3010, -1978334967):  # le même code, signé ou non
+            ok, message = self._mettre_a_jour(code)
+            self.assertTrue(ok, hex(code & 0xFFFFFFFF))
+            self.assertIn("🔵", message)
+
+    def test_echec_disparu_de_la_liste(self):
+        sans_pawnio = [l for l in self.FRANCAIS if "PawnIO" not in l]
+        ok, message = self._mettre_a_jour(1, sans_pawnio)
+        self.assertFalse(ok)
+        self.assertIn("à vérifier", message)
+        self.assertNotIn("à vérifier", self._mettre_a_jour(1)[1])
+
+
+def ligne_sr(texte):
+    return f"2026-12-24 20:53:39, Info                  CSI    000002a1 [SR] {texte}\n"
+
+
+class Sfc(unittest.TestCase):
+    # fin réelle du journal d'une analyse saine
+    SAIN = "".join(map(ligne_sr, (
+        "Verifying 66 components", "Beginning Verify and Repair transaction", "Verify complete",
+        "Repairing 0 components", "Beginning Verify and Repair transaction", "Repair complete")))
+
+    def test_classement(self):
+        repare = ligne_sr('Repairing corrupted file "a.dll" from store')
+        perdu = ligne_sr('Cannot repair member file [l:7]"url.dll" of X')
+        self.assertEqual(core.classer_sfc(self.SAIN), "sfc_ok")
+        self.assertEqual(core.classer_sfc(repare + self.SAIN), "sfc_repare")
+        self.assertEqual(core.classer_sfc(ligne_sr("Repairing 2 components")), "sfc_repare")
+        self.assertEqual(core.classer_sfc(repare + perdu), "sfc_non_repare")
+
+    def test_jamais_sain_sans_preuve(self):
+        self.assertIsNone(core.classer_sfc(""))
+        self.assertIsNone(core.classer_sfc(ligne_sr("Verify complete")))  # interrompu
+        self.assertIsNone(core.classer_sfc(self.SAIN, tourne=True))
+
+    def test_lecture_des_seules_lignes_nouvelles(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "CBS.log")
+            with open(chemin, "wb") as f:
+                f.write(b"ancien\n")
+            debut = core.taille_fichier(chemin)
+            with open(chemin, "ab") as f:
+                f.write(b"nouveau\n")
+            self.assertEqual(core.lire_depuis(chemin, debut), ("nouveau\n", False))
+            self.assertTrue(core.lire_depuis(chemin, 1000)[1])
+
+
+class ElementsNonLus(unittest.TestCase):
+    def test_comptage(self):
+        releve = parcours.Releve()
+        for erreur in (PermissionError(), FileNotFoundError(), OSError("lecture")):
+            releve.non_lu("x", erreur)
+        self.assertEqual((releve.refus, releve.erreurs, releve.exemples), (1, 1, ["x"]))
 
 
 class Protections(unittest.TestCase):
@@ -120,7 +231,10 @@ class Traductions(unittest.TestCase):
         cles = ["op_winsxs", "aide_winsxs", "avis_winsxs", "resetbase", "avis_resetbase",
                 "confirmer_resetbase", "winsxs_gain", "exporter", "importer",
                 "export_ok", "import_confirmer", "import_ok", "import_erreur",
-                "grav_2", "grav_3"]
+                "grav_2", "grav_3", "sfc_ok", "sfc_repare", "sfc_non_repare", "sfc_attente",
+                "sfc_impossible", "sfc_inconnu", "maj_illisible", "maj_inconnues",
+                "maj_verifier", "conseil_redemarrer", "conseil_fermer", "conseil_en_cours",
+                "conseil_disque", "space_refus", "space_partiel"]
         cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
         for cle in cles:
             attendus = champs(langues.TEXTES[cle][0])

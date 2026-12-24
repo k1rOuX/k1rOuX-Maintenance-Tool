@@ -43,6 +43,8 @@ Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cour
 
 **DISM et SFC** sont surtout utiles en cas de fichiers corrompus ou de bugs étranges. Ils peuvent durer longtemps. Ne les interrompez pas : l'application bloque sa fermeture et la mise en veille automatique pendant leur exécution. Elle ne peut pas empêcher un arrêt forcé ni une coupure de courant.
 
+Le résultat de SFC est lu dans le journal de Windows (`CBS.log`), donc compris quelle que soit la langue de Windows : sain, réparé, non réparé ou non reconnu.
+
 Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données.
 
 ### Outils

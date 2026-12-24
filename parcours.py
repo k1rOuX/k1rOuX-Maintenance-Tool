@@ -16,6 +16,17 @@ class Releve:
         self.tailles = ({}, {})  # dossiers de niveau 1 et 2 : {chemin: octets}
         self.fichiers, self.candidats = [], []
         self.octets = 0
+        self.refus, self.erreurs, self.exemples = 0, 0, []  # éléments non lus
+
+    def non_lu(self, chemin, erreur):
+        if isinstance(erreur, FileNotFoundError):
+            return  # disparu pendant l'analyse : normal
+        if isinstance(erreur, PermissionError):
+            self.refus += 1
+            return
+        self.erreurs += 1
+        if len(self.exemples) < 3:
+            self.exemples.append(chemin)
 
 
 def garder(tas, element, limite):
@@ -30,7 +41,8 @@ def lire_dossier(chemin, parents, releve, supprimable):
     """parents : dossiers suivis contenant celui-ci. Retourne ses sous-dossiers."""
     try:
         entrees = list(os.scandir(chemin))
-    except OSError:
+    except OSError as erreur:
+        releve.non_lu(chemin, erreur)
         return []
     suivants, total = [], 0
     for e in entrees:
@@ -53,8 +65,8 @@ def lire_dossier(chemin, parents, releve, supprimable):
             if ((len(releve.candidats) < 100 or element > releve.candidats[0])
                     and supprimable(e.path)):
                 garder(releve.candidats, element, 100)
-        except OSError:
-            pass
+        except OSError as erreur:
+            releve.non_lu(e.path, erreur)
     for niveau, parent in enumerate(parents):
         releve.tailles[niveau][parent] = releve.tailles[niveau].get(parent, 0) + total
     releve.octets += total
@@ -62,7 +74,8 @@ def lire_dossier(chemin, parents, releve, supprimable):
 
 
 def parcourir(racine, lecteurs, supprimable, arret, suivi):
-    """Retourne (niveaux 1 et 2, plus gros fichiers, candidats), ou None si arrêté.
+    """Retourne (niveaux 1 et 2, plus gros fichiers, candidats, non lus),
+    ou None si arrêté. non lus : (accès refusés, autres erreurs, exemples).
 
     suivi(octets) est appelé depuis le fil appelant pour la progression."""
     attente, stop, pannes = queue.Queue(), threading.Event(), []
@@ -111,4 +124,6 @@ def parcourir(racine, lecteurs, supprimable, arret, suivi):
                 total[chemin] = total.get(chemin, 0) + octets
     return ([[(o, c) for c, o in n.items()] for n in niveaux],
             heapq.nlargest(10, (f for r in releves for f in r.fichiers)),
-            heapq.nlargest(100, (f for r in releves for f in r.candidats)))
+            heapq.nlargest(100, (f for r in releves for f in r.candidats)),
+            (sum(r.refus for r in releves), sum(r.erreurs for r in releves),
+             [c for r in releves for c in r.exemples][:3]))
