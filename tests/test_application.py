@@ -299,6 +299,10 @@ class Lisezmoi(unittest.TestCase):
         texte = "#### Screenshots\n\n![a](captures/a.png)\n\n![b](captures/b.png)\n\n#### Download\n"
         self.assertEqual(extras.sans_captures(texte), "#### Download\n")
 
+    def test_badges_retires(self):
+        texte = "[![Version](https://x/v.svg)](https://x)\n[Lire](README_FR.md)\n"
+        self.assertEqual(extras.sans_captures(texte), "[Lire](README_FR.md)\n")
+
 
 class Traductions(unittest.TestCase):
     def test_nouveaux_textes_dans_toutes_les_langues(self):

@@ -45,7 +45,8 @@ def tableaux_en_listes(texte):
 
 
 def sans_captures(texte):
-    """Les images ne sont pas dans le .exe : on retire la rubrique des captures."""
+    """Les images ne sont pas dans le .exe : on retire les badges et les captures."""
+    texte = re.sub(r"(?m)^\[!\[.*\n?", "", texte)  # badges : images cliquables
     return re.sub(r"(?m)^#+ (Screenshots|Captures d'écran)[ \t]*\n(?:[ \t]*\n|!\[.*\n?)*", "", texte)
 
 

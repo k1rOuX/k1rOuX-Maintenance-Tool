@@ -1,5 +1,11 @@
 # k1rOuX Maintenance Tool
 
+[![Version](https://img.shields.io/github/v/release/k1rOuX/k1rOuX-Maintenance-Tool?label=version)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/github/license/k1rOuX/k1rOuX-Maintenance-Tool)](LICENSE)
+[![Build and tests](https://img.shields.io/github/actions/workflow/status/k1rOuX/k1rOuX-Maintenance-Tool/build.yml?branch=main&label=tests)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/actions/workflows/build.yml)
+
+🇬🇧 [Read in English](README.md)
+
 Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : k1rOuX.
 
 ## Captures d'écran
