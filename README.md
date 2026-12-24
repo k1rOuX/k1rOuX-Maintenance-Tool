@@ -1,4 +1,4 @@
-k1rOuX/k1rOuX-Maintenance-Tool## k1rOuX Maintenance Tool
+k1rOuX Maintenance Tool
 
 A maintenance application for Windows, written in Python with PyQt5. Author: k1rOuX.
 
