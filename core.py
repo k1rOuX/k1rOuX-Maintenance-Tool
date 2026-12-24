@@ -179,6 +179,7 @@ class CoreMaintenance(Diagnostic):
     def __init__(self, log=print, progress=lambda valeur: None, langue="fr"):
         self.langue = langue
         self.erreurs_disque = None  # None : pas encore analysé
+        self.etat = None  # (niveau, nombre) pour la pastille du tableau de bord
         self.rapport = ""
         self.maj_disponibles = None
         self.gros_fichiers = None  # (taille, chemin) proposés à la suppression
@@ -369,6 +370,7 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
                 niveau = gravite.SIGNES.get(cle, gravite.SURVEILLER)
                 niveaux.append(niveau)
                 lignes.append(gravite.marque(niveau, t(self.langue, cle, n=n)))
+        self.etat = (max(niveaux, default=0), alertes)
         if alertes:
             resume = t(self.langue, "disques_alerte", n=alertes)
             lignes += gravite.conseil(self.langue, niveaux)

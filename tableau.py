@@ -1,0 +1,31 @@
+"""Tableau de bord compact : état résumé par quatre pastilles (logique sans interface)."""
+import gravite
+from langues import t
+
+# ordre d'affichage, de gauche à droite (clés des opérations lancées au clic)
+CASES = ("disks", "space", "events", "drivers")
+TITRES = {"disks": "past_disques", "space": "past_libre",
+          "events": "past_erreurs", "drivers": "past_pilotes"}
+SAIN = 0  # vert ; l'absence d'état (None) reste grise : rien n'est supposé
+
+
+def niveau_espace(pct_libre):
+    if pct_libre < 5:
+        return gravite.CRITIQUE
+    return gravite.SURVEILLER if pct_libre < 15 else SAIN
+
+
+def role_couleur(etat):
+    """Rôle de couleur du journal ; None pour une case non vérifiée."""
+    if etat is None:
+        return None
+    return {SAIN: "ok", gravite.INFO: "titre", gravite.SURVEILLER: "alerte",
+            gravite.CRITIQUE: "erreur"}[etat[0]]
+
+
+def valeur(langue, etat):
+    """etat : (niveau, nombre de problèmes) ou None."""
+    if etat is None:
+        return t(langue, "past_non")
+    niveau, n = etat
+    return t(langue, "past_verifier", n=n) if niveau else t(langue, "past_ok")

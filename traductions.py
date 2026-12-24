@@ -621,3 +621,21 @@ for ligne in TABLE_16.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.29 : tableau de bord compact
+TABLE_17 = r"""
+past_disques~Disques~Disks~Datenträger~Диски~磁盘~ディスク~الأقراص~Discos~Discos~Dischi~Dyski~디스크
+past_libre~Espace libre~Free space~Freier Speicher~Свободно~可用空间~空き容量~المساحة المتاحة~Espacio libre~Espaço livre~Spazio libero~Wolne miejsce~여유 공간
+past_erreurs~Erreurs Windows~Windows errors~Windows-Fehler~Ошибки Windows~Windows 错误~Windowsのエラー~أخطاء Windows~Errores de Windows~Erros do Windows~Errori di Windows~Błędy Windows~Windows 오류
+past_pilotes~Pilotes~Drivers~Treiber~Драйверы~驱动程序~ドライバー~برامج التشغيل~Controladores~Drivers~Driver~Sterowniki~드라이버
+past_ok~Aucun problème~No problem~Keine Probleme~Проблем нет~无问题~問題なし~لا مشاكل~Sin problemas~Sem problemas~Nessun problema~Brak problemów~문제 없음
+past_verifier~{n} à vérifier~{n} to check~{n} zu prüfen~Проверить: {n}~{n} 项待检查~要確認：{n}~للفحص: {n}~{n} por revisar~{n} a verificar~{n} da controllare~Do sprawdzenia: {n}~확인 필요: {n}
+past_non~Non vérifié~Not checked~Nicht geprüft~Не проверено~未检查~未確認~لم يُفحص~Sin comprobar~Não verificado~Non verificato~Nie sprawdzono~확인 안 함
+past_aide~Cliquer pour analyser~Click to check~Zum Prüfen klicken~Нажмите для проверки~点击进行检查~クリックして確認~انقر للفحص~Clic para comprobar~Clique para verificar~Clicca per controllare~Kliknij, aby sprawdzić~클릭하여 검사
+past_periode~7 derniers jours~Last 7 days~Letzte 7 Tage~За последние 7 дней~最近 7 天~過去7日間~آخر 7 أيام~Últimos 7 días~Últimos 7 dias~Ultimi 7 giorni~Ostatnie 7 dni~최근 7일
+"""
+for ligne in TABLE_17.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

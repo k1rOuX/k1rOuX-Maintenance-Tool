@@ -34,6 +34,7 @@ import extras
 import reglages
 import perso
 from diagnostic import redemarrage_en_attente
+import tableau
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
@@ -119,6 +120,35 @@ class Tuile(QPushButton):
         self.date.setVisible(bool(date))
 
 
+class Pastille(QPushButton):
+    """Case du tableau de bord : titre et état, cliquable pour (re)lancer l'analyse."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(52)
+        self.setCursor(Qt.PointingHandCursor)
+        disposition = QHBoxLayout(self)
+        disposition.setContentsMargins(10, 4, 8, 4)
+        self.point = QLabel("●")
+        self.titre, self.valeur = QLabel(), QLabel()
+        self.valeur.setObjectName("discret")
+        textes = QVBoxLayout()
+        textes.setSpacing(0)
+        for label in (self.titre, self.valeur):
+            label.setWordWrap(True)
+            textes.addWidget(label)
+        disposition.addWidget(self.point)
+        disposition.addLayout(textes, 1)
+        for label in (self.point, self.titre, self.valeur):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def definir(self, titre, valeur, couleur):
+        self.titre.setText(titre)
+        self.valeur.setText(valeur)
+        self.point.setStyleSheet(f"color:{couleur}; font-size:15pt;")
+        self.setStyleSheet(f"QPushButton {{ border:2px solid {couleur}; }}")
+
+
 COULEURS_JOURNAL = {
     theme: dict(zip(("titre", "ok", "erreur", "commande", "alerte"), couleurs))
     for theme, couleurs in {
@@ -144,7 +174,7 @@ def chemin_ressource(nom):
 
 
 TOUTES = {**OPERATIONS, **OUTILS}
-LECTURES = {"info", "disks", "net"}  # sans modification : lancées ensemble
+LECTURES = {"info", "disks", "net", "events", "drivers"}  # sans modification : lancées ensemble
 LONGUES = {"dism", "sfc", "upgrade", "winsxs"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
@@ -405,6 +435,7 @@ class Worker(QThread):
     rapport = pyqtSignal(str)
     critique = pyqtSignal(bool)
     detail = pyqtSignal(str, str, str, str)
+    pastille = pyqtSignal(str, object)
 
     def __init__(self, cles, langue, selection=None):
         super().__init__()
@@ -425,6 +456,7 @@ class Worker(QThread):
     def executer(self, cle, core):
         """Lance une opération et mesure sa durée. N'émet aucun signal."""
         debut = time.monotonic()
+        core.etat = None
         try:
             succes, message = getattr(core, METHODES[cle])()
         except Exception as e:  # une étape en échec ne bloque pas les autres
@@ -440,6 +472,8 @@ class Worker(QThread):
         self.log.emit(f"{icone} {libelle}\n{message}")
         resultats.append((libelle, succes))
         self.detail.emit(cle, libelle, icone, message)
+        if cle in tableau.CASES:  # None en cas d'échec : la case redevient grise
+            self.pastille.emit(cle, core.etat)
         if core.rapport:
             self.rapport.emit(core.rapport)
             core.rapport = ""
@@ -530,6 +564,7 @@ class MainWindow(QMainWindow):
         self.paquets = []
         self.fichiers = []
         self.categories = []
+        self.etats = {}  # résultats de cette session seulement
         self.setWindowTitle(f"k1rOuX Maintenance Tool v{VERSION}")
         self.setMinimumSize(1000, 500)
         ecran = QApplication.primaryScreen().availableGeometry()
@@ -622,6 +657,13 @@ class MainWindow(QMainWindow):
         self.enregistrer.clicked.connect(self.enregistrer_journal)
         entete.addWidget(self.enregistrer)
         principal.addLayout(entete)
+        rangee = QHBoxLayout()
+        self.pastilles = {}
+        for cle in tableau.CASES:
+            case = self.pastilles[cle] = Pastille()
+            case.clicked.connect(lambda _, c=cle: self.lancer([c]))
+            rangee.addWidget(case, 1)
+        principal.insertLayout(0, rangee)  # au-dessus du journal
         self.journal = QTextEdit()
         self.journal.setReadOnly(True)
         self.journal.setLayoutDirection(Qt.LeftToRight)  # chemins et commandes
@@ -924,7 +966,8 @@ class MainWindow(QMainWindow):
         return super().eventFilter(objet, event)
 
     def actualiser_bandeau(self):
-        """Espace libre, dernière maintenance et redémarrage en attente."""
+        """Pastilles, dernière maintenance et redémarrage en attente."""
+        self.actualiser_pastilles()
         theme = preferences().value("theme", "clair")
         alerte = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])["alerte"]
 
@@ -935,13 +978,6 @@ class MainWindow(QMainWindow):
 
         parties = []
         try:
-            disque = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + os.sep)
-            pct = round(100 * disque.free / disque.total)
-            parties.append(morceau(t(self.langue, "band_libre", pct=pct,
-                                     libre=taille_lisible(disque.free, self.langue)), pct < 10))
-        except OSError:
-            pass
-        try:
             derniere = datetime.fromisoformat(str(preferences().value("maintenance", "")))
             quand, ancienne = f"{derniere:%d/%m/%Y}", (datetime.now() - derniere).days > 30
         except ValueError:
@@ -950,6 +986,34 @@ class MainWindow(QMainWindow):
         if redemarrage_en_attente():
             parties.append(morceau(t(self.langue, "band_reboot"), True))
         self.bandeau.setText("&nbsp;&nbsp;&nbsp;• &nbsp;&nbsp;".join(parties))
+
+    def noter_etat(self, cle, etat):
+        self.etats[cle] = etat
+        self.actualiser_pastilles()
+
+    def actualiser_pastilles(self):
+        theme = preferences().value("theme", "clair")
+        couleurs = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])
+        gris = THEMES.get(theme, THEMES["clair"])[3]
+        for cle, case in self.pastilles.items():
+            etat = self.etats.get(cle)
+            texte = tableau.valeur(self.langue, etat)
+            if cle == "space":  # lecture instantanée, sans analyse
+                try:
+                    disque = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + os.sep)
+                    pct = 100 * disque.free / disque.total
+                    etat = (tableau.niveau_espace(pct), 0)
+                    texte = f"{taille_lisible(disque.free, self.langue)} ({round(pct)} %)"
+                except OSError:
+                    etat, texte = None, "—"
+            role = tableau.role_couleur(etat)
+            case.definir(t(self.langue, tableau.TITRES[cle]), texte,
+                         couleurs[role] if role else gris)
+            aide = [t(self.langue, "past_aide")]
+            if cle == "events":
+                aide.append(t(self.langue, "past_periode"))
+            aide.append(str(preferences().value(f"dernier/{cle}", "—")))
+            case.setToolTip("\n".join(aide))
 
     def replier(self, groupe):
         replie = preferences().value(f"replie/{groupe}", "non") != "oui"
@@ -1073,6 +1137,7 @@ class MainWindow(QMainWindow):
         self.debut = time.monotonic()
         self.worker = Worker(cles, self.langue, selection)
         self.worker.log.connect(self.ajouter_log)
+        self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(
             lambda cle, *valeurs: self.resultats.__setitem__(cle, valeurs))
         self.annuler.setText(t(self.langue, "annuler_analyse" if cles in (["space"], ["preview"]) else "arret"))
@@ -1466,7 +1531,7 @@ def main():
     QTimer.singleShot(1200, fenetre.demander_maj)
     if fenetre.action_demarrage.isChecked():
         # après le premier affichage, pour ne pas retarder la fenêtre
-        QTimer.singleShot(300, lambda: fenetre.lancer(["info", "disks"]))
+        QTimer.singleShot(300, lambda: fenetre.lancer(["disks", "events", "drivers"]))
     sys.exit(app.exec_())
 
 

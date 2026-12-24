@@ -1,3 +1,3 @@
 """Numéro de version, repris par la fenêtre et par build_exe.bat."""
-VERSION = "1.28.1"
+VERSION = "1.29"
 AUTEUR = "k1rOuX"

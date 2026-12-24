@@ -19,6 +19,7 @@ import orphelins
 import parcours
 import reglages
 import smart
+import tableau
 
 
 class Versions(unittest.TestCase):
@@ -36,7 +37,7 @@ class Winget(unittest.TestCase):
                          [("7-Zip", "7zip.7zip", "23.01", "24.00")])
 
 
-def tableau(entete, *lignes):
+def table_winget(entete, *lignes):
     return [entete, "-" * len(entete)] + list(lignes)
 
 
@@ -65,7 +66,7 @@ class TableauxWinget(unittest.TestCase):
 
     def test_anglais_identifiant_long_et_version_inconnue(self):
         n = (20, 45, 10, 11)
-        lignes = tableau(
+        lignes = table_winget(
             colonnes("Name", "Id", "Version", "Available", "Source", largeurs=n),
             colonnes("My Long App Name", "Publisher.AVeryLongPackageIdentifier.Desk…",
                      "Unknown", "3.0", "winget", largeurs=n),
@@ -191,6 +192,28 @@ class ArretEtErreurWinget(unittest.TestCase):
         self.assertIs(coeur.progress, origine)
 
 
+class TableauDeBord(unittest.TestCase):
+    def test_jamais_vert_sans_analyse(self):
+        self.assertIsNone(tableau.role_couleur(None))
+        self.assertEqual(tableau.valeur("fr", None), "Non vérifié")
+
+    def test_couleurs_et_seuils(self):
+        self.assertEqual(tableau.role_couleur((0, 0)), "ok")
+        self.assertEqual(tableau.role_couleur((3, 1)), "erreur")
+        self.assertEqual(tableau.valeur("fr", (2, 3)), "3 à vérifier")
+        self.assertEqual([tableau.niveau_espace(p) for p in (36, 14, 4)], [0, 2, 3])
+        self.assertEqual(tableau.CASES, ("disks", "space", "events", "drivers"))
+
+    def test_etat_des_pilotes(self):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
+        for sortie, code, attendu in (("fin", 0, (0, 0)), ("Carte|28\nfin", 0, (2, 1)),
+                                      ("Carte|22\nfin", 0, (0, 0)), ("erreur", 1, None)):
+            coeur.etat = None
+            with mock.patch.object(coeur, "_powershell", return_value=(code, sortie)):
+                coeur.device_problems()
+            self.assertEqual(coeur.etat, attendu, sortie)
+
+
 class ElementsNonLus(unittest.TestCase):
     def test_comptage(self):
         releve = parcours.Releve()
@@ -288,7 +311,9 @@ class Traductions(unittest.TestCase):
                 "grav_2", "grav_3", "sfc_ok", "sfc_repare", "sfc_non_repare", "sfc_attente",
                 "sfc_impossible", "sfc_inconnu", "maj_illisible", "maj_inconnues",
                 "maj_verifier", "conseil_redemarrer", "conseil_fermer", "conseil_en_cours",
-                "conseil_disque", "space_refus", "space_partiel"]
+                "conseil_disque", "space_refus", "space_partiel", "past_disques", "past_libre",
+                "past_erreurs", "past_pilotes", "past_ok", "past_verifier", "past_non",
+                "past_aide", "past_periode"]
         cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
         for cle in cles:
             attendus = champs(langues.TEXTES[cle][0])

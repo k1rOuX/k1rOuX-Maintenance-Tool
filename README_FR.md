@@ -87,7 +87,8 @@ Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`
 
 ## Confort
 
-- **Analyse au démarrage** : les informations système et la santé des disques se lancent à l'ouverture (lecture seule). Désactivable dans ⚙️.
+- **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité et grises tant que rien n'est vérifié. Un clic relance l'analyse.
+- **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture (lecture seule). Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 12 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
 - **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre. Ne fait pas partie de la maintenance complète.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
@@ -163,6 +164,7 @@ Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. L
 | `tests/` | Tests automatiques, lancés avant chaque compilation |
 | `reglages.py` | Export et import des réglages |
 | `gravite.py` | Niveaux de gravité des problèmes détectés |
+| `tableau.py` | Logique du tableau de bord |
 | `perso.py` | Thème personnalisé |
 | `version_exe.py` | Informations de version du `.exe` |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |

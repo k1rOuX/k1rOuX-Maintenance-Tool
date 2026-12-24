@@ -120,6 +120,7 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
         if redemarrage_en_attente():
             message.append(gravite.marque(gravite.INFO, t(self.langue, "reboot_attente")))
         if not trouves:
+            self.etat = (0, 0)
             return True, "\n".join([t(self.langue, "evt_aucun")] + message)
         self.partiel = True
         niveaux = []
@@ -134,6 +135,7 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
                     nom, piste = codes_arret.decrire(code)
                     message.append(f"      ↳ {nom} — {t(self.langue, piste)}")
         message += gravite.conseil(self.langue, niveaux)
+        self.etat = (max(niveaux), sum(n for n, _ in trouves.values()))
         return False, "\n".join([t(self.langue, "evt_resume")] + message)
 
     # ---------- pilotes ----------
@@ -165,6 +167,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         else:
             resume = t(self.langue, "pil_aucun")
         conseil = gravite.conseil(self.langue, [gravite.SURVEILLER] if problemes else [])
+        self.etat = (gravite.SURVEILLER if problemes else 0, len(problemes))
         return not problemes, "\n".join([resume] + problemes + inactifs + conseil)
 
     # ---------- nettoyage avec aperçu ----------
