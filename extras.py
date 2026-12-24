@@ -7,10 +7,11 @@ from html import escape
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton,
-                             QTextEdit, QVBoxLayout)
+from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMessageBox,
+                             QPushButton, QTextEdit, QVBoxLayout)
 
 import erreurs
+import maj
 from core import CoreMaintenance, est_admin
 from langues import t
 from version import AUTEUR, VERSION
@@ -93,6 +94,35 @@ def a_propos(parent, langue, ressource):
     disposition.addSpacing(6)
     centre(f"© 2026 {AUTEUR}  •  GNU GPL v3", "discret", "font-size:9pt;")
     disposition.addSpacing(10)
+
+    en_ligne = QHBoxLayout()
+    page, chercher = (QPushButton(t(langue, c)) for c in ("page_github", "chercher_maj"))
+    for bouton in (page, chercher):
+        bouton.setAutoDefault(False)
+        en_ligne.addWidget(bouton)
+    disposition.addLayout(en_ligne)
+
+    def proposer(version):
+        chercher.setEnabled(True)
+        titre = dialogue.windowTitle()
+        if not version:
+            QMessageBox.warning(dialogue, titre, t(langue, "maj_erreur"))
+        elif not maj.plus_recente(version):
+            QMessageBox.information(dialogue, titre, t(langue, "maj_ajour", v=VERSION))
+        elif QMessageBox.question(dialogue, titre, t(langue, "maj_ouvrir", v=version),
+                                  QMessageBox.Yes | QMessageBox.No,
+                                  QMessageBox.Yes) == QMessageBox.Yes:
+            maj.ouvrir(maj.PAGE_TELECHARGEMENT)
+
+    verification = maj.Verification(dialogue)
+    verification.resultat.connect(proposer)
+
+    def lancer_recherche():
+        chercher.setEnabled(False)
+        verification.lancer()
+
+    page.clicked.connect(lambda: maj.ouvrir(maj.PAGE))
+    chercher.clicked.connect(lancer_recherche)
     ligne = QHBoxLayout()
 
     def readme():

@@ -85,6 +85,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Check at startup**: system information and disk health run when the app opens (read-only). Can be turned off in ⚙️.
 * **Custom theme** (⚙️ → Theme → Custom…): pick 12 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
 * **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window. Not part of full maintenance.
+* **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
 * **Disk health**: read directly from the drive using the NVMe health log, or for SATA the standard ATA device statistics then SMART attributes. Values a drive does not provide are left blank; USB enclosures and RAID modes often hide them.
 * **Status bar**: free space, date of last maintenance (highlighted after 30 days) and pending restart.
 * **Taskbar**: shows the progress of the operation.
@@ -152,6 +153,7 @@ Close the application, then delete the `MaintenanceTool` key with `regedit`. Set
 |`extras.py`|About, HTML report, scheduling|
 |`parcours.py`|Fast disk space scan|
 |`orphelins.py`|Orphaned registry entries: detection, backup, restore|
+|`maj.py`|New version check on GitHub|
 |`smart.py`|Direct disk health reading (NVMe, SMART)|
 |`diagnostic.py`|Diagnostics and cleanup preview|
 |`erreurs.py`|Error log|
@@ -178,7 +180,7 @@ Team roles:
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
 
 ## License
 

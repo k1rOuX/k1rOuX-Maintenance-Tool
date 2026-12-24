@@ -531,3 +531,20 @@ for ligne in TABLE_11.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.23 : page GitHub et nouvelles versions
+TABLE_12 = r"""
+page_github~Page GitHub~GitHub page~GitHub-Seite~Страница GitHub~GitHub 页面~GitHub ページ~صفحة GitHub~Página de GitHub~Página no GitHub~Pagina GitHub~Strona GitHub~GitHub 페이지
+chercher_maj~Rechercher une mise à jour~Check for a new version~Nach neuer Version suchen~Проверить новую версию~检查新版本~新しいバージョンを確認~البحث عن إصدار جديد~Buscar actualización~Procurar atualização~Cerca aggiornamenti~Sprawdź aktualizacje~새 버전 확인
+maj_auto~Signaler les nouvelles versions~Notify me of new versions~Neue Versionen melden~Сообщать о новых версиях~有新版本时提醒~新しいバージョンを通知~الإشعار بالإصدارات الجديدة~Avisar de nuevas versiones~Avisar sobre novas versões~Segnala nuove versioni~Powiadamiaj o nowych wersjach~새 버전 알림
+maj_question~Vérifier au démarrage si une nouvelle version de l'application existe ? Une requête est alors envoyée à GitHub. Modifiable dans ⚙️.~Check at startup whether a new version of the app exists? A request is then sent to GitHub. You can change this in ⚙️.~Beim Start prüfen, ob es eine neue Version gibt? Dazu wird eine Anfrage an GitHub gesendet. Änderbar unter ⚙️.~Проверять при запуске наличие новой версии? При этом отправляется запрос на GitHub. Изменить можно в ⚙️.~启动时检查是否有新版本吗？将向 GitHub 发送请求。可在 ⚙️ 中更改。~起動時に新しいバージョンを確認しますか？GitHub に問い合わせます。⚙️ で変更できます。~هل تريد التحقق عند التشغيل من وجود إصدار جديد؟ يُرسل طلب إلى GitHub. يمكن تغيير ذلك من ⚙️.~¿Comprobar al iniciar si hay una nueva versión? Se envía una consulta a GitHub. Se puede cambiar en ⚙️.~Verificar ao iniciar se há uma nova versão? Uma solicitação é enviada ao GitHub. Pode ser alterado em ⚙️.~Controllare all'avvio se esiste una nuova versione? Viene inviata una richiesta a GitHub. Modificabile in ⚙️.~Sprawdzać przy starcie, czy jest nowa wersja? Wysyłane jest wtedy zapytanie do GitHub. Można to zmienić w ⚙️.~시작할 때 새 버전이 있는지 확인할까요? GitHub에 요청을 보냅니다. ⚙️에서 변경할 수 있습니다.
+maj_dispo~Version {v} disponible : ouvrir la page de téléchargement~Version {v} available: open the download page~Version {v} verfügbar: Download-Seite öffnen~Доступна версия {v}: открыть страницу загрузки~版本 {v} 可用：打开下载页面~バージョン {v} があります：ダウンロードページを開く~الإصدار {v} متاح: فتح صفحة التنزيل~Versión {v} disponible: abrir la página de descarga~Versão {v} disponível: abrir a página de download~Versione {v} disponibile: apri la pagina di download~Dostępna wersja {v}: otwórz stronę pobierania~버전 {v} 사용 가능: 다운로드 페이지 열기
+maj_ouvrir~La version {v} est disponible. Ouvrir la page de téléchargement ?~Version {v} is available. Open the download page?~Version {v} ist verfügbar. Download-Seite öffnen?~Доступна версия {v}. Открыть страницу загрузки?~版本 {v} 可用。要打开下载页面吗？~バージョン {v} があります。ダウンロードページを開きますか？~الإصدار {v} متاح. هل تريد فتح صفحة التنزيل؟~La versión {v} está disponible. ¿Abrir la página de descarga?~A versão {v} está disponível. Abrir a página de download?~La versione {v} è disponibile. Aprire la pagina di download?~Wersja {v} jest dostępna. Otworzyć stronę pobierania?~버전 {v}을(를) 사용할 수 있습니다. 다운로드 페이지를 열까요?
+maj_ajour~Vous avez la dernière version ({v}).~You have the latest version ({v}).~Sie haben die neueste Version ({v}).~У вас последняя версия ({v}).~当前已是最新版本（{v}）。~最新バージョンです（{v}）。~لديك أحدث إصدار ({v}).~Tiene la última versión ({v}).~Você tem a versão mais recente ({v}).~Hai l'ultima versione ({v}).~Masz najnowszą wersję ({v}).~최신 버전입니다({v}).
+maj_erreur~Impossible de joindre GitHub pour le moment.~GitHub cannot be reached right now.~GitHub ist gerade nicht erreichbar.~Сейчас не удаётся связаться с GitHub.~暂时无法连接 GitHub。~現在 GitHub に接続できません。~يتعذّر الوصول إلى GitHub حاليًا.~No se puede contactar con GitHub en este momento.~Não foi possível acessar o GitHub agora.~Al momento non è possibile contattare GitHub.~Nie można teraz połączyć się z GitHub.~지금은 GitHub에 연결할 수 없습니다.
+"""
+for ligne in TABLE_12.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

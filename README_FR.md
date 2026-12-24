@@ -75,6 +75,7 @@ Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`
 - **Analyse au démarrage** : les informations système et la santé des disques se lancent à l'ouverture (lecture seule). Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 12 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
 - **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre. Ne fait pas partie de la maintenance complète.
+- **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
 - **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Une valeur non fournie reste vide ; les boîtiers USB et les modes RAID les masquent souvent.
 - **Bandeau d'état** : espace libre, date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.
@@ -140,6 +141,7 @@ Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. L
 | `extras.py` | À propos, rapport HTML, planification |
 | `parcours.py` | Analyse rapide de l'espace disque |
 | `orphelins.py` | Entrées orphelines du registre : détection, sauvegarde, restauration |
+| `maj.py` | Recherche d'une nouvelle version sur GitHub |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs |

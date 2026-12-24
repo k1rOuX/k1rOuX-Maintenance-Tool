@@ -34,6 +34,7 @@ import perso
 from diagnostic import redemarrage_en_attente
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
+import maj
 from version import VERSION
 from langues import t
 
@@ -576,6 +577,14 @@ class MainWindow(QMainWindow):
         self.nettoyer.hide()
         principal.addWidget(self.nettoyer)
 
+        # visible seulement si GitHub propose une version plus récente
+        self.version_disponible = ""
+        self.maj_appli = QPushButton()
+        self.maj_appli.setObjectName("principal")
+        self.maj_appli.clicked.connect(lambda: maj.ouvrir(maj.PAGE_TELECHARGEMENT))
+        self.maj_appli.hide()
+        principal.addWidget(self.maj_appli)
+
         # visible uniquement pendant une opération
         self.progression = QWidget()
         suivi = QVBoxLayout(self.progression)
@@ -645,6 +654,10 @@ class MainWindow(QMainWindow):
         self.action_demarrage.setChecked(preferences().value("analyse_demarrage", "oui") == "oui")
         self.action_demarrage.toggled.connect(
             lambda actif: preferences().setValue("analyse_demarrage", "oui" if actif else "non"))
+        self.action_maj = menu.addAction("")
+        self.action_maj.setCheckable(True)
+        self.action_maj.setChecked(preferences().value("maj_auto", "non") == "oui")
+        self.action_maj.toggled.connect(self.regler_maj)
         self.action_planif = menu.addAction("")
         self.action_planif.setCheckable(True)
         self.action_planif.setEnabled(False)  # le temps de connaître l'état réel
@@ -656,6 +669,34 @@ class MainWindow(QMainWindow):
         self.action_apropos.triggered.connect(
             lambda: extras.a_propos(self, self.langue, chemin_ressource))
         self.reglages.setMenu(menu)
+
+    def regler_maj(self, actif):
+        preferences().setValue("maj_auto", "oui" if actif else "non")
+        if actif:
+            self.chercher_version()
+
+    def demander_maj(self):
+        """Rien n'est envoyé sur le réseau sans l'accord donné ici ou dans le menu."""
+        if not preferences().contains("maj_auto"):
+            accord = self.confirmer("maj_question")
+            preferences().setValue("maj_auto", "oui" if accord else "non")
+            self.action_maj.setChecked(accord)  # lance la recherche si accepté
+        elif self.action_maj.isChecked():
+            self.chercher_version()
+
+    def chercher_version(self):
+        self.verif_maj = maj.Verification(self)
+        self.verif_maj.resultat.connect(self.annoncer_version)
+        self.verif_maj.lancer()
+
+    def annoncer_version(self, version):
+        if not version or not maj.plus_recente(version):
+            return  # hors ligne ou à jour : on ne dérange pas
+        self.version_disponible = version
+        texte = t(self.langue, "maj_dispo", v=version)
+        self.maj_appli.setText("⬇  " + texte)
+        self.maj_appli.show()
+        self.tray.showMessage("k1rOuX Maintenance Tool", texte)
 
     def regler(self, reglage, valeur):
         if reglage == "theme" and valeur == "perso" and not self.personnaliser():
@@ -712,6 +753,8 @@ class MainWindow(QMainWindow):
         self.actualiser_bandeau()
         self.bouton_rapport.setText(t(self.langue, "rapport_html"))
         self.action_demarrage.setText(t(self.langue, "analyse_demarrage"))
+        self.action_maj.setText(t(self.langue, "maj_auto"))
+        self.maj_appli.setText("⬇  " + t(self.langue, "maj_dispo", v=self.version_disponible))
         self.action_planif.setText(t(self.langue, "planif"))
         self.action_apropos.setText(t(self.langue, "apropos"))
         self.annuler.setText(t(self.langue, "arret"))
@@ -1247,6 +1290,7 @@ def main():
     app.installEventFilter(titres)
     fenetre = MainWindow()
     fenetre.show()
+    QTimer.singleShot(1200, fenetre.demander_maj)
     if fenetre.action_demarrage.isChecked():
         # après le premier affichage, pour ne pas retarder la fenêtre
         QTimer.singleShot(300, lambda: fenetre.lancer(["info", "disks"]))
