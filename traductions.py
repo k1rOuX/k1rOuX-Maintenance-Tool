@@ -586,3 +586,14 @@ for ligne in TABLE_14.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.27 : niveaux de gravité
+TABLE_15 = r"""
+grav_3~Critique : sauvegardez vos données sans attendre.~Critical: back up your data now.~Kritisch: Sichern Sie jetzt Ihre Daten.~Критично: немедленно сделайте резервную копию.~严重：请立即备份数据。~重大：すぐにデータをバックアップしてください。~حرج: انسخ بياناتك احتياطيًا الآن.~Crítico: haga una copia de seguridad ahora.~Crítico: faça um backup agora.~Critico: esegui subito un backup dei dati.~Krytyczne: natychmiast wykonaj kopię zapasową.~심각: 지금 데이터를 백업하세요.
+grav_2~À surveiller : vérifiez et suivez l'évolution.~Keep an eye on it: check and see whether it recurs.~Beobachten: prüfen und Entwicklung verfolgen.~Требует внимания: проверьте и следите за изменениями.~需关注：请检查并观察是否再次出现。~要注意：確認して経過を見てください。~يحتاج إلى متابعة: تحقق وراقب تكراره.~Vigilar: compruebe y observe si se repite.~Atenção: verifique e acompanhe se volta a ocorrer.~Da tenere d'occhio: controlla se si ripresenta.~Do obserwacji: sprawdź i śledź, czy się powtarza.~주의: 확인하고 재발 여부를 지켜보세요.
+"""
+for ligne in TABLE_15.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

@@ -119,7 +119,8 @@ class Traductions(unittest.TestCase):
 
         cles = ["op_winsxs", "aide_winsxs", "avis_winsxs", "resetbase", "avis_resetbase",
                 "confirmer_resetbase", "winsxs_gain", "exporter", "importer",
-                "export_ok", "import_confirmer", "import_ok", "import_erreur"]
+                "export_ok", "import_confirmer", "import_ok", "import_erreur",
+                "grav_2", "grav_3"]
         cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
         for cle in cles:
             attendus = champs(langues.TEXTES[cle][0])

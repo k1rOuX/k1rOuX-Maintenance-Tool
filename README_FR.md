@@ -96,6 +96,7 @@ Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`
 - **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
 - **Panneau latéral** : cliquez sur un titre de groupe pour le replier.
 - **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
+- **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
 - **Alertes de fin** : seulement pour DISM, SFC, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
 
 ## Réglages (⚙️)

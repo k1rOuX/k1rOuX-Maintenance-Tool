@@ -96,6 +96,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size.
 * **Side panel**: click a group title to collapse it.
 * **Settings export / import** (⚙️): theme and custom colors, ticked steps, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
+* **Severity levels**: detected problems are marked 🔴 critical, 🟠 to watch or 🔵 information, with advice.
 * **End alerts**: only for DISM, SFC, updates and operations longer than 60 s. Can be turned off in ⚙️.
 
 ### Settings (⚙️)

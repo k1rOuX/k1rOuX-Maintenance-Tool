@@ -1031,8 +1031,10 @@ class MainWindow(QMainWindow):
                 role = "alerte"
             elif ligne.startswith("✅"):
                 role = "ok"
-            elif ligne.startswith(("⚠️", "❌")):
+            elif ligne.startswith(("⚠️", "❌", "🔴")):
                 role = "erreur"
+            elif ligne.startswith("🟠"):
+                role = "alerte"
             else:
                 role = ""
             # espaces insécables : le retrait reste visible dans le journal

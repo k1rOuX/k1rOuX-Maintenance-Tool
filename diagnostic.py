@@ -4,6 +4,7 @@ import stat
 import sys
 import time
 import codes_arret
+import gravite
 from concurrent.futures import ThreadPoolExecutor
 
 from langues import t
@@ -87,6 +88,7 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
             return False, sortie
         trouves = {}  # catégorie : [nombre, dernière date]
         codes = {}  # code d'arrêt : catégorie
+        disque_grave = False  # secteur illisible ou système de fichiers abîmé
         for ligne in lignes:
             parties = ligne.split("|")
             if len(parties) != 4:
@@ -100,6 +102,7 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
             elif ((source == "disk" and numero in (7, 11, 51, 153, 154))
                   or (source in ("Ntfs", "Microsoft-Windows-Ntfs") and numero == 55)):
                 cat = "disque"
+                disque_grave = disque_grave or numero in (7, 55)
             elif source == "Microsoft-Windows-WHEA-Logger":
                 cat = "materiel"
             elif source == "Display" and numero == 4101:
@@ -115,17 +118,22 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
             total[1] = max(total[1], date)
         message = []
         if redemarrage_en_attente():
-            message.append(t(self.langue, "reboot_attente"))
+            message.append(gravite.marque(gravite.INFO, t(self.langue, "reboot_attente")))
         if not trouves:
             return True, "\n".join([t(self.langue, "evt_aucun")] + message)
         self.partiel = True
+        niveaux = []
         for cat in ("bsod", "arret", "disque", "materiel", "affichage"):
             if cat in trouves:
                 n, date = trouves[cat]
-                message.append("⚠️ " + t(self.langue, "evt_" + cat, n=n, date=date))
+                niveau = (gravite.CRITIQUE if cat == "disque" and disque_grave
+                          else gravite.SURVEILLER)
+                niveaux.append(niveau)
+                message.append(gravite.marque(niveau, t(self.langue, "evt_" + cat, n=n, date=date)))
                 for code in [c for c, origine in codes.items() if origine == cat][:5]:
                     nom, piste = codes_arret.decrire(code)
                     message.append(f"      ↳ {nom} — {t(self.langue, piste)}")
+        message += gravite.conseil(self.langue, niveaux)
         return False, "\n".join([t(self.langue, "evt_resume")] + message)
 
     # ---------- pilotes ----------
@@ -147,16 +155,17 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                 continue
             nom = nom or "?"
             if numero == "22":  # désactivé volontairement : simple information
-                inactifs.append("⏸ " + t(self.langue, "pil_inactif", nom=nom))
+                inactifs.append(gravite.marque(gravite.INFO, t(self.langue, "pil_inactif", nom=nom)))
                 continue
             cle = "pil_" + numero if numero in ("10", "28", "43") else "pil_autre"
-            problemes.append("⚠️ " + t(self.langue, cle, nom=nom, code=numero))
+            problemes.append(gravite.marque(gravite.SURVEILLER, t(self.langue, cle, nom=nom, code=numero)))
         if problemes:
             self.partiel = True
             resume = t(self.langue, "pil_resume", n=len(problemes))
         else:
             resume = t(self.langue, "pil_aucun")
-        return not problemes, "\n".join([resume] + problemes + inactifs)
+        conseil = gravite.conseil(self.langue, [gravite.SURVEILLER] if problemes else [])
+        return not problemes, "\n".join([resume] + problemes + inactifs + conseil)
 
     # ---------- nettoyage avec aperçu ----------
 

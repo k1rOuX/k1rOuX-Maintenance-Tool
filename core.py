@@ -18,6 +18,7 @@ from diagnostic import Annulation, Diagnostic
 from langues import t
 from parcours import parcourir
 import smart
+import gravite
 
 POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
 REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
@@ -219,6 +220,8 @@ class CoreMaintenance(Diagnostic):
         if secteurs:
             ko = int(secteurs.group(1))
             lignes.append(t(self.langue, "secteurs", icone="⚠️" if ko else "✅", ko=ko))
+        if code or (secteurs and int(secteurs.group(1))):
+            lignes += gravite.conseil(self.langue, [gravite.SURVEILLER])
         lignes.append(sortie[-2000:] if code else t(self.langue, "rapport"))
         return code == 0, "\n".join(lignes)
 
@@ -256,7 +259,7 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
         disques = [l.split("|") for l in sortie.splitlines() if l.count("|") == 8]
         if code != 0 or not disques:
             return False, t(self.langue, "disque_inconnu") + "\n" + sortie
-        lignes, alertes = [], 0
+        lignes, alertes, niveaux = [], 0, []
         for nom, type_, go, etat, temp, usure, heures, numero, secteur in disques:
             # lecture directe du disque : elle complète et prime sur les compteurs de Windows
             direct = smart.lire(numero, nom, secteur)
@@ -265,6 +268,10 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
             if signes and icone == "✅":
                 icone = "⚠️"
             alertes += icone != "✅"
+            if etat == "Unhealthy":
+                niveaux.append(gravite.CRITIQUE)
+            elif icone != "✅":
+                niveaux.append(gravite.SURVEILLER)
             connu = etat if etat in ("Healthy", "Warning", "Unhealthy") else "Unknown"
             lignes.append(t(self.langue, "disque", icone=icone, nom=nom, type=type_,
                             go=go, etat=t(self.langue, connu)))
@@ -290,10 +297,13 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
                 lignes.append(t(self.langue, "disque_demarrages",
                                 n="—" if demarrages is None else demarrages,
                                 brutaux="—" if brutaux is None else brutaux))
-            lignes += ["⚠️ " + t(self.langue, cle, n=n) for cle, n in signes]
+            for cle, n in signes:
+                niveau = gravite.SIGNES.get(cle, gravite.SURVEILLER)
+                niveaux.append(niveau)
+                lignes.append(gravite.marque(niveau, t(self.langue, cle, n=n)))
         if alertes:
             resume = t(self.langue, "disques_alerte", n=alertes)
-            lignes.append("⚠️ " + t(self.langue, "disque_alerte"))
+            lignes += gravite.conseil(self.langue, niveaux)
         else:
             resume = t(self.langue, "disques_ok", n=len(disques))
         return not alertes, "\n".join([resume] + lignes)
