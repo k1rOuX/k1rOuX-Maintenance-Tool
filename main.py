@@ -281,8 +281,16 @@ def theme_windows():
         return "clair"
 
 
+def couleur_annonce(theme, fond):
+    """Couleur de l'annonce de nouvelle version, choisie pour trancher avec le thème."""
+    if theme == "laiton":  # l'ambre et le rouge se fondent dans les tons dorés
+        return "#38bdf8"
+    return max(("#ffb300", "#c62828"), key=lambda couleur: perso.contraste(couleur, fond))
+
+
 def appliquer_theme(theme):
     fond, zone, texte, discret, bord, accent, barre = THEMES.get(theme, THEMES["clair"])
+    annonce = couleur_annonce(theme, fond)
     QApplication.instance().setStyleSheet(
         f"QWidget {{ background:{fond}; color:{texte}; }}"
         "QLabel { background:transparent; }"
@@ -302,6 +310,9 @@ def appliquer_theme(theme):
         " border:none; }"
         f"QPushButton#principal:hover {{ background:{QColor(accent).darker(115).name()}; }}"
         "QPushButton#principal:disabled { background:#78909c; }"
+        f"QPushButton#nouveaute {{ background:{annonce}; color:{perso.texte_sur(annonce)};"
+        " border:none; font-weight:bold; padding:10px; }"
+        f"QPushButton#nouveaute:hover {{ background:{QColor(annonce).darker(112).name()}; }}"
         "QPushButton::menu-indicator { image:none; width:0; }"
         f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
@@ -617,10 +628,10 @@ class MainWindow(QMainWindow):
         # visible seulement si GitHub propose une version plus récente
         self.version_disponible = ""
         self.maj_appli = QPushButton()
-        self.maj_appli.setObjectName("principal")
+        self.maj_appli.setObjectName("nouveaute")
         self.maj_appli.clicked.connect(lambda: maj.ouvrir(maj.PAGE_TELECHARGEMENT))
         self.maj_appli.hide()
-        principal.addWidget(self.maj_appli)
+        principal.insertWidget(0, self.maj_appli)  # tout en haut
 
         # visible uniquement pendant une opération
         self.progression = QWidget()
@@ -735,6 +746,14 @@ class MainWindow(QMainWindow):
         self.maj_appli.setText("⬇  " + texte)
         self.maj_appli.show()
         self.tray.showMessage("k1rOuX Maintenance Tool", texte)
+        # fenêtre d'annonce une seule fois par version, sans en recouvrir une autre
+        if preferences().value("maj_vue", "") == version or QApplication.activeModalWidget():
+            return
+        preferences().setValue("maj_vue", version)
+        if QMessageBox.question(self, self.windowTitle(), t(self.langue, "maj_ouvrir", v=version),
+                                QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.Yes) == QMessageBox.Yes:
+            maj.ouvrir(maj.PAGE_TELECHARGEMENT)
 
     def regler(self, reglage, valeur):
         if reglage == "theme" and valeur == "perso" and not self.personnaliser():
