@@ -1,0 +1,533 @@
+"""Allemand, russe, chinois, japonais, arabe. Une clé absente s'affiche en anglais."""
+CODES = ("de", "ru", "zh", "ja", "ar")
+# clé~de~ru~zh~ja~ar
+TABLE = r"""
+op_disks~Datenträgerzustand~Состояние дисков~磁盘健康~ディスクの状態~صحة الأقراص
+op_restore~Wiederherstellungspunkt~Точка восстановления~还原点~復元ポイント~نقطة استعادة
+op_clean~Temporäre Dateien löschen~Очистка временных файлов~清理临时文件~一時ファイル削除~تنظيف الملفات المؤقتة
+op_bin~Papierkorb leeren~Очистить корзину~清空回收站~ごみ箱を空にする~إفراغ سلة المحذوفات
+op_dns~DNS-Cache leeren~Очистить кэш DNS~刷新 DNS 缓存~DNS キャッシュ消去~مسح ذاكرة DNS
+op_info~Systeminformationen~Сведения о системе~系统信息~システム情報~معلومات النظام
+op_space~Speicherplatz~Место на диске~磁盘空间~ディスク容量~مساحة القرص
+op_updates~Nach Updates suchen~Проверить обновления~检查更新~更新を確認~البحث عن تحديثات
+op_startup~Autostart-Programme~Автозагрузка~启动项~スタートアップ~برامج بدء التشغيل
+op_repair~🛠 chkdsk /f /r beim Neustart planen~🛠 Запланировать chkdsk /f /r~🛠 重启时运行 chkdsk /f /r~🛠 再起動時に chkdsk /f /r~🛠 جدولة chkdsk /f /r عند إعادة التشغيل
+op_upgrade~⬆ Auswählen und aktualisieren…~⬆ Выбрать и обновить…~⬆ 选择并更新…~⬆ 選択して更新…~⬆ اختيار وتحديث…
+op_delete~🗑 Dateien zum Löschen wählen…~🗑 Выбрать файлы для удаления…~🗑 选择要删除的文件…~🗑 削除するファイルを選択…~🗑 اختيار ملفات للحذف…
+titre_upgrade~Updates~Обновления~更新~更新~التحديثات
+complet~🚀 Komplette Wartung~🚀 Полное обслуживание~🚀 完整维护~🚀 フルメンテナンス~🚀 صيانة كاملة
+arret~⏹ Nach diesem Schritt stoppen~⏹ Остановить после шага~⏹ 当前步骤后停止~⏹ 現在の手順後に停止~⏹ التوقف بعد الخطوة الحالية
+pret~Bereit~Готово~就绪~準備完了~جاهز
+en_cours~Läuft: {nom}~Выполняется: {nom}~正在运行：{nom}~実行中: {nom}~قيد التشغيل: {nom}
+bilan~Ergebnis~Итог~结果~結果~الملخص
+reglages~Einstellungen~Настройки~设置~設定~الإعدادات
+langue~Sprache~Язык~语言~言語~اللغة
+theme~Design~Тема~主题~テーマ~المظهر
+clair~Hell~Светлая~浅色~ライト~فاتح
+sombre~Dunkel~Тёмная~深色~ダーク~داكن
+notifications~Benachrichtigungen~Уведомления~通知~通知~الإشعارات
+etapes~Schritte der Wartung~Шаги обслуживания~完整维护步骤~メンテナンスの手順~خطوات الصيانة
+enregistrer~💾 Protokoll speichern~💾 Сохранить журнал~💾 保存日志~💾 ログを保存~💾 حفظ السجل
+journal~Protokoll~Журнал~日志~ログ~السجل
+grp_nettoyage~Bereinigung~Очистка~清理~クリーンアップ~التنظيف
+grp_reparation~Prüfen und reparieren~Проверка и ремонт~检查与修复~チェックと修復~الفحص والإصلاح
+grp_outils~Werkzeuge~Инструменты~工具~ツール~الأدوات
+annuler~Abbrechen~Отмена~取消~キャンセル~إلغاء
+supprimer~Löschen…~Удалить…~删除…~削除…~حذف…
+mettre_a_jour~Aktualisieren~Обновить~更新~更新~تحديث
+tout_cocher~Alle auswählen~Выбрать все~全选~すべて選択~تحديد الكل
+tout_decocher~Alle abwählen~Снять все~全不选~すべて解除~إلغاء تحديد الكل
+masquer_ms~Microsoft-Einträge ausblenden~Скрыть элементы Microsoft~隐藏 Microsoft 项目~Microsoft の項目を隠す~إخفاء عناصر Microsoft
+appliquer~Übernehmen~Применить~应用~適用~تطبيق
+defaire~Änderungen rückgängig~Отменить мои изменения~撤销我的更改~変更を元に戻す~التراجع عن تغييراتي
+actualiser~Neu laden~Обновить список~刷新~再読み込み~إعادة تحميل
+fermer~Schließen~Закрыть~关闭~閉じる~إغلاق
+colonnes~Name|Herausgeber|Quelle|Befehl~Имя|Издатель|Источник|Команда~名称|发布者|来源|命令~名前|発行元|種類|コマンド~الاسم|الناشر|المصدر|الأمر
+recherche~Suche läuft…~Поиск…~正在搜索…~検索中…~جارٍ البحث…
+fait~Fertig. Zum Prüfen neu starten.~Готово. Перезагрузите для проверки.~完成。请重启后检查。~完了。再起動して確認してください。~تم. أعد التشغيل للتحقق.
+oui~Ja~Да~是~はい~نعم
+non~Nein~Нет~否~いいえ~لا
+confirmer_bin~Papierkorb endgültig leeren?~Безвозвратно очистить корзину?~要永久删除回收站内容吗？~ごみ箱の中身を完全に削除しますか？~حذف محتويات سلة المحذوفات نهائيًا؟
+confirmer_repair~Sichern Sie zuerst wichtige Daten. Die Prüfung kann Stunden dauern. Fortfahren?~Сначала сделайте резервную копию. Проверка может занять часы. Продолжить?~请先备份重要数据。检查可能需要数小时。继续吗？~先に大事なデータをバックアップしてください。数時間かかる場合があります。続行しますか？~انسخ بياناتك المهمة أولًا. قد يستغرق الفحص ساعات. متابعة؟
+confirmer_reparation~DISM und SFC helfen bei beschädigten Systemdateien. Sie können lange dauern. Nicht unterbrechen und PC nicht ausschalten.\n\nFortfahren?~DISM и SFC нужны при повреждении системных файлов. Это долго. Не прерывайте и не выключайте компьютер.\n\nПродолжить?~DISM 和 SFC 用于修复损坏的系统文件，耗时较长。请勿中断或关机。\n\n继续吗？~DISM と SFC は破損したシステムファイルの修復用で、時間がかかります。中断や電源オフはしないでください。\n\n続行しますか？~يفيد DISM وSFC عند تلف ملفات النظام وقد يستغرقان وقتًا طويلًا. لا تقاطعهما ولا تطفئ الحاسوب.\n\nمتابعة؟
+confirmer_upgrade~Abwählen, was nicht aktualisiert werden soll. Programme vorher schließen. Lizenzen werden akzeptiert.~Снимите отметки с ненужных. Закройте программы. Лицензии будут приняты.~取消勾选不需更新的软件。请先关闭它们。将接受其许可协议。~更新しないものは外してください。対象ソフトを閉じてください。ライセンスに同意します。~ألغِ تحديد ما لا تريد تحديثه. أغلق البرامج أولًا. سيتم قبول تراخيصها.
+confirmer_suppr~{n} Datei(en) ({taille}) ENDGÜLTIG löschen?~БЕЗВОЗВРАТНО удалить файлы: {n} ({taille})?~要永久删除 {n} 个文件（{taille}）吗？无法撤销。~{n} 個のファイル（{taille}）を完全に削除しますか？元に戻せません。~حذف {n} ملف ({taille}) نهائيًا؟ لا يمكن التراجع.
+confirmer_corbeille~{n} Datei(en) ({taille}) in den Papierkorb?~Переместить файлы в корзину: {n} ({taille})?~将 {n} 个文件（{taille}）移到回收站？~{n} 個のファイル（{taille}）をごみ箱に移動しますか？~نقل {n} ملف ({taille}) إلى سلة المحذوفات؟
+par_corbeille~In den Papierkorb (wiederherstellbar)~В корзину (можно восстановить)~移到回收站（可恢复）~ごみ箱に移動（復元可能）~النقل إلى سلة المحذوفات (يمكن الاسترجاع)
+avis_suppr~Größte Dateien außerhalb der Systemordner. Nur auswählen, was Sie kennen.~Крупнейшие файлы вне системных папок. Отмечайте только знакомые.~系统文件夹之外的最大文件。只勾选您认识的文件。~システムフォルダー以外の大きなファイルです。分かるものだけ選択してください。~أكبر الملفات خارج مجلدات النظام. حدد فقط ما تعرفه.
+selection~Auswahl: {n} Datei(en), {taille}~Выбрано: {n}, {taille}~已选：{n} 个文件，{taille}~選択: {n} 件、{taille}~المحدد: {n} ملف، {taille}
+occupe_titre~Vorgang läuft~Идёт операция~正在操作~処理中~عملية جارية
+occupe~Bitte vor dem Beenden warten.~Дождитесь окончания перед выходом.~请等待完成后再退出。~終了する前にお待ちください。~يرجى الانتظار قبل الخروج.
+occupe_critique~DISM oder SFC läuft. Bitte nicht unterbrechen.~Работает DISM или SFC. Не прерывайте.~DISM 或 SFC 正在运行，请勿中断。~DISM または SFC を実行中です。中断しないでください。~DISM أو SFC قيد التشغيل. لا تقاطعه.
+arret_demande~Stopp angefordert: Der Schritt wird noch beendet.~Запрошена остановка: текущий шаг завершится.~已请求停止：当前步骤将先完成。~停止を要求しました。現在の手順は完了します。~طُلب الإيقاف: ستكتمل الخطوة الحالية أولًا.
+deja~Die Anwendung läuft bereits.~Приложение уже запущено.~程序已在运行。~アプリはすでに起動しています。~التطبيق مفتوح بالفعل.
+droits_titre~Fehlende Rechte~Недостаточно прав~权限不足~権限が不足しています~صلاحيات غير كافية
+droits~Als Administrator unter Windows starten.~Запустите в Windows от имени администратора.~请在 Windows 中以管理员身份运行。~Windows で管理者として実行してください。~شغّل التطبيق على ويندوز كمسؤول.
+aide_fenetre~Abwählen zum Deaktivieren, dann „Übernehmen“. ⚠️: Sicherheit oder Treiber.~Снимите отметку, затем «Применить». ⚠️: защита или драйвер.~取消勾选以禁用，然后点“应用”。⚠️：安全软件或驱动。~外すと無効になります。その後「適用」。⚠️: セキュリティまたはドライバー。~ألغِ التحديد للتعطيل ثم «تطبيق». ⚠️: برنامج حماية أو تعريف.
+recap~Änderungen übernehmen? (☑ aktiv, ☐ inaktiv)~Применить изменения? (☑ вкл., ☐ выкл.)~应用这些更改？（☑ 启用，☐ 禁用）~変更を適用しますか？（☑ 有効、☐ 無効）~تطبيق التغييرات؟ (☑ مفعّل، ☐ معطّل)
+confirmer_defaire~Ursprünglichen Zustand wiederherstellen?~Восстановить исходное состояние?~要恢复原始状态吗？~元の状態に戻しますか？~استعادة الحالة الأصلية؟
+op_chkdsk~CHKDSK~CHKDSK~CHKDSK~CHKDSK~CHKDSK
+op_dism~DISM~DISM~DISM~DISM~DISM
+op_sfc~SFC~SFC~SFC~SFC~SFC
+corbeille_ok~{n} Datei(en) in den Papierkorb verschoben ({taille}), {ko} fehlgeschlagen. Zum Freigeben Papierkorb leeren.~В корзину отправлено файлов: {n} ({taille}), ошибок: {ko}. Очистите корзину, чтобы освободить место.~已将 {n} 个文件移入回收站（{taille}），{ko} 个失败。清空回收站以释放空间。~{n} 個のファイルをごみ箱に移動しました（{taille}）、失敗 {ko} 件。空き容量を増やすにはごみ箱を空にしてください。~تم نقل {n} ملف إلى سلة المحذوفات ({taille})، وفشل {ko}. أفرغ السلة لتحرير المساحة.
+suppr_ok~{n} Datei(en) gelöscht, {taille} freigegeben, {ko} fehlgeschlagen.~Удалено файлов: {n}, освобождено {taille}, ошибок: {ko}.~已删除 {n} 个文件，释放 {taille}，{ko} 个失败。~{n} 個のファイルを削除、{taille} を解放、失敗 {ko} 件。~تم حذف {n} ملف، وتحرير {taille}، وفشل {ko}.
+si_systeme~System~Система~系统~システム~النظام
+si_materiel~Hardware~Оборудование~硬件~ハードウェア~العتاد
+si_reseau~Netzwerk und Sicherheit~Сеть и безопасность~网络与安全~ネットワークとセキュリティ~الشبكة والأمان
+si_os~Windows~Windows~Windows~Windows~Windows
+si_version~Version~Версия~版本~バージョン~الإصدار
+si_installe~Installiert am~Дата установки~安装日期~インストール日~تاريخ التثبيت
+si_allume~Laufzeit~Время работы~运行时间~稼働時間~مدة التشغيل
+si_nom~PC-Name~Имя ПК~计算机名~PC 名~اسم الحاسوب
+si_cpu~Prozessor~Процессор~处理器~プロセッサ~المعالج
+si_carte~Mainboard~Материнская плата~主板~マザーボード~اللوحة الأم
+si_bios~BIOS~BIOS~BIOS~BIOS~BIOS
+si_memoire~RAM frei / gesamt~ОЗУ своб. / всего~内存可用 / 总计~メモリ 空き / 合計~الذاكرة المتاحة / الكلية
+si_barrette~RAM-Modul~Модуль памяти~内存条~メモリモジュール~وحدة الذاكرة
+si_gpu~Grafikkarte~Видеокарта~显卡~グラフィックカード~بطاقة الرسومات
+si_ip~Lokale IP-Adresse~Локальный IP-адрес~本地 IP 地址~ローカル IP アドレス~عنوان IP المحلي
+si_secureboot~Secure Boot~Secure Boot~安全启动~セキュアブート~الإقلاع الآمن
+si_tpm~TPM bereit~TPM готов~TPM 就绪~TPM 準備完了~TPM جاهز
+si_defender~Defender Echtzeitschutz~Defender в реальном времени~Defender 实时保护~Defender リアルタイム保護~حماية Defender الفورية
+conseil_technologie~Alte Version deinstallieren, dann die neue installieren (Einstellungen sichern).~Удалите старую версию, затем установите новую (сохраните настройки).~请先卸载旧版本，再安装新版本（请备份设置）。~旧バージョンをアンインストールしてから新版をインストールしてください（設定はバックアップ）。~أزل الإصدار القديم ثم ثبّت الجديد (احفظ إعداداتك).
+conseil_hachage~Die Datei passt nicht zur erwarteten Prüfsumme. Prüfung nicht umgehen: später erneut versuchen oder die offizielle Website nutzen.~Хеш файла не совпадает. Не обходите эту проверку: повторите позже или скачайте с официального сайта.~文件哈希值不匹配。请勿绕过此检查：稍后重试或从官网下载。~ファイルのハッシュが一致しません。このチェックは回避せず、後で再試行するか公式サイトを利用してください。~الملف لا يطابق البصمة المتوقعة. لا تتجاوز هذا الفحص: أعد المحاولة لاحقًا أو استخدم الموقع الرسمي.
+conseil_183~Oft „bereits vorhanden“: zugehörige Programme schließen und erneut versuchen, sonst neu installieren.~Часто «уже существует»: закройте связанные программы и повторите, иначе переустановите.~常见原因是“已存在”：关闭相关程序后重试，否则请卸载后重装。~「既に存在する」場合が多いです。関連プログラムを閉じて再試行するか、再インストールしてください。~غالبًا «موجود مسبقًا»: أغلق البرامج المرتبطة وأعد المحاولة، وإلا فأعد التثبيت.
+maj_paquet~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}：{a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}
+maj_tronque~{nom}: ID unvollständig, bitte manuell aktualisieren~{nom}: неполный ID, обновите вручную~{nom}：ID 不完整，请手动更新~{nom}: ID が不完全です。手動で更新してください~{nom}: المعرّف غير مكتمل، حدّثه يدويًا
+maj_bilan~{ok} erfolgreich, {ko} fehlgeschlagen, {r} nicht bearbeitet~Успешно: {ok}, ошибок: {ko}, не обработано: {r}~成功 {ok} 个，失败 {ko} 个，未处理 {r} 个~成功 {ok}、失敗 {ko}、未処理 {r}~نجح {ok}، فشل {ko}، لم تتم معالجة {r}
+sensible~Vermutlich Sicherheitssoftware oder Treiber: Vorsicht.~Вероятно, защита или драйвер: будьте осторожны.~可能是安全软件或驱动程序：请谨慎。~セキュリティソフトかドライバーの可能性があります。注意してください。~ربما برنامج أمان أو تعريف: توخَّ الحذر.
+erreurs~Liste unvollständig:~Список неполный:~列表不完整：~一覧は不完全です:~القائمة غير مكتملة:
+src_approuve~Registrierung / Ordner~Реестр / папка~注册表 / 文件夹~レジストリ / フォルダー~السجل / مجلد
+src_store~Microsoft Store~Microsoft Store~Microsoft Store~Microsoft Store~Microsoft Store
+src_tache~Geplante Aufgabe~Задача планировщика~计划任务~スケジュールされたタスク~مهمة مجدولة
+src_service~Dienst~Служба~服务~サービス~خدمة
+src_lecture~Nur Anzeige~Только чтение~只读~読み取り専用~للقراءة فقط
+maj_nombre~⬆ {n} Update(s) verfügbar~⬆ Доступно обновлений: {n}~⬆ 有 {n} 个可用更新~⬆ {n} 件の更新があります~⬆ التحديثات المتاحة: {n}
+info~Windows: {os}\nProzessor: {cpu}\nRAM: {libre} GB frei von {total} GB\nLaufzeit: {j} T {h} Std~Windows: {os}\nПроцессор: {cpu}\nПамять: свободно {libre} из {total} ГБ\nВремя работы: {j} д {h} ч~Windows：{os}\n处理器：{cpu}\n内存：可用 {libre} GB / 共 {total} GB\n运行时间：{j} 天 {h} 小时~Windows: {os}\nプロセッサ: {cpu}\nメモリ: 空き {libre} GB / {total} GB\n稼働時間: {j} 日 {h} 時間~Windows: {os}\nالمعالج: {cpu}\nالذاكرة: {libre} من {total} GB متاحة\nمدة التشغيل: {j} يوم {h} ساعة
+space_resume~Laufwerk C: analysiert (nichts gelöscht)~Диск C: проанализирован (ничего не удалено)~已分析 C: 盘（未删除任何内容）~C: ドライブを分析しました（削除はしていません）~تم فحص القرص C: (لم يُحذف شيء)
+gros_dossiers~Größte Ordner:~Самые большие папки:~最大的文件夹：~大きいフォルダー:~أكبر المجلدات:
+sous_dossiers~Größte Unterordner:~Самые большие подпапки:~最大的子文件夹：~大きいサブフォルダー:~أكبر المجلدات الفرعية:
+gros_fichiers~Größte Dateien:~Самые большие файлы:~最大的文件：~大きいファイル:~أكبر الملفات:
+maj_oui~Updates verfügbar~Доступны обновления~有可用更新~更新があります~توجد تحديثات
+maj_non~Keine Updates gefunden~Обновления не найдены~未发现更新~更新はありません~لا توجد تحديثات
+maj_ok~Updates abgeschlossen~Обновление завершено~更新完成~更新が完了しました~اكتملت التحديثات
+aide_disks~Zustand der Datenträger. Einige Sekunden.~Состояние физических дисков. Несколько секунд.~物理磁盘健康状况。几秒钟。~物理ディスクの状態。数秒。~حالة الأقراص. بضع ثوانٍ.
+aide_restore~Erstellt einen Wiederherstellungspunkt. 1-2 Min.~Создаёт точку восстановления. 1-2 мин.~创建还原点。1-2 分钟。~復元ポイントを作成。1～2 分。~ينشئ نقطة استعادة. 1-2 دقيقة.
+aide_clean~Löscht temporäre Dateien, die älter als 24 Std. sind.~Удаляет временные файлы старше 24 ч.~删除超过 24 小时的临时文件。~24 時間以上前の一時ファイルを削除。~يحذف الملفات المؤقتة الأقدم من 24 ساعة.
+aide_bin~Leert den Papierkorb endgültig. Einige Sekunden.~Безвозвратно очищает корзину.~永久清空回收站。几秒钟。~ごみ箱を完全に空にします。数秒。~يفرغ سلة المحذوفات نهائيًا.
+aide_dns~Leert den DNS-Cache. Einige Sekunden.~Очищает кэш DNS. Несколько секунд.~刷新 DNS 缓存。几秒钟。~DNS キャッシュを消去。数秒。~يمسح ذاكرة DNS. بضع ثوانٍ.
+aide_chkdsk~Prüft C: ohne Neustart. Einige Minuten.~Проверяет C: без перезагрузки. Несколько минут.~无需重启即可扫描 C:。几分钟。~再起動せずに C: をスキャン。数分。~يفحص C: دون إعادة تشغيل. بضع دقائق.
+aide_dism~Prüft und repariert das Windows-Abbild. 10-30 Min.~Проверяет и восстанавливает образ Windows. 10-30 мин.~检查并修复 Windows 映像。10-30 分钟。~Windows イメージを検査・修復。10～30 分。~يفحص صورة Windows ويصلحها. 10-30 دقيقة.
+aide_sfc~Prüft Systemdateien. 5-20 Min.~Проверяет системные файлы. 5-20 мин.~检查系统文件。5-20 分钟。~システムファイルを検査。5～20 分。~يفحص ملفات النظام. 5-20 دقيقة.
+aide_info~Windows-Version, Prozessor, RAM. Einige Sekunden.~Версия Windows, процессор, память.~Windows 版本、处理器、内存。几秒钟。~Windows のバージョン、CPU、メモリ。数秒。~إصدار Windows والمعالج والذاكرة.
+aide_space~Listet die größten Ordner und Dateien auf C:. Mehrere Minuten.~Крупнейшие папки и файлы на C:. Несколько минут.~列出 C: 上最大的文件夹和文件。数分钟。~C: の大きいフォルダーとファイルを一覧表示。数分。~يعرض أكبر المجلدات والملفات في C:. عدة دقائق.
+aide_updates~Listet Updates über winget auf. Ca. 1 Min.~Список обновлений через winget. Около 1 мин.~使用 winget 列出更新。约 1 分钟。~winget で更新を一覧表示。約 1 分。~يعرض التحديثات عبر winget. نحو دقيقة.
+fs_ok~✅ Keine Fehler im Dateisystem gefunden~✅ Ошибок файловой системы не найдено~✅ 未发现文件系统问题~✅ ファイルシステムに問題はありません~✅ لم يُعثر على مشكلة في نظام الملفات
+fs_non~⚠️ CHKDSK meldet ein Problem (Code {code}), Bericht unten~⚠️ CHKDSK сообщает о проблеме (код {code}), отчёт ниже~⚠️ CHKDSK 报告问题（代码 {code}），报告见下~⚠️ CHKDSK が問題を報告しました（コード {code}）。下のレポートを参照~⚠️ أبلغ CHKDSK عن مشكلة (الرمز {code})، التقرير أدناه
+espace~Laufwerk C: {libre} GB frei von {total} GB ({pct} %)~Диск C: свободно {libre} из {total} ГБ ({pct}%)~C: 盘：可用 {libre} GB / 共 {total} GB（{pct}%）~C: ドライブ: 空き {libre} GB / {total} GB（{pct}%）~القرص C: {libre} من {total} GB متاحة ({pct}%)
+secteurs~{icone} Defekte Sektoren: {ko} KB~{icone} Повреждённые секторы: {ko} КБ~{icone} 坏扇区：{ko} KB~{icone} 不良セクター: {ko} KB~{icone} القطاعات التالفة: {ko} KB
+rapport~Vollständiger Bericht im gespeicherten Protokoll.~Полный отчёт есть в сохранённом журнале.~完整报告包含在保存的日志中。~完全なレポートは保存したログに含まれます。~التقرير الكامل مضمّن في السجل المحفوظ.
+erreur_fichier~Speichern nicht möglich: {e}~Не удалось сохранить: {e}~无法保存：{e}~保存できません: {e}~تعذّر الحفظ: {e}
+aucune~Keine Aktion ausgeführt.~Операции не выполнялись.~未执行任何操作。~操作は実行されませんでした。~لم تُنفَّذ أي عملية.
+bin_vide~Der Papierkorb ist bereits leer.~Корзина уже пуста.~回收站已为空。~ごみ箱はすでに空です。~سلة المحذوفات فارغة بالفعل.
+bin_ok~Papierkorb geleert, {taille} freigegeben.~Корзина очищена, освобождено {taille}.~回收站已清空，释放 {taille}。~ごみ箱を空にし、{taille} を解放しました。~تم إفراغ السلة وتحرير {taille}.
+bin_erreur~Der Papierkorb konnte nicht geleert werden.~Не удалось очистить корзину.~无法清空回收站。~ごみ箱を空にできませんでした。~تعذّر إفراغ سلة المحذوفات.
+libere~Freigegebener Speicher: {taille}~Освобождено: {taille}~释放空间：{taille}~解放した容量: {taille}~المساحة المحررة: {taille}
+disque~{icone} {nom}  •  {type}, {go} GB  •  {etat}~{icone} {nom}  •  {type}, {go} ГБ  •  {etat}~{icone} {nom}  •  {type}，{go} GB  •  {etat}~{icone} {nom}  •  {type}、{go} GB  •  {etat}~{icone} {nom}  •  {type}، {go} GB  •  {etat}
+disques_ok~{n} Datenträger in gutem Zustand~Исправных дисков: {n}~{n} 个磁盘状态良好~{n} 台のディスクは正常です~الأقراص السليمة: {n}
+disques_alerte~{n} Datenträger prüfen~Дисков, требующих внимания: {n}~{n} 个磁盘需要注意~{n} 台のディスクに注意が必要です~أقراص تحتاج إلى انتباه: {n}
+Healthy~Fehlerfrei~Исправен~良好~正常~سليم
+Warning~Warnung~Предупреждение~警告~警告~تحذير
+Unhealthy~Fehlerhaft~Неисправен~故障~異常~تالف
+Unknown~Unbekannt~Неизвестно~未知~不明~غير معروف
+disque_alerte~Sichern Sie jetzt Ihre Daten.~Срочно сделайте резервную копию.~请立即备份数据。~今すぐデータをバックアップしてください。~انسخ بياناتك احتياطيًا الآن.
+disque_inconnu~Datenträgerzustand nicht lesbar.~Не удалось прочитать состояние дисков.~无法读取磁盘状态。~ディスクの状態を読み取れません。~تعذّرت قراءة حالة الأقراص.
+repair_ok~chkdsk geplant. Starten Sie den PC neu.~chkdsk запланирован. Перезагрузите компьютер.~已计划 chkdsk。请重启计算机。~chkdsk を予約しました。再起動してください。~تمت جدولة chkdsk. أعد تشغيل الحاسوب.
+repair_non~Planung nicht bestätigt. In einem Administrator-Terminal: chkdsk C: /f /r~Планирование не подтверждено. В терминале администратора: chkdsk C: /f /r~未确认计划。请在管理员终端运行：chkdsk C: /f /r~予約を確認できません。管理者ターミナルで実行: chkdsk C: /f /r~لم يتم تأكيد الجدولة. في طرفية المسؤول: chkdsk C: /f /r
+commande~Befehl: {c}~Команда: {c}~命令：{c}~コマンド: {c}~الأمر: {c}
+nettoyage~Bereinige {d}~Очистка {d}~正在清理 {d}~{d} をクリーンアップ中~تنظيف {d}
+aucun_dossier~Kein temporärer Ordner gefunden.~Временные папки не найдены.~未找到临时文件夹。~一時フォルダーが見つかりません。~لم يُعثر على مجلد مؤقت.
+supprimes~Gelöschte Dateien: {s} (gesperrt oder nicht zugänglich: {i})~Удалено файлов: {s} (заняты или недоступны: {i})~已删除文件：{s}（占用或无法访问：{i}）~削除したファイル: {s}（使用中またはアクセス不可: {i}）~الملفات المحذوفة: {s} (مقفلة أو غير متاحة: {i})
+termine~{nom} beendet (Code {code})~{nom} завершено (код {code})~{nom} 已完成（代码 {code}）~{nom} が完了しました（コード {code}）~انتهى {nom} (الرمز {code})
+echec~{nom} fehlgeschlagen (Code {code})~{nom}: ошибка (код {code})~{nom} 失败（代码 {code}）~{nom} が失敗しました（コード {code}）~فشل {nom} (الرمز {code})
+redemarrage~Neustart erforderlich.~Требуется перезагрузка.~需要重启。~再起動が必要です。~يلزم إعادة التشغيل.
+point_ok~Anforderung des Wiederherstellungspunkts abgeschlossen.~Запрос на точку восстановления выполнен.~还原点请求已完成。~復元ポイントの要求が完了しました。~اكتمل طلب نقطة الاستعادة.
+point_non~Wiederherstellungspunkt nicht erstellt (Code {code})~Точка восстановления не создана (код {code})~未创建还原点（代码 {code}）~復元ポイントは作成されませんでした（コード {code}）~لم تُنشأ نقطة الاستعادة (الرمز {code})
+"""
+AUTRES = {code: {} for code in CODES}
+for ligne in TABLE.strip().splitlines():
+    cle, *textes = ligne.split("~")
+    for code, texte in zip(CODES, textes):
+        AUTRES[code][cle] = texte.replace("\\n", "\n")
+
+# espagnol, portugais (Brésil), italien, polonais, coréen
+CODES_2 = ("es", "pt", "it", "pl", "ko")
+TABLE_2 = r"""
+op_disks~Estado de los discos~Integridade dos discos~Stato dei dischi~Stan dysków~디스크 상태
+op_restore~Punto de restauración~Ponto de restauração~Punto di ripristino~Punkt przywracania~복원 지점
+op_clean~Limpiar temporales~Limpar temporários~Pulizia file temporanei~Czyszczenie plików tymczasowych~임시 파일 정리
+op_bin~Vaciar la papelera~Esvaziar a lixeira~Svuota cestino~Opróżnij kosz~휴지통 비우기
+op_dns~Vaciar caché DNS~Limpar cache DNS~Svuota cache DNS~Wyczyść pamięć DNS~DNS 캐시 비우기
+op_info~Información del sistema~Informações do sistema~Informazioni di sistema~Informacje o systemie~시스템 정보
+op_space~Espacio en disco~Espaço em disco~Spazio su disco~Miejsce na dysku~디스크 공간
+op_updates~Buscar actualizaciones~Verificar atualizações~Cerca aggiornamenti~Sprawdź aktualizacje~업데이트 확인
+op_startup~Programas de inicio~Programas de inicialização~Programmi di avvio~Programy startowe~시작 프로그램
+op_repair~🛠 Programar chkdsk /f /r al reiniciar~🛠 Agendar chkdsk /f /r na reinicialização~🛠 Pianifica chkdsk /f /r al riavvio~🛠 Zaplanuj chkdsk /f /r po restarcie~🛠 재시작 시 chkdsk /f /r 예약
+op_upgrade~⬆ Elegir y actualizar…~⬆ Escolher e atualizar…~⬆ Scegli e aggiorna…~⬆ Wybierz i zaktualizuj…~⬆ 선택하여 업데이트…
+op_delete~🗑 Elegir archivos para eliminar…~🗑 Escolher arquivos para excluir…~🗑 Scegli file da eliminare…~🗑 Wybierz pliki do usunięcia…~🗑 삭제할 파일 선택…
+op_chkdsk~CHKDSK~CHKDSK~CHKDSK~CHKDSK~CHKDSK
+op_dism~DISM~DISM~DISM~DISM~DISM
+op_sfc~SFC~SFC~SFC~SFC~SFC
+titre_upgrade~Actualizaciones~Atualizações~Aggiornamenti~Aktualizacje~업데이트
+complet~🚀 Mantenimiento completo~🚀 Manutenção completa~🚀 Manutenzione completa~🚀 Pełna konserwacja~🚀 전체 유지 관리
+arret~⏹ Detener tras el paso actual~⏹ Parar após a etapa atual~⏹ Ferma dopo il passaggio attuale~⏹ Zatrzymaj po bieżącym kroku~⏹ 현재 단계 후 중지
+pret~Listo~Pronto~Pronto~Gotowe~준비됨
+en_cours~En curso: {nom}~Em andamento: {nom}~In corso: {nom}~W toku: {nom}~실행 중: {nom}
+arret_demande~Parada solicitada: el paso actual terminará antes.~Parada solicitada: a etapa atual vai terminar.~Arresto richiesto: il passaggio attuale verrà completato.~Zażądano zatrzymania: bieżący krok zostanie dokończony.~중지 요청됨: 현재 단계는 끝까지 진행됩니다.
+bilan~Resumen~Resumo~Riepilogo~Podsumowanie~요약
+aucune~No se ejecutó ninguna operación.~Nenhuma operação executada.~Nessuna operazione eseguita.~Nie wykonano żadnej operacji.~실행된 작업이 없습니다.
+occupe_titre~Operación en curso~Operação em andamento~Operazione in corso~Operacja w toku~작업 진행 중
+occupe~Espere antes de salir.~Aguarde antes de sair.~Attendi prima di uscire.~Poczekaj przed zamknięciem.~종료하기 전에 기다려 주세요.
+occupe_critique~DISM o SFC en ejecución. Interrumpirlo es arriesgado: espere a que termine.~DISM ou SFC em execução. Interromper é arriscado: aguarde o término.~DISM o SFC in esecuzione. Interromperlo è rischioso: attendi la fine.~Trwa DISM lub SFC. Przerwanie jest ryzykowne: poczekaj na zakończenie.~DISM 또는 SFC 실행 중입니다. 중단하면 위험하니 끝날 때까지 기다리세요.
+droits_titre~Permisos insuficientes~Permissões insuficientes~Permessi insufficienti~Niewystarczające uprawnienia~권한 부족
+droits~Ejecute la aplicación en Windows como administrador.~Execute o aplicativo no Windows como administrador.~Esegui l'applicazione in Windows come amministratore.~Uruchom aplikację w Windows jako administrator.~Windows에서 관리자 권한으로 실행하세요.
+reglages~Ajustes~Configurações~Impostazioni~Ustawienia~설정
+langue~Idioma~Idioma~Lingua~Język~언어
+theme~Tema~Tema~Tema~Motyw~테마
+clair~Claro~Claro~Chiaro~Jasny~밝게
+sombre~Oscuro~Escuro~Scuro~Ciemny~어둡게
+notifications~Notificaciones~Notificações~Notifiche~Powiadomienia~알림
+etapes~Pasos del mantenimiento completo~Etapas da manutenção completa~Passaggi della manutenzione completa~Kroki pełnej konserwacji~전체 유지 관리 단계
+deja~La aplicación ya está abierta.~O aplicativo já está aberto.~L'applicazione è già aperta.~Aplikacja jest już uruchomiona.~프로그램이 이미 실행 중입니다.
+grp_nettoyage~Limpieza~Limpeza~Pulizia~Czyszczenie~정리
+grp_reparation~Verificación y reparación~Verificação e reparo~Verifica e riparazione~Sprawdzanie i naprawa~검사 및 복구
+grp_outils~Herramientas~Ferramentas~Strumenti~Narzędzia~도구
+journal~Registro~Registro~Registro~Dziennik~로그
+enregistrer~💾 Guardar registro~💾 Salvar registro~💾 Salva registro~💾 Zapisz dziennik~💾 로그 저장
+erreur_fichier~No se pudo guardar: {e}~Não foi possível salvar: {e}~Impossibile salvare: {e}~Nie można zapisać: {e}~저장할 수 없습니다: {e}
+confirmer_bin~¿Eliminar definitivamente el contenido de la papelera?~Excluir definitivamente o conteúdo da lixeira?~Eliminare definitivamente il contenuto del cestino?~Trwale usunąć zawartość kosza?~휴지통 내용을 영구 삭제할까요?
+confirmer_repair~Haga antes una copia de sus datos importantes. La comprobación al reiniciar puede durar horas. ¿Continuar?~Faça antes um backup dos dados importantes. A verificação na reinicialização pode levar horas. Continuar?~Esegui prima un backup dei dati importanti. La verifica al riavvio può durare ore. Continuare?~Najpierw wykonaj kopię ważnych danych. Sprawdzanie po restarcie może trwać kilka godzin. Kontynuować?~먼저 중요한 데이터를 백업하세요. 재시작 시 검사는 몇 시간이 걸릴 수 있습니다. 계속할까요?
+confirmer_reparation~DISM y SFC sirven sobre todo ante archivos de Windows dañados o errores extraños.\n\nPueden tardar 30 minutos o más. No los interrumpa: no cierre la aplicación ni apague el equipo.\n\n¿Continuar?~DISM e SFC são úteis principalmente para arquivos do Windows corrompidos ou erros estranhos.\n\nPodem levar 30 minutos ou mais. Não os interrompa: não feche o aplicativo nem desligue o computador.\n\nContinuar?~DISM e SFC servono soprattutto in caso di file di Windows danneggiati o errori strani.\n\nPossono richiedere 30 minuti o più. Non interromperli: non chiudere l'applicazione né spegnere il computer.\n\nContinuare?~DISM i SFC przydają się głównie przy uszkodzonych plikach Windows lub dziwnych błędach.\n\nMogą trwać 30 minut lub dłużej. Nie przerywaj ich: nie zamykaj aplikacji i nie wyłączaj komputera.\n\nKontynuować?~DISM과 SFC는 주로 Windows 파일 손상이나 이상한 오류에 유용합니다.\n\n30분 이상 걸릴 수 있습니다. 중단하지 마세요: 프로그램을 닫거나 컴퓨터를 끄지 마세요.\n\n계속할까요?
+tout_cocher~Marcar todo~Marcar tudo~Seleziona tutto~Zaznacz wszystko~모두 선택
+tout_decocher~Desmarcar todo~Desmarcar tudo~Deseleziona tutto~Odznacz wszystko~모두 해제
+mettre_a_jour~Actualizar~Atualizar~Aggiorna~Zaktualizuj~업데이트
+annuler~Cancelar~Cancelar~Annulla~Anuluj~취소
+confirmer_upgrade~Desmarque lo que no quiera actualizar; la elección se recuerda. Cierre los programas marcados. Se aceptarán sus licencias.~Desmarque o que não quiser atualizar; a escolha é lembrada. Feche os programas marcados. As licenças serão aceitas.~Deseleziona ciò che non vuoi aggiornare; la scelta viene ricordata. Chiudi i programmi selezionati. Le licenze saranno accettate.~Odznacz programy, których nie chcesz aktualizować; wybór zostanie zapamiętany. Zamknij zaznaczone programy. Ich licencje zostaną zaakceptowane.~업데이트하지 않을 항목은 해제하세요. 선택은 저장됩니다. 선택한 프로그램은 닫아 주세요. 라이선스에 동의한 것으로 처리됩니다.
+maj_paquet~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}~⏳ [{i}/{n}] {nom}: {a} → {b}
+maj_tronque~{nom}: identificador incompleto, actualice a mano~{nom}: ID incompleto, atualize manualmente~{nom}: ID incompleto, aggiorna manualmente~{nom}: niepełny identyfikator, zaktualizuj ręcznie~{nom}: ID가 잘렸습니다. 직접 업데이트하세요
+maj_bilan~{ok} correctas, {ko} fallidas, {r} sin procesar~{ok} com sucesso, {ko} com falha, {r} não processadas~{ok} riuscite, {ko} fallite, {r} non elaborate~Udane: {ok}, nieudane: {ko}, pominięte: {r}~성공 {ok}, 실패 {ko}, 미처리 {r}
+maj_nombre~⬆ {n} actualización(es) disponible(s)~⬆ {n} atualização(ões) disponível(is)~⬆ {n} aggiornamento/i disponibile/i~⬆ Dostępne aktualizacje: {n}~⬆ 업데이트 {n}개 가능
+maj_oui~Actualizaciones disponibles~Atualizações disponíveis~Aggiornamenti disponibili~Dostępne aktualizacje~업데이트 가능
+maj_non~No se encontraron actualizaciones~Nenhuma atualização encontrada~Nessun aggiornamento trovato~Nie znaleziono aktualizacji~업데이트가 없습니다
+maj_ok~Actualizaciones terminadas~Atualizações concluídas~Aggiornamenti completati~Aktualizacje zakończone~업데이트 완료
+conseil_technologie~Desinstale la versión antigua e instale la nueva (guarde sus ajustes).~Desinstale a versão antiga e instale a nova (salve suas configurações).~Disinstalla la vecchia versione, poi installa la nuova (salva le impostazioni).~Odinstaluj starą wersję, potem zainstaluj nową (zapisz ustawienia).~이전 버전을 제거한 뒤 새 버전을 설치하세요(설정 백업).
+conseil_hachage~El archivo no coincide con la huella esperada. No omita este control: reintente más tarde o use el sitio oficial.~O arquivo não corresponde ao hash esperado. Não ignore essa verificação: tente depois ou use o site oficial.~Il file non corrisponde all'hash previsto. Non aggirare il controllo: riprova più tardi o usa il sito ufficiale.~Plik nie zgadza się z oczekiwaną sumą kontrolną. Nie omijaj tej kontroli: spróbuj później lub użyj oficjalnej strony.~파일이 예상 해시와 다릅니다. 이 검사를 우회하지 말고 나중에 다시 시도하거나 공식 사이트를 이용하세요.
+conseil_183~A menudo significa «ya existe»: cierre los programas relacionados y reintente, o reinstale.~Muitas vezes significa “já existe”: feche os programas relacionados e tente de novo, ou reinstale.~Spesso significa «esiste già»: chiudi i programmi collegati e riprova, oppure reinstalla.~Często oznacza „już istnieje”: zamknij powiązane programy i spróbuj ponownie albo zainstaluj od nowa.~흔히 "이미 존재함"을 뜻합니다. 관련 프로그램을 닫고 다시 시도하거나 재설치하세요.
+avis_suppr~Los archivos más grandes fuera de las carpetas del sistema (máx. 100). Marque solo lo que reconozca: puede ser un documento, una máquina virtual o datos de un programa.~Os maiores arquivos fora das pastas do sistema (máx. 100). Marque apenas o que reconhecer: pode ser um documento, uma máquina virtual ou dados de um programa.~I file più grandi fuori dalle cartelle di sistema (max 100). Seleziona solo ciò che riconosci: può essere un documento, una macchina virtuale o dati di un programma.~Największe pliki poza folderami systemowymi (maks. 100). Zaznaczaj tylko to, co rozpoznajesz: to może być dokument, maszyna wirtualna lub dane programu.~시스템 폴더 외의 가장 큰 파일입니다(최대 100개). 확실히 아는 파일만 선택하세요. 문서, 가상 머신 또는 프로그램 데이터일 수 있습니다.
+par_corbeille~Enviar a la papelera (recuperable; vacíela para liberar espacio)~Enviar para a lixeira (recuperável; esvazie para liberar espaço)~Sposta nel cestino (recuperabile; svuotalo per liberare spazio)~Przenieś do kosza (można odzyskać; opróżnij, aby zwolnić miejsce)~휴지통으로 보내기(복구 가능, 공간 확보는 휴지통 비우기)
+supprimer~Eliminar…~Excluir…~Elimina…~Usuń…~삭제…
+selection~Selección: {n} archivo(s), {taille}~Seleção: {n} arquivo(s), {taille}~Selezione: {n} file, {taille}~Zaznaczone pliki: {n}, {taille}~선택: 파일 {n}개, {taille}
+confirmer_corbeille~¿Enviar {n} archivo(s) ({taille}) a la papelera?~Enviar {n} arquivo(s) ({taille}) para a lixeira?~Spostare {n} file ({taille}) nel cestino?~Przenieść pliki ({n}, {taille}) do kosza?~파일 {n}개({taille})를 휴지통으로 보낼까요?
+confirmer_suppr~¿Eliminar DEFINITIVAMENTE {n} archivo(s) ({taille})? No se puede deshacer.~Excluir PERMANENTEMENTE {n} arquivo(s) ({taille})? Não pode ser desfeito.~Eliminare DEFINITIVAMENTE {n} file ({taille})? Operazione irreversibile.~TRWALE usunąć pliki ({n}, {taille})? Nie można tego cofnąć.~파일 {n}개({taille})를 영구 삭제할까요? 되돌릴 수 없습니다.
+corbeille_ok~{n} archivo(s) enviado(s) a la papelera ({taille}), {ko} fallo(s). Vacíela para liberar espacio.~{n} arquivo(s) enviado(s) para a lixeira ({taille}), {ko} falha(s). Esvazie-a para liberar espaço.~{n} file spostati nel cestino ({taille}), {ko} errori. Svuota il cestino per liberare spazio.~Przeniesiono do kosza: {n} ({taille}), błędy: {ko}. Opróżnij kosz, aby zwolnić miejsce.~파일 {n}개를 휴지통으로 이동({taille}), 실패 {ko}개. 공간을 확보하려면 휴지통을 비우세요.
+suppr_ok~{n} archivo(s) eliminado(s), {taille} liberados, {ko} fallo(s).~{n} arquivo(s) excluído(s), {taille} liberados, {ko} falha(s).~{n} file eliminati, {taille} liberati, {ko} errori.~Usunięto pliki: {n}, zwolniono {taille}, błędy: {ko}.~파일 {n}개 삭제, {taille} 확보, 실패 {ko}개.
+si_systeme~Sistema~Sistema~Sistema~System~시스템
+si_materiel~Hardware~Hardware~Hardware~Sprzęt~하드웨어
+si_reseau~Red y seguridad~Rede e segurança~Rete e sicurezza~Sieć i zabezpieczenia~네트워크 및 보안
+si_os~Windows~Windows~Windows~Windows~Windows
+si_version~Versión~Versão~Versione~Wersja~버전
+si_installe~Instalado el~Instalado em~Installato il~Data instalacji~설치 날짜
+si_allume~Encendido desde hace~Ligado há~Acceso da~Czas działania~가동 시간
+si_nom~Nombre del PC~Nome do PC~Nome del PC~Nazwa komputera~PC 이름
+si_cpu~Procesador~Processador~Processore~Procesor~프로세서
+si_carte~Placa base~Placa-mãe~Scheda madre~Płyta główna~메인보드
+si_bios~BIOS~BIOS~BIOS~BIOS~BIOS
+si_memoire~RAM libre / total~RAM livre / total~RAM libera / totale~RAM wolna / całość~여유 / 전체 메모리
+si_barrette~Módulo de RAM~Módulo de RAM~Modulo RAM~Moduł RAM~메모리 모듈
+si_gpu~Tarjeta gráfica~Placa de vídeo~Scheda video~Karta graficzna~그래픽 카드
+si_ip~Dirección IP local~Endereço IP local~Indirizzo IP locale~Lokalny adres IP~로컬 IP 주소
+si_secureboot~Secure Boot~Secure Boot~Secure Boot~Secure Boot~보안 부팅
+si_tpm~TPM listo~TPM pronto~TPM pronto~TPM gotowy~TPM 준비
+si_defender~Defender en tiempo real~Defender em tempo real~Defender in tempo reale~Ochrona Defender~Defender 실시간 보호
+oui~Sí~Sim~Sì~Tak~예
+non~No~Não~No~Nie~아니요
+masquer_ms~Ocultar elementos de Microsoft~Ocultar itens da Microsoft~Nascondi elementi Microsoft~Ukryj elementy Microsoft~Microsoft 항목 숨기기
+colonnes~Nombre|Editor|Origen|Comando~Nome|Fornecedor|Origem|Comando~Nome|Editore|Origine|Comando~Nazwa|Wydawca|Źródło|Polecenie~이름|게시자|출처|실행 파일
+appliquer~Aplicar~Aplicar~Applica~Zastosuj~적용
+defaire~Deshacer mis cambios~Desfazer minhas alterações~Annulla le mie modifiche~Cofnij moje zmiany~내 변경 되돌리기
+actualiser~Actualizar~Atualizar~Aggiorna~Odśwież~새로 고침
+fermer~Cerrar~Fechar~Chiudi~Zamknij~닫기
+recherche~Buscando…~Pesquisando…~Ricerca in corso…~Wyszukiwanie…~검색 중…
+aide_fenetre~Desmarque para desactivar y pulse «Aplicar». ⚠️: probable seguridad o controlador.~Desmarque para desativar e clique em “Aplicar”. ⚠️: provável segurança ou driver.~Deseleziona per disattivare, poi «Applica». ⚠️: probabile sicurezza o driver.~Odznacz, aby wyłączyć, potem „Zastosuj”. ⚠️: prawdopodobnie zabezpieczenia lub sterownik.~해제하면 비활성화됩니다. 그런 다음 "적용"을 누르세요. ⚠️: 보안 또는 드라이버로 추정.
+sensible~Probable software de seguridad o controlador: precaución.~Provável software de segurança ou driver: cuidado.~Probabile software di sicurezza o driver: attenzione.~Prawdopodobnie zabezpieczenia lub sterownik: ostrożnie.~보안 소프트웨어나 드라이버일 수 있으니 주의하세요.
+erreurs~Lista incompleta:~Lista incompleta:~Elenco incompleto:~Lista niekompletna:~목록이 불완전합니다:
+recap~¿Aplicar estos cambios? (☑ activado, ☐ desactivado)~Aplicar estas alterações? (☑ ativado, ☐ desativado)~Applicare le modifiche? (☑ attivo, ☐ disattivato)~Zastosować zmiany? (☑ włączone, ☐ wyłączone)~변경 사항을 적용할까요? (☑ 사용, ☐ 사용 안 함)
+confirmer_defaire~¿Restaurar el estado original de todo lo que cambió aquí?~Restaurar o estado original de tudo que você alterou aqui?~Ripristinare lo stato originale di tutto ciò che hai modificato qui?~Przywrócić stan pierwotny wszystkich zmian?~여기서 변경한 모든 항목을 원래대로 복원할까요?
+fait~Hecho. Reinicie para comprobarlo.~Concluído. Reinicie para verificar.~Fatto. Riavvia per verificare.~Gotowe. Uruchom ponownie, aby sprawdzić.~완료. 재시작하여 확인하세요.
+src_approuve~Registro / carpeta~Registro / pasta~Registro / cartella~Rejestr / folder~레지스트리 / 폴더
+src_store~Microsoft Store~Microsoft Store~Microsoft Store~Microsoft Store~Microsoft Store
+src_tache~Tarea programada~Tarefa agendada~Attività pianificata~Zaplanowane zadanie~예약 작업
+src_service~Servicio~Serviço~Servizio~Usługa~서비스
+src_lecture~Solo lectura~Somente leitura~Sola lettura~Tylko do odczytu~읽기 전용
+info~Windows: {os}\nProcesador: {cpu}\nMemoria: {libre} GB libres de {total} GB\nEncendido: {j} d {h} h~Windows: {os}\nProcessador: {cpu}\nMemória: {libre} GB livres de {total} GB\nLigado há: {j} d {h} h~Windows: {os}\nProcessore: {cpu}\nMemoria: {libre} GB liberi su {total} GB\nAcceso da: {j} g {h} h~Windows: {os}\nProcesor: {cpu}\nPamięć: {libre} GB wolne z {total} GB\nCzas działania: {j} d {h} h~Windows: {os}\n프로세서: {cpu}\n메모리: {total} GB 중 {libre} GB 사용 가능\n가동 시간: {j}일 {h}시간
+space_resume~Unidad C: analizada (no se borró nada)~Unidade C: analisada (nada foi excluído)~Unità C: analizzata (nulla è stato eliminato)~Przeskanowano dysk C: (nic nie usunięto)~C: 드라이브 분석 완료(삭제 없음)
+gros_dossiers~Carpetas más grandes:~Maiores pastas:~Cartelle più grandi:~Największe foldery:~가장 큰 폴더:
+sous_dossiers~Subcarpetas más grandes:~Maiores subpastas:~Sottocartelle più grandi:~Największe podfoldery:~가장 큰 하위 폴더:
+gros_fichiers~Archivos más grandes:~Maiores arquivos:~File più grandi:~Największe pliki:~가장 큰 파일:
+aide_disks~Estado de los discos físicos. Unos segundos.~Integridade dos discos físicos. Alguns segundos.~Stato dei dischi fisici. Pochi secondi.~Stan dysków fizycznych. Kilka sekund.~물리 디스크 상태. 몇 초.
+aide_restore~Crea un punto de restauración. 1-2 min.~Cria um ponto de restauração. 1-2 min.~Crea un punto di ripristino. 1-2 min.~Tworzy punkt przywracania. 1-2 min.~복원 지점 생성. 1~2분.
+aide_clean~Borra temporales de más de 24 h. Unos minutos.~Exclui temporários com mais de 24 h. Alguns minutos.~Elimina i temporanei più vecchi di 24 h. Pochi minuti.~Usuwa pliki tymczasowe starsze niż 24 h. Kilka minut.~24시간 지난 임시 파일 삭제. 몇 분.
+aide_bin~Vacía la papelera definitivamente. Unos segundos.~Esvazia a lixeira definitivamente. Alguns segundos.~Svuota definitivamente il cestino. Pochi secondi.~Trwale opróżnia kosz. Kilka sekund.~휴지통을 영구히 비움. 몇 초.
+aide_dns~Vacía la caché DNS. Unos segundos.~Limpa o cache DNS. Alguns segundos.~Svuota la cache DNS. Pochi secondi.~Czyści pamięć DNS. Kilka sekund.~DNS 캐시 비우기. 몇 초.
+aide_chkdsk~Analiza C: sin reiniciar. Unos minutos.~Verifica C: sem reiniciar. Alguns minutos.~Analizza C: senza riavviare. Pochi minuti.~Skanuje C: bez restartu. Kilka minut.~재시작 없이 C: 검사. 몇 분.
+aide_dism~Comprueba y repara la imagen de Windows. 10-30 min.~Verifica e repara a imagem do Windows. 10-30 min.~Controlla e ripara l'immagine di Windows. 10-30 min.~Sprawdza i naprawia obraz Windows. 10-30 min.~Windows 이미지 검사 및 복구. 10~30분.
+aide_sfc~Comprueba los archivos del sistema. 5-20 min.~Verifica os arquivos do sistema. 5-20 min.~Controlla i file di sistema. 5-20 min.~Sprawdza pliki systemowe. 5-20 min.~시스템 파일 검사. 5~20분.
+aide_info~Versión de Windows, procesador, memoria.~Versão do Windows, processador, memória.~Versione di Windows, processore, memoria.~Wersja Windows, procesor, pamięć.~Windows 버전, 프로세서, 메모리.
+aide_space~Lista las carpetas y archivos más grandes de C:. Varios minutos.~Lista as maiores pastas e arquivos de C:. Vários minutos.~Elenca cartelle e file più grandi di C:. Diversi minuti.~Lista największych folderów i plików na C:. Kilka minut.~C:의 큰 폴더와 파일 표시. 몇 분 이상.
+aide_updates~Lista actualizaciones con winget. Aprox. 1 min.~Lista atualizações com o winget. Cerca de 1 min.~Elenca gli aggiornamenti con winget. Circa 1 min.~Lista aktualizacji przez winget. Ok. 1 min.~winget으로 업데이트 확인. 약 1분.
+fs_ok~✅ No se detectaron problemas en el sistema de archivos~✅ Nenhum problema no sistema de arquivos~✅ Nessun problema nel file system~✅ Nie wykryto problemów w systemie plików~✅ 파일 시스템 문제 없음
+fs_non~⚠️ CHKDSK indica un problema (código {code}), informe abajo~⚠️ CHKDSK relata um problema (código {code}), relatório abaixo~⚠️ CHKDSK segnala un problema (codice {code}), rapporto sotto~⚠️ CHKDSK zgłasza problem (kod {code}), raport poniżej~⚠️ CHKDSK가 문제를 보고함(코드 {code}), 아래 보고서 참조
+espace~Unidad C: {libre} GB libres de {total} GB ({pct} %)~Unidade C: {libre} GB livres de {total} GB ({pct}%)~Unità C: {libre} GB liberi su {total} GB ({pct}%)~Dysk C: {libre} GB wolne z {total} GB ({pct}%)~C: 드라이브: {total} GB 중 {libre} GB 남음({pct}%)
+secteurs~{icone} Sectores defectuosos: {ko} KB~{icone} Setores defeituosos: {ko} KB~{icone} Settori danneggiati: {ko} KB~{icone} Uszkodzone sektory: {ko} KB~{icone} 불량 섹터: {ko} KB
+rapport~Informe completo incluido en el registro guardado.~Relatório completo incluído no registro salvo.~Rapporto completo incluso nel registro salvato.~Pełny raport jest w zapisanym dzienniku.~전체 보고서는 저장한 로그에 포함됩니다.
+bin_vide~La papelera ya está vacía.~A lixeira já está vazia.~Il cestino è già vuoto.~Kosz jest już pusty.~휴지통이 이미 비어 있습니다.
+bin_ok~Papelera vaciada, {taille} liberados.~Lixeira esvaziada, {taille} liberados.~Cestino svuotato, {taille} liberati.~Kosz opróżniony, zwolniono {taille}.~휴지통을 비워 {taille}를 확보했습니다.
+bin_erreur~No se pudo vaciar la papelera.~Não foi possível esvaziar a lixeira.~Impossibile svuotare il cestino.~Nie udało się opróżnić kosza.~휴지통을 비울 수 없습니다.
+libere~Espacio liberado: {taille}~Espaço liberado: {taille}~Spazio liberato: {taille}~Zwolnione miejsce: {taille}~확보한 공간: {taille}
+disque~{icone} {nom}  •  {type}, {go} GB  •  {etat}~{icone} {nom}  •  {type}, {go} GB  •  {etat}~{icone} {nom}  •  {type}, {go} GB  •  {etat}~{icone} {nom}  •  {type}, {go} GB  •  {etat}~{icone} {nom}  •  {type}, {go} GB  •  {etat}
+disques_ok~{n} disco(s) en buen estado~{n} disco(s) em bom estado~{n} disco/i in buono stato~Sprawne dyski: {n}~정상 디스크 {n}개
+disques_alerte~{n} disco(s) requieren atención~{n} disco(s) exigem atenção~{n} disco/i da controllare~Dyski wymagające uwagi: {n}~주의가 필요한 디스크 {n}개
+Healthy~Buen estado~Íntegro~Integro~Sprawny~정상
+Warning~Advertencia~Aviso~Avviso~Ostrzeżenie~경고
+Unhealthy~Defectuoso~Com defeito~Guasto~Uszkodzony~비정상
+Unknown~Desconocido~Desconhecido~Sconosciuto~Nieznany~알 수 없음
+disque_alerte~Haga ya una copia de sus datos.~Faça backup dos seus dados agora.~Esegui subito un backup dei dati.~Natychmiast wykonaj kopię danych.~지금 데이터를 백업하세요.
+disque_inconnu~No se pudo leer el estado de los discos.~Não foi possível ler o estado dos discos.~Impossibile leggere lo stato dei dischi.~Nie można odczytać stanu dysków.~디스크 상태를 읽을 수 없습니다.
+repair_ok~chkdsk programado. Reinicie el equipo.~chkdsk agendado. Reinicie o computador.~chkdsk pianificato. Riavvia il computer.~Zaplanowano chkdsk. Uruchom komputer ponownie.~chkdsk가 예약되었습니다. 컴퓨터를 다시 시작하세요.
+repair_non~Programación no confirmada. En una terminal de administrador: chkdsk C: /f /r~Agendamento não confirmado. Em um terminal de administrador: chkdsk C: /f /r~Pianificazione non confermata. In un terminale amministratore: chkdsk C: /f /r~Nie potwierdzono. W terminalu administratora: chkdsk C: /f /r~예약이 확인되지 않았습니다. 관리자 터미널에서: chkdsk C: /f /r
+commande~Comando: {c}~Comando: {c}~Comando: {c}~Polecenie: {c}~명령: {c}
+nettoyage~Limpiando {d}~Limpando {d}~Pulizia di {d}~Czyszczenie {d}~{d} 정리 중
+aucun_dossier~No se encontró ninguna carpeta temporal.~Nenhuma pasta temporária encontrada.~Nessuna cartella temporanea trovata.~Nie znaleziono folderu tymczasowego.~임시 폴더를 찾을 수 없습니다.
+supprimes~Archivos eliminados: {s} (bloqueados o inaccesibles: {i})~Arquivos excluídos: {s} (bloqueados ou inacessíveis: {i})~File eliminati: {s} (bloccati o inaccessibili: {i})~Usunięte pliki: {s} (zablokowane lub niedostępne: {i})~삭제한 파일: {s} (잠김 또는 접근 불가: {i})
+termine~{nom} terminado (código {code})~{nom} concluído (código {code})~{nom} completato (codice {code})~{nom} zakończono (kod {code})~{nom} 완료(코드 {code})
+echec~{nom} falló (código {code})~{nom} falhou (código {code})~{nom} non riuscito (codice {code})~{nom} nie powiodło się (kod {code})~{nom} 실패(코드 {code})
+redemarrage~Se requiere reiniciar.~É necessário reiniciar.~Riavvio necessario.~Wymagane ponowne uruchomienie.~다시 시작해야 합니다.
+point_ok~Solicitud de punto de restauración completada.~Solicitação de ponto de restauração concluída.~Richiesta del punto di ripristino completata.~Żądanie punktu przywracania zakończone.~복원 지점 요청이 완료되었습니다.
+point_non~No se creó el punto de restauración (código {code})~Ponto de restauração não criado (código {code})~Punto di ripristino non creato (codice {code})~Nie utworzono punktu przywracania (kod {code})~복원 지점을 만들지 못했습니다(코드 {code})
+"""
+for ligne in TABLE_2.strip().splitlines():
+    cle, *textes = ligne.split("~")
+    for code, texte in zip(CODES_2, textes):
+        AUTRES.setdefault(code, {})[cle] = texte.replace("\\n", "\n")
+
+# noms des thèmes de couleurs
+for code, nom in zip(('de', 'ru', 'zh', 'ja', 'ar', 'es', 'pt', 'it', 'pl', 'ko'), ('Messing', 'Латунь', '黄铜', '真鍮', 'نحاسي', 'Latón', 'Latão', 'Ottone', 'Mosiądz', '황동')):
+    AUTRES[code]['laiton'] = nom
+for code, nom in zip(('de', 'ru', 'zh', 'ja', 'ar', 'es', 'pt', 'it', 'pl', 'ko'), ('Phosphor', 'Фосфор', '荧光绿', '蛍光グリーン', 'فسفوري', 'Fósforo', 'Fósforo', 'Fosforo', 'Fosfor', '인광')):
+    AUTRES[code]['phosphore'] = nom
+for code, nom in zip(('de', 'ru', 'zh', 'ja', 'ar', 'es', 'pt', 'it', 'pl', 'ko'), ('Ozean', 'Океан', '海洋', 'オーシャン', 'المحيط', 'Océano', 'Oceano', 'Oceano', 'Ocean', '바다')):
+    AUTRES[code]['ocean'] = nom
+for code, nom in zip(('de', 'ru', 'zh', 'ja', 'ar', 'es', 'pt', 'it', 'pl', 'ko'), ('Violette Nacht', 'Фиолетовая ночь', '紫夜', '紫の夜', 'ليل بنفسجي', 'Noche violeta', 'Noite violeta', 'Notte viola', 'Fioletowa noc', '보랏빛 밤')):
+    AUTRES[code]['violet'] = nom
+for code, nom in zip(('de', 'ru', 'zh', 'ja', 'ar', 'es', 'pt', 'it', 'pl', 'ko'), ('Sepia', 'Сепия', '棕褐色', 'セピア', 'بني داكن', 'Sepia', 'Sépia', 'Seppia', 'Sepia', '세피아')):
+    AUTRES[code]['sepia'] = nom
+
+for code, nom in zip(('de', 'ru', 'zh', 'ja', 'ar', 'es', 'pt', 'it', 'pl', 'ko'), ('MAC-Adresse', 'MAC-адрес', 'MAC 地址', 'MAC アドレス', 'عنوان MAC', 'Dirección MAC', 'Endereço MAC', 'Indirizzo MAC', 'Adres MAC', 'MAC 주소')):
+    AUTRES[code]["si_mac"] = nom
+
+# clé~fr~en puis les dix autres langues
+CODES_3 = ("de", "ru", "zh", "ja", "ar", "es", "pt", "it", "pl", "ko")
+TABLE_3 = r"""
+annuler_analyse~⏹ Annuler l'analyse~⏹ Cancel scan~⏹ Analyse abbrechen~⏹ Отменить анализ~⏹ 取消分析~⏹ 分析を中止~⏹ إلغاء الفحص~⏹ Cancelar análisis~⏹ Cancelar análise~⏹ Annulla analisi~⏹ Anuluj analizę~⏹ 분석 취소
+analyse_annulee~Analyse annulée.~Scan cancelled.~Analyse abgebrochen.~Анализ отменён.~分析已取消。~分析を中止しました。~أُلغي الفحص.~Análisis cancelado.~Análise cancelada.~Analisi annullata.~Analiza anulowana.~분석이 취소되었습니다.
+apropos~À propos~About~Über~О программе~关于~バージョン情報~حول~Acerca de~Sobre~Informazioni~O programie~정보
+lire_readme~Lire le README~Read the README~README lesen~Открыть README~查看 README~README を読む~قراءة README~Leer el README~Ler o README~Leggi il README~Otwórz README~README 읽기
+ouvrir_erreurs~Journal d'erreurs~Error log~Fehlerprotokoll~Журнал ошибок~错误日志~エラーログ~سجل الأخطاء~Registro de errores~Registro de erros~Registro errori~Dziennik błędów~오류 로그
+aucune_erreur~Aucune erreur enregistrée.~No error recorded.~Keine Fehler aufgezeichnet.~Ошибок не зафиксировано.~没有错误记录。~エラーの記録はありません。~لا توجد أخطاء مسجلة.~No hay errores registrados.~Nenhum erro registrado.~Nessun errore registrato.~Brak zapisanych błędów.~기록된 오류가 없습니다.
+disque_details~      Température : {temp}  •  Usure : {usure}  •  Heures : {heures}~      Temperature: {temp}  •  Wear: {usure}  •  Hours: {heures}~      Temperatur: {temp}  •  Abnutzung: {usure}  •  Stunden: {heures}~      Температура: {temp}  •  Износ: {usure}  •  Часы: {heures}~      温度：{temp}  •  磨损：{usure}  •  通电小时：{heures}~      温度: {temp}  •  消耗: {usure}  •  使用時間: {heures}~      الحرارة: {temp}  •  الاستهلاك: {usure}  •  الساعات: {heures}~      Temperatura: {temp}  •  Desgaste: {usure}  •  Horas: {heures}~      Temperatura: {temp}  •  Desgaste: {usure}  •  Horas: {heures}~      Temperatura: {temp}  •  Usura: {usure}  •  Ore: {heures}~      Temperatura: {temp}  •  Zużycie: {usure}  •  Godziny: {heures}~      온도: {temp}  •  마모: {usure}  •  사용 시간: {heures}
+rapport_html~📄 Rapport HTML~📄 HTML report~📄 HTML-Bericht~📄 HTML-отчёт~📄 HTML 报告~📄 HTML レポート~📄 تقرير HTML~📄 Informe HTML~📄 Relatório HTML~📄 Rapporto HTML~📄 Raport HTML~📄 HTML 보고서
+rapport_titre~Rapport de maintenance~Maintenance report~Wartungsbericht~Отчёт об обслуживании~维护报告~メンテナンスレポート~تقرير الصيانة~Informe de mantenimiento~Relatório de manutenção~Rapporto di manutenzione~Raport konserwacji~유지 관리 보고서
+rapport_avis~Contient le nom du PC et des adresses réseau : relisez avant de partager.~Contains the PC name and network addresses: review before sharing.~Enthält PC-Namen und Netzwerkadressen: vor dem Teilen prüfen.~Содержит имя ПК и сетевые адреса: проверьте перед отправкой.~包含计算机名和网络地址：分享前请检查。~PC 名とネットワークアドレスを含みます。共有前に確認してください。~يحتوي على اسم الحاسوب وعناوين الشبكة: راجعه قبل مشاركته.~Contiene el nombre del PC y direcciones de red: revíselo antes de compartirlo.~Contém o nome do PC e endereços de rede: revise antes de compartilhar.~Contiene il nome del PC e indirizzi di rete: controllalo prima di condividerlo.~Zawiera nazwę komputera i adresy sieciowe: sprawdź przed udostępnieniem.~PC 이름과 네트워크 주소가 포함되어 있으니 공유 전에 확인하세요.
+rapport_ok~Rapport enregistré : {chemin}~Report saved: {chemin}~Bericht gespeichert: {chemin}~Отчёт сохранён: {chemin}~报告已保存：{chemin}~レポートを保存しました: {chemin}~تم حفظ التقرير: {chemin}~Informe guardado: {chemin}~Relatório salvo: {chemin}~Rapporto salvato: {chemin}~Zapisano raport: {chemin}~보고서 저장됨: {chemin}
+op_net~Diagnostic réseau~Network test~Netzwerkdiagnose~Диагностика сети~网络诊断~ネットワーク診断~تشخيص الشبكة~Diagnóstico de red~Diagnóstico de rede~Diagnostica di rete~Diagnostyka sieci~네트워크 진단
+aide_net~Teste la passerelle, Internet et le DNS. Environ 15 s.~Tests the gateway, internet and DNS. About 15 s.~Prüft Gateway, Internet und DNS. Ca. 15 s.~Проверяет шлюз, интернет и DNS. Около 15 с.~测试网关、互联网和 DNS。约 15 秒。~ゲートウェイ、インターネット、DNS を検査。約 15 秒。~يختبر البوابة والإنترنت وDNS. نحو 15 ثانية.~Prueba la puerta de enlace, Internet y DNS. Unos 15 s.~Testa o gateway, a internet e o DNS. Cerca de 15 s.~Verifica gateway, Internet e DNS. Circa 15 s.~Sprawdza bramę, internet i DNS. Ok. 15 s.~게이트웨이, 인터넷, DNS 검사. 약 15초.
+net_gw~{icone} Passerelle {hote} : {recus}/4 réponses, {ms} ms~{icone} Gateway {hote}: {recus}/4 replies, {ms} ms~{icone} Gateway {hote}: {recus}/4 Antworten, {ms} ms~{icone} Шлюз {hote}: ответов {recus}/4, {ms} мс~{icone} 网关 {hote}：{recus}/4 次响应，{ms} ms~{icone} ゲートウェイ {hote}: 応答 {recus}/4、{ms} ms~{icone} البوابة {hote}: {recus}/4 ردود، {ms} ms~{icone} Puerta de enlace {hote}: {recus}/4 respuestas, {ms} ms~{icone} Gateway {hote}: {recus}/4 respostas, {ms} ms~{icone} Gateway {hote}: {recus}/4 risposte, {ms} ms~{icone} Brama {hote}: odpowiedzi {recus}/4, {ms} ms~{icone} 게이트웨이 {hote}: 응답 {recus}/4, {ms} ms
+net_net~{icone} Internet {hote} : {recus}/4 réponses, {ms} ms~{icone} Internet {hote}: {recus}/4 replies, {ms} ms~{icone} Internet {hote}: {recus}/4 Antworten, {ms} ms~{icone} Интернет {hote}: ответов {recus}/4, {ms} мс~{icone} 互联网 {hote}：{recus}/4 次响应，{ms} ms~{icone} インターネット {hote}: 応答 {recus}/4、{ms} ms~{icone} الإنترنت {hote}: {recus}/4 ردود، {ms} ms~{icone} Internet {hote}: {recus}/4 respuestas, {ms} ms~{icone} Internet {hote}: {recus}/4 respostas, {ms} ms~{icone} Internet {hote}: {recus}/4 risposte, {ms} ms~{icone} Internet {hote}: odpowiedzi {recus}/4, {ms} ms~{icone} 인터넷 {hote}: 응답 {recus}/4, {ms} ms
+net_dns~{icone} DNS {hote} : {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} мс~{icone} DNS {hote}：{ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms~{icone} DNS {hote}: {ms} ms
+net_ok~Connexion fonctionnelle~Connection works~Verbindung funktioniert~Соединение работает~网络连接正常~接続は正常です~الاتصال يعمل~La conexión funciona~Conexão funcionando~Connessione funzionante~Połączenie działa~연결 정상
+net_ping~DNS fonctionnel, mais pas de réponse au ping (parfois bloqué)~DNS works, but no ping reply (sometimes blocked)~DNS funktioniert, aber keine Ping-Antwort (teils blockiert)~DNS работает, но ping без ответа (иногда блокируется)~DNS 正常，但 ping 无响应（可能被拦截）~DNS は正常ですが ping の応答がありません（遮断の場合あり）~DNS يعمل لكن لا رد على ping (قد يكون محظورًا)~DNS funciona, pero sin respuesta al ping (a veces bloqueado)~DNS funciona, mas sem resposta ao ping (às vezes bloqueado)~DNS funziona, ma nessuna risposta al ping (a volte bloccato)~DNS działa, ale brak odpowiedzi na ping (bywa blokowany)~DNS는 정상이나 ping 응답 없음(차단되었을 수 있음)
+net_ko~Problème de connexion : la résolution DNS a échoué~Connection problem: DNS resolution failed~Verbindungsproblem: DNS-Auflösung fehlgeschlagen~Проблема соединения: ошибка DNS~连接异常：DNS 解析失败~接続に問題: DNS の解決に失敗~مشكلة في الاتصال: فشل تحليل DNS~Problema de conexión: falló la resolución DNS~Problema de conexão: falha na resolução DNS~Problema di connessione: risoluzione DNS fallita~Problem z połączeniem: błąd DNS~연결 문제: DNS 확인 실패
+planif~Maintenance mensuelle planifiée~Scheduled monthly maintenance~Monatliche Wartung planen~Ежемесячное обслуживание~每月定时维护~毎月の定期メンテナンス~صيانة شهرية مجدولة~Mantenimiento mensual programado~Manutenção mensal agendada~Manutenzione mensile pianificata~Comiesięczna konserwacja~월간 예약 유지 관리
+planif_info~Le 1er de chaque mois à 12:00 : nettoyage temporaire et analyse CHKDSK, sans fenêtre. Ignorée si le PC est éteint. Activer ?~On the 1st of each month at 12:00: temp cleanup and CHKDSK scan, with no window. Skipped if the PC is off. Enable?~Am 1. jedes Monats um 12:00: Temp-Bereinigung und CHKDSK, ohne Fenster. Entfällt, wenn der PC aus ist. Aktivieren?~1-го числа в 12:00: очистка временных файлов и CHKDSK без окна. Пропускается, если ПК выключен. Включить?~每月 1 日 12:00：清理临时文件并运行 CHKDSK，不显示窗口。关机则跳过。要启用吗？~毎月 1 日 12:00 に一時ファイル削除と CHKDSK を画面なしで実行します。PC が停止中は実行されません。有効にしますか？~في اليوم 1 من كل شهر الساعة 12:00: تنظيف الملفات المؤقتة وفحص CHKDSK دون نافذة. تُتخطى إذا كان الحاسوب مطفأ. تفعيل؟~El día 1 de cada mes a las 12:00: limpieza de temporales y CHKDSK, sin ventana. Se omite si el PC está apagado. ¿Activar?~No dia 1 de cada mês às 12:00: limpeza de temporários e CHKDSK, sem janela. Ignorada se o PC estiver desligado. Ativar?~Il 1° di ogni mese alle 12:00: pulizia temporanei e CHKDSK, senza finestra. Saltata se il PC è spento. Attivare?~1. dnia miesiąca o 12:00: czyszczenie plików tymczasowych i CHKDSK bez okna. Pomijane, gdy komputer jest wyłączony. Włączyć?~매월 1일 12:00에 임시 파일 정리와 CHKDSK를 창 없이 실행합니다. PC가 꺼져 있으면 건너뜁니다. 사용할까요?
+planif_refus~Par sécurité, compilez l'application et placez le .exe dans « C:\Program Files » avant d'activer cette option.~For security, build the application and put the .exe in “C:\Program Files” before enabling this option.~Aus Sicherheitsgründen die .exe zuerst nach „C:\Program Files“ legen.~В целях безопасности сначала поместите .exe в «C:\Program Files».~出于安全考虑，请先将编译的 .exe 放入“C:\Program Files”。~安全のため、先に .exe を「C:\Program Files」に配置してください。~لأسباب أمنية، ضع ملف ‎.exe في «C:\Program Files» أولًا.~Por seguridad, coloque primero el .exe en «C:\Program Files».~Por segurança, coloque antes o .exe em “C:\Program Files”.~Per sicurezza, metti prima il file .exe in «C:\Program Files».~Ze względów bezpieczeństwa najpierw umieść plik .exe w „C:\Program Files”.~보안을 위해 먼저 .exe를 "C:\Program Files"에 두세요.
+planif_erreur~La tâche planifiée n'a pas pu être modifiée.~The scheduled task could not be changed.~Die geplante Aufgabe konnte nicht geändert werden.~Не удалось изменить задачу планировщика.~无法修改计划任务。~タスクを変更できませんでした。~تعذّر تعديل المهمة المجدولة.~No se pudo modificar la tarea programada.~Não foi possível alterar a tarefa agendada.~Impossibile modificare l'attività pianificata.~Nie udało się zmienić zadania.~예약 작업을 변경할 수 없습니다.
+"""
+NOUVEAUX = {}
+for ligne in TABLE_3.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+TABLE_4 = r"""
+grp_diag~Diagnostic~Diagnostics~Diagnose~Диагностика~诊断~診断~التشخيص~Diagnóstico~Diagnóstico~Diagnostica~Diagnostyka~진단
+op_events~Erreurs récentes de Windows~Recent Windows errors~Letzte Windows-Fehler~Недавние ошибки Windows~最近的 Windows 错误~最近の Windows エラー~أخطاء Windows الأخيرة~Errores recientes de Windows~Erros recentes do Windows~Errori recenti di Windows~Ostatnie błędy Windows~최근 Windows 오류
+aide_events~Résume les erreurs importantes des 7 derniers jours. Lecture seule.~Summarises important errors from the last 7 days. Read-only.~Fasst wichtige Fehler der letzten 7 Tage zusammen. Nur Lesen.~Сводка важных ошибок за 7 дней. Только чтение.~汇总最近 7 天的重要错误。只读。~過去 7 日間の重要なエラーを要約します。読み取り専用。~يلخص الأخطاء المهمة في آخر 7 أيام. للقراءة فقط.~Resume los errores importantes de los últimos 7 días. Solo lectura.~Resume os erros importantes dos últimos 7 dias. Somente leitura.~Riassume gli errori importanti degli ultimi 7 giorni. Sola lettura.~Podsumowuje ważne błędy z 7 dni. Tylko odczyt.~최근 7일의 주요 오류를 요약합니다. 읽기 전용.
+evt_aucun~Aucune erreur importante ces 7 derniers jours~No important error in the last 7 days~Keine wichtigen Fehler in den letzten 7 Tagen~За 7 дней важных ошибок нет~最近 7 天没有重要错误~過去 7 日間に重要なエラーはありません~لا أخطاء مهمة في آخر 7 أيام~Sin errores importantes en los últimos 7 días~Nenhum erro importante nos últimos 7 dias~Nessun errore importante negli ultimi 7 giorni~Brak ważnych błędów w ostatnich 7 dniach~최근 7일 동안 중요한 오류 없음
+evt_resume~Erreurs relevées ces 7 derniers jours :~Errors found in the last 7 days:~Fehler der letzten 7 Tage:~Ошибки за 7 дней:~最近 7 天发现的错误：~過去 7 日間のエラー:~الأخطاء في آخر 7 أيام:~Errores de los últimos 7 días:~Erros dos últimos 7 dias:~Errori degli ultimi 7 giorni:~Błędy z ostatnich 7 dni:~최근 7일의 오류:
+evt_bsod~Écrans bleus : {n} (dernier : {date})~Blue screens: {n} (last: {date})~Bluescreens: {n} (zuletzt: {date})~Синие экраны: {n} (последний: {date})~蓝屏：{n}（最近：{date}）~ブルースクリーン: {n}（最終: {date}）~الشاشات الزرقاء: {n} (الأخيرة: {date})~Pantallazos azules: {n} (último: {date})~Telas azuis: {n} (última: {date})~Schermate blu: {n} (ultima: {date})~Niebieskie ekrany: {n} (ostatni: {date})~블루 스크린: {n} (마지막: {date})
+evt_arret~Arrêts brutaux (coupure, blocage) : {n} (dernier : {date})~Unexpected shutdowns (power loss, freeze): {n} (last: {date})~Unerwartete Abschaltungen: {n} (zuletzt: {date})~Внезапные выключения: {n} (последнее: {date})~意外关机：{n}（最近：{date}）~予期しないシャットダウン: {n}（最終: {date}）~إيقاف مفاجئ: {n} (الأخير: {date})~Apagados inesperados: {n} (último: {date})~Desligamentos inesperados: {n} (último: {date})~Arresti imprevisti: {n} (ultimo: {date})~Nieoczekiwane wyłączenia: {n} (ostatnie: {date})~예기치 않은 종료: {n} (마지막: {date})
+evt_disque~Erreurs de disque : {n} (dernière : {date}) — sauvegardez vos données~Disk errors: {n} (last: {date}) — back up your data~Datenträgerfehler: {n} (zuletzt: {date}) — Daten sichern~Ошибки диска: {n} (последняя: {date}) — сделайте копию данных~磁盘错误：{n}（最近：{date}）— 请备份数据~ディスクエラー: {n}（最終: {date}）— データを保存してください~أخطاء القرص: {n} (الأخير: {date}) — انسخ بياناتك احتياطيًا~Errores de disco: {n} (último: {date}) — haga una copia de seguridad~Erros de disco: {n} (último: {date}) — faça backup~Errori del disco: {n} (ultimo: {date}) — esegui un backup~Błędy dysku: {n} (ostatni: {date}) — zrób kopię danych~디스크 오류: {n} (마지막: {date}) — 데이터를 백업하세요
+evt_materiel~Erreurs matérielles (WHEA) : {n} (dernière : {date})~Hardware errors (WHEA): {n} (last: {date})~Hardwarefehler (WHEA): {n} (zuletzt: {date})~Аппаратные ошибки (WHEA): {n} (последняя: {date})~硬件错误 (WHEA)：{n}（最近：{date}）~ハードウェアエラー (WHEA): {n}（最終: {date}）~أخطاء العتاد (WHEA): {n} (الأخير: {date})~Errores de hardware (WHEA): {n} (último: {date})~Erros de hardware (WHEA): {n} (último: {date})~Errori hardware (WHEA): {n} (ultimo: {date})~Błędy sprzętowe (WHEA): {n} (ostatni: {date})~하드웨어 오류 (WHEA): {n} (마지막: {date})
+evt_affichage~Pilote graphique relancé : {n} (dernière fois : {date})~Graphics driver reset: {n} (last: {date})~Grafiktreiber neu gestartet: {n} (zuletzt: {date})~Перезапуски видеодрайвера: {n} (последний: {date})~显卡驱动重置：{n}（最近：{date}）~グラフィックドライバーの再起動: {n}（最終: {date}）~إعادة تشغيل تعريف الرسوميات: {n} (الأخيرة: {date})~Reinicios del controlador gráfico: {n} (último: {date})~Reinícios do driver gráfico: {n} (último: {date})~Riavvii del driver grafico: {n} (ultimo: {date})~Restarty sterownika grafiki: {n} (ostatni: {date})~그래픽 드라이버 재설정: {n} (마지막: {date})
+reboot_attente~💡 Windows attend un redémarrage. Redémarrez avant de lancer une réparation.~💡 Windows is waiting for a restart. Restart before running a repair.~💡 Windows wartet auf einen Neustart. Vor einer Reparatur neu starten.~💡 Windows ожидает перезагрузки. Перезагрузите перед восстановлением.~💡 Windows 正在等待重启。请在修复前重启。~💡 Windows は再起動待ちです。修復の前に再起動してください。~💡 Windows بانتظار إعادة التشغيل. أعد التشغيل قبل أي إصلاح.~💡 Windows espera un reinicio. Reinicie antes de reparar.~💡 O Windows aguarda uma reinicialização. Reinicie antes de reparar.~💡 Windows attende un riavvio. Riavvia prima di riparare.~💡 Windows czeka na ponowne uruchomienie. Zrób to przed naprawą.~💡 Windows가 다시 시작을 기다리고 있습니다. 복구 전에 다시 시작하세요.
+op_drivers~Pilotes en problème~Driver problems~Treiberprobleme~Проблемы с драйверами~驱动程序问题~ドライバーの問題~مشاكل التعريفات~Problemas de controladores~Problemas de drivers~Problemi dei driver~Problemy ze sterownikami~드라이버 문제
+aide_drivers~Liste les périphériques signalés en erreur par Windows. Lecture seule.~Lists devices Windows reports as faulty. Read-only.~Listet Geräte mit Fehlern auf. Nur Lesen.~Устройства с ошибками по данным Windows. Только чтение.~列出 Windows 报告异常的设备。只读。~Windows がエラーを報告したデバイスを一覧表示します。~يعرض الأجهزة التي يبلغ Windows عن خلل فيها.~Lista los dispositivos con errores. Solo lectura.~Lista os dispositivos com erro. Somente leitura.~Elenca i dispositivi con errori. Sola lettura.~Lista urządzeń zgłoszonych jako błędne. Tylko odczyt.~Windows가 오류로 보고한 장치를 표시합니다.
+pil_aucun~Aucun périphérique en erreur~No device in error~Keine Geräte mit Fehlern~Неисправных устройств нет~没有异常设备~エラーのあるデバイスはありません~لا توجد أجهزة بها خلل~Ningún dispositivo con error~Nenhum dispositivo com erro~Nessun dispositivo con errori~Brak urządzeń z błędami~오류가 있는 장치 없음
+pil_resume~Périphériques en erreur : {n}~Devices in error: {n}~Geräte mit Fehlern: {n}~Устройств с ошибками: {n}~异常设备：{n}~エラーのあるデバイス: {n}~أجهزة بها خلل: {n}~Dispositivos con error: {n}~Dispositivos com erro: {n}~Dispositivi con errori: {n}~Urządzenia z błędami: {n}~오류 장치: {n}
+pil_10~{nom} : ne démarre pas (code {code})~{nom}: cannot start (code {code})~{nom}: startet nicht (Code {code})~{nom}: не запускается (код {code})~{nom}：无法启动（代码 {code}）~{nom}: 開始できません（コード {code}）~{nom}: لا يبدأ (الرمز {code})~{nom}: no puede iniciarse (código {code})~{nom}: não inicia (código {code})~{nom}: non si avvia (codice {code})~{nom}: nie uruchamia się (kod {code})~{nom}: 시작할 수 없음 (코드 {code})
+pil_28~{nom} : pilote non installé (code {code})~{nom}: driver not installed (code {code})~{nom}: Treiber nicht installiert (Code {code})~{nom}: драйвер не установлен (код {code})~{nom}：未安装驱动（代码 {code}）~{nom}: ドライバー未インストール（コード {code}）~{nom}: التعريف غير مثبت (الرمز {code})~{nom}: controlador no instalado (código {code})~{nom}: driver não instalado (código {code})~{nom}: driver non installato (codice {code})~{nom}: brak sterownika (kod {code})~{nom}: 드라이버 미설치 (코드 {code})
+pil_43~{nom} : arrêté après une erreur (code {code})~{nom}: stopped after reporting a problem (code {code})~{nom}: nach Fehler angehalten (Code {code})~{nom}: остановлено из-за ошибки (код {code})~{nom}：因错误已停止（代码 {code}）~{nom}: 問題により停止（コード {code}）~{nom}: توقف بعد خطأ (الرمز {code})~{nom}: detenido por un error (código {code})~{nom}: parado após um erro (código {code})~{nom}: arrestato dopo un errore (codice {code})~{nom}: zatrzymane po błędzie (kod {code})~{nom}: 오류로 중지됨 (코드 {code})
+pil_autre~{nom} : erreur (code {code})~{nom}: error (code {code})~{nom}: Fehler (Code {code})~{nom}: ошибка (код {code})~{nom}：错误（代码 {code}）~{nom}: エラー（コード {code}）~{nom}: خطأ (الرمز {code})~{nom}: error (código {code})~{nom}: erro (código {code})~{nom}: errore (codice {code})~{nom}: błąd (kod {code})~{nom}: 오류 (코드 {code})
+pil_inactif~{nom} : désactivé~{nom}: disabled~{nom}: deaktiviert~{nom}: отключено~{nom}：已禁用~{nom}: 無効~{nom}: معطل~{nom}: deshabilitado~{nom}: desativado~{nom}: disattivato~{nom}: wyłączone~{nom}: 사용 안 함
+aide_clean~Mesure l'espace récupérable, puis vous choisissez quoi vider. La maintenance complète ne vide que les fichiers temporaires.~Measures reclaimable space, then you choose what to empty. Full maintenance only empties temporary files.~Misst den freigebbaren Platz, dann wählen Sie aus. Die komplette Wartung leert nur temporäre Dateien.~Оценивает место, затем вы выбираете. Полное обслуживание удаляет только временные файлы.~先统计可释放空间，再由您选择。完整维护仅清理临时文件。~解放できる容量を測定してから選択します。フルメンテナンスは一時ファイルのみです。~يقيس المساحة القابلة للتحرير ثم تختار. الصيانة الكاملة تحذف الملفات المؤقتة فقط.~Mide el espacio recuperable y usted elige. El mantenimiento completo solo borra temporales.~Mede o espaço recuperável e você escolhe. A manutenção completa só limpa temporários.~Misura lo spazio recuperabile, poi scegli. La manutenzione completa svuota solo i temporanei.~Mierzy miejsce, potem wybierasz. Pełna konserwacja usuwa tylko pliki tymczasowe.~확보 가능한 공간을 측정한 뒤 선택합니다. 전체 유지 관리는 임시 파일만 삭제합니다.
+op_preview~Aperçu du nettoyage~Cleanup preview~Bereinigungsvorschau~Предпросмотр очистки~清理预览~クリーンアップのプレビュー~معاينة التنظيف~Vista previa de limpieza~Prévia da limpeza~Anteprima pulizia~Podgląd czyszczenia~정리 미리 보기
+op_purge~Nettoyage~Cleanup~Bereinigung~Очистка~清理~クリーンアップ~التنظيف~Limpieza~Limpeza~Pulizia~Czyszczenie~정리
+apercu_total~Espace récupérable : {taille}~Reclaimable space: {taille}~Freigebbarer Speicher: {taille}~Можно освободить: {taille}~可释放空间：{taille}~解放できる容量: {taille}~المساحة القابلة للتحرير: {taille}~Espacio recuperable: {taille}~Espaço recuperável: {taille}~Spazio recuperabile: {taille}~Do odzyskania: {taille}~확보 가능한 공간: {taille}
+cat_temp~Fichiers temporaires (plus de 24 h)~Temporary files (older than 24 h)~Temporäre Dateien (älter als 24 h)~Временные файлы (старше 24 ч)~临时文件（超过 24 小时）~一時ファイル（24 時間以上前）~ملفات مؤقتة (أقدم من 24 ساعة)~Archivos temporales (más de 24 h)~Arquivos temporários (mais de 24 h)~File temporanei (oltre 24 h)~Pliki tymczasowe (starsze niż 24 h)~임시 파일 (24시간 경과)
+cat_wu~Téléchargements de Windows Update~Windows Update downloads~Windows-Update-Downloads~Загрузки Центра обновления~Windows 更新下载文件~Windows Update のダウンロード~تنزيلات Windows Update~Descargas de Windows Update~Downloads do Windows Update~Download di Windows Update~Pobrane pliki Windows Update~Windows 업데이트 다운로드
+cat_edge~Cache de Microsoft Edge~Microsoft Edge cache~Microsoft-Edge-Cache~Кэш Microsoft Edge~Microsoft Edge 缓存~Microsoft Edge のキャッシュ~ذاكرة Edge المؤقتة~Caché de Microsoft Edge~Cache do Microsoft Edge~Cache di Microsoft Edge~Pamięć podręczna Edge~Microsoft Edge 캐시
+cat_chrome~Cache de Google Chrome~Google Chrome cache~Google-Chrome-Cache~Кэш Google Chrome~Google Chrome 缓存~Google Chrome のキャッシュ~ذاكرة Chrome المؤقتة~Caché de Google Chrome~Cache do Google Chrome~Cache di Google Chrome~Pamięć podręczna Chrome~Google Chrome 캐시
+cat_firefox~Cache de Mozilla Firefox~Mozilla Firefox cache~Mozilla-Firefox-Cache~Кэш Mozilla Firefox~Mozilla Firefox 缓存~Mozilla Firefox のキャッシュ~ذاكرة Firefox المؤقتة~Caché de Mozilla Firefox~Cache do Mozilla Firefox~Cache di Mozilla Firefox~Pamięć podręczna Firefox~Mozilla Firefox 캐시
+bloque_navigateur~fermez d'abord le navigateur~close the browser first~zuerst den Browser schließen~сначала закройте браузер~请先关闭浏览器~先にブラウザーを閉じてください~أغلق المتصفح أولًا~cierre antes el navegador~feche o navegador primeiro~chiudi prima il browser~najpierw zamknij przeglądarkę~먼저 브라우저를 닫으세요
+bloque_reboot~redémarrage en attente~restart pending~Neustart ausstehend~ожидается перезагрузка~等待重启~再起動待ち~إعادة التشغيل معلقة~reinicio pendiente~reinicialização pendente~riavvio in sospeso~oczekuje na restart~다시 시작 대기 중
+bloque_service~le service Windows n'a pas pu être arrêté~the Windows service could not be stopped~der Windows-Dienst ließ sich nicht beenden~не удалось остановить службу~无法停止 Windows 服务~サービスを停止できませんでした~تعذّر إيقاف خدمة Windows~no se pudo detener el servicio~não foi possível parar o serviço~impossibile arrestare il servizio~nie można zatrzymać usługi~서비스를 중지할 수 없음
+avis_nettoyage~Cochez ce que vous voulez vider. Les mots de passe, cookies et historiques ne sont pas touchés. Pour Edge, pensez à quitter aussi ses processus en arrière-plan.~Tick what you want to empty. Passwords, cookies and history are not touched. For Edge, also quit its background processes.~Wählen Sie aus. Passwörter, Cookies und Verlauf bleiben erhalten. Bei Edge auch Hintergrundprozesse beenden.~Отметьте, что очистить. Пароли, cookie и история не затрагиваются. Для Edge завершите и фоновые процессы.~勾选要清理的项目。不会删除密码、Cookie 和历史记录。Edge 还需退出后台进程。~削除する項目を選択してください。パスワード、Cookie、履歴は残ります。Edge はバックグラウンド処理も終了してください。~حدد ما تريد حذفه. لا تُمس كلمات المرور وملفات الارتباط والسجل. أنهِ أيضًا عمليات Edge في الخلفية.~Marque lo que quiere vaciar. No se tocan contraseñas, cookies ni historial. En Edge, cierre también los procesos en segundo plano.~Marque o que deseja limpar. Senhas, cookies e histórico não são tocados. No Edge, encerre também os processos em segundo plano.~Seleziona cosa svuotare. Password, cookie e cronologia restano. Per Edge chiudi anche i processi in background.~Zaznacz, co wyczyścić. Hasła, pliki cookie i historia zostają. W Edge zakończ też procesy w tle.~비울 항목을 선택하세요. 암호, 쿠키, 기록은 유지됩니다. Edge는 백그라운드 프로세스도 종료하세요.
+selection_cat~Sélection : {n} — {taille}~Selected: {n} — {taille}~Ausgewählt: {n} — {taille}~Выбрано: {n} — {taille}~已选：{n} — {taille}~選択: {n} — {taille}~المحدد: {n} — {taille}~Seleccionado: {n} — {taille}~Selecionado: {n} — {taille}~Selezionati: {n} — {taille}~Wybrano: {n} — {taille}~선택: {n} — {taille}
+nettoyer~Nettoyer~Clean~Bereinigen~Очистить~清理~クリーンアップ~تنظيف~Limpiar~Limpar~Pulisci~Wyczyść~정리
+confirmer_nettoyage~Supprimer définitivement environ {taille} ?~Permanently delete about {taille}?~Etwa {taille} endgültig löschen?~Удалить безвозвратно около {taille}?~要永久删除约 {taille} 吗？~約 {taille} を完全に削除しますか？~حذف نحو {taille} نهائيًا؟~¿Eliminar definitivamente unos {taille}?~Excluir permanentemente cerca de {taille}?~Eliminare definitivamente circa {taille}?~Trwale usunąć około {taille}?~약 {taille}를 영구 삭제할까요?
+fichiers_ignores~Fichiers laissés car en cours d'utilisation ou protégés : {n}~Files skipped (in use or protected): {n}~Übersprungene Dateien (in Benutzung oder geschützt): {n}~Пропущено файлов (заняты или защищены): {n}~跳过的文件（占用或受保护）：{n}~スキップしたファイル（使用中または保護）: {n}~ملفات متروكة (قيد الاستخدام أو محمية): {n}~Archivos omitidos (en uso o protegidos): {n}~Arquivos ignorados (em uso ou protegidos): {n}~File saltati (in uso o protetti): {n}~Pominięte pliki (używane lub chronione): {n}~건너뛴 파일 (사용 중 또는 보호): {n}
+"""
+for ligne in TABLE_4.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+TABLE_5 = r"""
+duree~⏱ Durée : {s} s~⏱ Duration: {s} s~⏱ Dauer: {s} s~⏱ Длительность: {s} с~⏱ 耗时：{s} 秒~⏱ 所要時間: {s} 秒~⏱ المدة: {s} ث~⏱ Duración: {s} s~⏱ Duração: {s} s~⏱ Durata: {s} s~⏱ Czas: {s} s~⏱ 소요 시간: {s}초
+lectures~Lectures en parallèle : {n}~Parallel reads: {n}~Parallele Lesevorgänge: {n}~Параллельных чтений: {n}~并行读取数：{n}~並列読み取り数: {n}~القراءات المتوازية: {n}~Lecturas en paralelo: {n}~Leituras em paralelo: {n}~Letture in parallelo: {n}~Równoległe odczyty: {n}~병렬 읽기: {n}
+lectures_paralleles~Lectures en parallèle~Parallel checks~Parallele Prüfungen~Параллельные проверки~并行检查~並列チェック~فحوصات متوازية~Comprobaciones en paralelo~Verificações em paralelo~Controlli in parallelo~Równoległe sprawdzanie~병렬 검사
+"""
+for ligne in TABLE_5.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+TABLE_6 = r"""
+notifications~Alertes de fin (opérations longues)~End alerts (long operations)~Abschlussmeldungen (lange Vorgänge)~Оповещения по завершении (долгие операции)~完成提醒（耗时操作）~完了通知（時間のかかる操作）~تنبيهات الانتهاء (العمليات الطويلة)~Avisos al terminar (operaciones largas)~Alertas de conclusão (operações longas)~Avvisi di fine (operazioni lunghe)~Powiadomienia o zakończeniu (długie zadania)~완료 알림 (긴 작업)
+effacer~🗑 Effacer~🗑 Clear~🗑 Leeren~🗑 Очистить~🗑 清空~🗑 消去~🗑 مسح~🗑 Borrar~🗑 Limpar~🗑 Cancella~🗑 Wyczyść~🗑 지우기
+confirmer_effacer~Effacer le journal et les résultats de la session ?~Clear the log and this session's results?~Protokoll und Sitzungsergebnisse löschen?~Очистить журнал и результаты сеанса?~要清空日志和本次会话结果吗？~ログと今回の結果を消去しますか？~مسح السجل ونتائج هذه الجلسة؟~¿Borrar el registro y los resultados de la sesión?~Limpar o registro e os resultados da sessão?~Cancellare il registro e i risultati della sessione?~Wyczyścić dziennik i wyniki sesji?~로그와 이번 세션 결과를 지울까요?
+band_libre~💽 {libre} libres ({pct} %)~💽 {libre} free ({pct} %)~💽 {libre} frei ({pct} %)~💽 свободно {libre} ({pct} %)~💽 可用 {libre}（{pct} %）~💽 空き {libre}（{pct} %）~💽 المتاح {libre} ({pct} %)~💽 {libre} libres ({pct} %)~💽 {libre} livres ({pct} %)~💽 {libre} liberi ({pct} %)~💽 wolne {libre} ({pct} %)~💽 여유 {libre} ({pct} %)
+band_maintenance~🛠 Dernière maintenance : {quand}~🛠 Last maintenance: {quand}~🛠 Letzte Wartung: {quand}~🛠 Последнее обслуживание: {quand}~🛠 上次维护：{quand}~🛠 前回のメンテナンス: {quand}~🛠 آخر صيانة: {quand}~🛠 Último mantenimiento: {quand}~🛠 Última manutenção: {quand}~🛠 Ultima manutenzione: {quand}~🛠 Ostatnia konserwacja: {quand}~🛠 마지막 유지 관리: {quand}
+band_reboot~🔄 Redémarrage en attente~🔄 Restart pending~🔄 Neustart ausstehend~🔄 Ожидается перезагрузка~🔄 等待重启~🔄 再起動待ち~🔄 إعادة التشغيل معلقة~🔄 Reinicio pendiente~🔄 Reinicialização pendente~🔄 Riavvio in sospeso~🔄 Oczekuje na restart~🔄 다시 시작 대기 중
+"""
+for ligne in TABLE_6.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+cle, fr, en, *textes = "analyse_demarrage~Analyse au démarrage~Check at startup~Prüfung beim Start~Проверка при запуске~启动时检查~起動時にチェック~فحص عند بدء التشغيل~Análisis al iniciar~Análise ao iniciar~Analisi all'avvio~Sprawdzanie przy starcie~시작 시 검사".split("~")
+NOUVEAUX[cle] = (fr, en)
+for code, texte in zip(CODES_3, textes):
+    AUTRES[code][cle] = texte
+
+TABLE_7 = r"""
+perso~Personnalisé…~Custom…~Benutzerdefiniert…~Своя…~自定义…~カスタム…~مخصص…~Personalizado…~Personalizado…~Personalizzato…~Własny…~사용자 지정…
+perso_titre~Thème personnalisé~Custom theme~Eigenes Design~Своя тема~自定义主题~カスタムテーマ~سمة مخصصة~Tema personalizado~Tema personalizado~Tema personalizzato~Własny motyw~사용자 지정 테마
+perso_base~Partir du thème :~Start from theme:~Ausgehend von:~Взять за основу:~以此主题为基础：~ベースにするテーマ:~ابدأ من السمة:~Partir del tema:~Partir do tema:~Parti dal tema:~Zacznij od motywu:~기준 테마:
+perso_interface~Interface~Interface~Oberfläche~Интерфейс~界面~画面~الواجهة~Interfaz~Interface~Interfaccia~Interfejs~인터페이스
+perso_journal~Journal~Log~Protokoll~Журнал~日志~ログ~السجل~Registro~Registro~Registro~Dziennik~로그
+perso_apercu~Aperçu~Preview~Vorschau~Предпросмотр~预览~プレビュー~معاينة~Vista previa~Prévia~Anteprima~Podgląd~미리 보기
+perso_appliquer~Appliquer~Apply~Übernehmen~Применить~应用~適用~تطبيق~Aplicar~Aplicar~Applica~Zastosuj~적용
+perso_contraste~⚠️ Contraste faible : {noms}~⚠️ Low contrast: {noms}~⚠️ Schwacher Kontrast: {noms}~⚠️ Слабый контраст: {noms}~⚠️ 对比度低：{noms}~⚠️ コントラストが低い: {noms}~⚠️ تباين ضعيف: {noms}~⚠️ Contraste bajo: {noms}~⚠️ Contraste baixo: {noms}~⚠️ Contrasto basso: {noms}~⚠️ Słaby kontrast: {noms}~⚠️ 대비 낮음: {noms}
+c_fond~Fond~Background~Hintergrund~Фон~背景~背景~الخلفية~Fondo~Fundo~Sfondo~Tło~배경
+c_zone~Panneaux et boutons~Panels and buttons~Flächen und Schaltflächen~Панели и кнопки~面板和按钮~パネルとボタン~اللوحات والأزرار~Paneles y botones~Painéis e botões~Pannelli e pulsanti~Panele i przyciski~패널과 버튼
+c_texte~Texte~Text~Text~Текст~文字~文字~النص~Texto~Texto~Testo~Tekst~텍스트
+c_discret~Texte secondaire~Secondary text~Sekundärtext~Вторичный текст~次要文字~補助テキスト~نص ثانوي~Texto secundario~Texto secundário~Testo secondario~Tekst pomocniczy~보조 텍스트
+c_bord~Bordures~Borders~Rahmen~Границы~边框~枠線~الحدود~Bordes~Bordas~Bordi~Obramowania~테두리
+c_accent~Accent (bouton principal)~Accent (main button)~Akzent (Hauptschaltfläche)~Акцент (главная кнопка)~强调色（主按钮）~アクセント（メインボタン）~لون التمييز (الزر الرئيسي)~Acento (botón principal)~Destaque (botão principal)~Accento (pulsante principale)~Akcent (główny przycisk)~강조색 (주 버튼)
+c_barre~Barre de progression~Progress bar~Fortschrittsbalken~Индикатор выполнения~进度条~進行状況バー~شريط التقدم~Barra de progreso~Barra de progresso~Barra di avanzamento~Pasek postępu~진행 표시줄
+c_titre~Titres~Headings~Überschriften~Заголовки~标题~見出し~العناوين~Títulos~Títulos~Titoli~Nagłówki~제목
+c_ok~Réussite~Success~Erfolg~Успех~成功~成功~النجاح~Éxito~Sucesso~Riuscita~Powodzenie~성공
+c_erreur~Erreurs~Errors~Fehler~Ошибки~错误~エラー~الأخطاء~Errores~Erros~Errori~Błędy~오류
+c_commande~Commandes~Commands~Befehle~Команды~命令~コマンド~الأوامر~Comandos~Comandos~Comandi~Polecenia~명령
+c_alerte~Avertissements~Warnings~Warnungen~Предупреждения~警告~警告~التحذيرات~Advertencias~Avisos~Avvisi~Ostrzeżenia~경고
+"""
+for ligne in TABLE_7.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+TABLE_8 = r"""
+disque_ecrit~Écrit : {to} To~Written: {to} TB~Geschrieben: {to} TB~Записано: {to} ТБ~写入量：{to} TB~総書き込み量: {to} TB~المكتوب: {to} TB~Escrito: {to} TB~Gravado: {to} TB~Scritti: {to} TB~Zapisano: {to} TB~기록량: {to} TB
+signe_erreurs~Erreurs de support : {n} — sauvegardez vos données~Media errors: {n} — back up your data~Medienfehler: {n} — Daten sichern~Ошибки носителя: {n} — сделайте копию данных~介质错误：{n} — 请备份数据~メディアエラー: {n} — データを保存してください~أخطاء الوسائط: {n} — انسخ بياناتك احتياطيًا~Errores de soporte: {n} — haga una copia de seguridad~Erros de mídia: {n} — faça backup~Errori del supporto: {n} — esegui un backup~Błędy nośnika: {n} — zrób kopię danych~미디어 오류: {n} — 데이터를 백업하세요
+signe_reserve~Réserve de cellules faible : {n} % — prévoyez le remplacement~Low spare capacity: {n} % — plan a replacement~Geringe Reservekapazität: {n} % — Ersatz einplanen~Мало резервных ячеек: {n} % — планируйте замену~备用空间不足：{n} % — 请准备更换~予備領域が不足: {n} % — 交換を検討してください~السعة الاحتياطية منخفضة: {n} % — خطط للاستبدال~Reserva de celdas baja: {n} % — planifique el reemplazo~Reserva de células baixa: {n} % — planeje a troca~Riserva di celle bassa: {n} % — prevedi la sostituzione~Niska rezerwa komórek: {n} % — zaplanuj wymianę~예비 용량 부족: {n} % — 교체를 준비하세요
+signe_critique~Le disque signale une alerte critique (code {n}) — sauvegardez vos données~The drive reports a critical warning (code {n}) — back up your data~Kritische Warnung des Laufwerks (Code {n}) — Daten sichern~Диск сообщает о критической проблеме (код {n}) — сделайте копию~硬盘报告严重警告（代码 {n}）— 请备份数据~ドライブが重大な警告を報告（コード {n}）— データを保存してください~القرص يبلغ عن تحذير حرج (الرمز {n}) — انسخ بياناتك~El disco indica una alerta crítica (código {n}) — haga una copia~O disco indica um alerta crítico (código {n}) — faça backup~Il disco segnala un avviso critico (codice {n}) — esegui un backup~Dysk zgłasza alarm krytyczny (kod {n}) — zrób kopię~드라이브 위험 경고 (코드 {n}) — 데이터를 백업하세요
+signe_realloues~Secteurs réalloués : {n} — à surveiller~Reallocated sectors: {n} — keep an eye on it~Neu zugewiesene Sektoren: {n} — beobachten~Переназначенные секторы: {n} — следите~重映射扇区：{n} — 请留意~代替処理済みセクタ: {n} — 注意してください~القطاعات المعاد تخصيصها: {n} — راقبها~Sectores reasignados: {n} — vigílelo~Setores realocados: {n} — fique atento~Settori riallocati: {n} — da tenere d'occhio~Realokowane sektory: {n} — obserwuj~재할당 섹터: {n} — 지켜보세요
+signe_instables~Secteurs instables ou illisibles : {n} — sauvegardez vos données~Unstable or unreadable sectors: {n} — back up your data~Instabile oder unlesbare Sektoren: {n} — Daten sichern~Нестабильные или нечитаемые секторы: {n} — сделайте копию~不稳定或无法读取的扇区：{n} — 请备份数据~不安定または読めないセクタ: {n} — データを保存してください~قطاعات غير مستقرة أو غير مقروءة: {n} — انسخ بياناتك~Sectores inestables o ilegibles: {n} — haga una copia~Setores instáveis ou ilegíveis: {n} — faça backup~Settori instabili o illeggibili: {n} — esegui un backup~Niestabilne lub nieczytelne sektory: {n} — zrób kopię~불안정하거나 읽을 수 없는 섹터: {n} — 데이터를 백업하세요
+"""
+for ligne in TABLE_8.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+# version 1.17 : compteurs de démarrage des disques, thème « CX tribute »
+TABLE_9 = r"""
+disque_demarrages~      Démarrages : {n}  •  Arrêts brutaux : {brutaux}~      Power cycles: {n}  •  Unsafe shutdowns: {brutaux}~      Einschaltvorgänge: {n}  •  Unsichere Abschaltungen: {brutaux}~      Включения: {n}  •  Аварийные отключения: {brutaux}~      通电次数：{n}  •  异常断电：{brutaux}~      電源投入回数: {n}  •  不正な電源断: {brutaux}~      مرات التشغيل: {n}  •  الإيقاف المفاجئ: {brutaux}~      Encendidos: {n}  •  Apagados bruscos: {brutaux}~      Inicializações: {n}  •  Desligamentos inesperados: {brutaux}~      Accensioni: {n}  •  Spegnimenti improvvisi: {brutaux}~      Uruchomienia: {n}  •  Nagłe wyłączenia: {brutaux}~      전원 켠 횟수: {n}  •  비정상 종료: {brutaux}
+"""
+for ligne in TABLE_9.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+for code in CODES_3:
+    AUTRES[code]["cx"] = "CX tribute"
+
+TABLE_10 = r"""
+apropos_desc~Nettoyage, réparation et diagnostic de Windows~Windows cleanup, repair and diagnostics~Windows bereinigen, reparieren und prüfen~Очистка, восстановление и диагностика Windows~Windows 清理、修复与诊断~Windows のクリーンアップ・修復・診断~تنظيف Windows وإصلاحه وتشخيصه~Limpieza, reparación y diagnóstico de Windows~Limpeza, reparo e diagnóstico do Windows~Pulizia, riparazione e diagnostica di Windows~Czyszczenie, naprawa i diagnostyka systemu Windows~Windows 정리, 복구 및 진단
+"""
+for ligne in TABLE_10.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
+
+# version 1.19 : entrées orphelines du registre
+TABLE_11 = r"""
+op_orphans~Entrées orphelines~Orphaned entries~Verwaiste Einträge~Потерянные записи~无效注册表项~孤立した項目~إدخالات يتيمة~Entradas huérfanas~Entradas órfãs~Voci orfane~Osierocone wpisy~분리된 항목
+aide_orphans~Entrées du registre qui désignent un programme disparu.~Registry entries pointing to a program that no longer exists.~Registrierungseinträge, die auf ein nicht mehr vorhandenes Programm verweisen.~Записи реестра, указывающие на отсутствующую программу.~指向已不存在程序的注册表项。~存在しないプログラムを指すレジストリ項目。~إدخالات في السجل تشير إلى برنامج لم يعد موجودًا.~Entradas del registro que apuntan a un programa desaparecido.~Entradas do registro que apontam para um programa inexistente.~Voci del registro che puntano a un programma scomparso.~Wpisy rejestru wskazujące nieistniejący program.~없는 프로그램을 가리키는 레지스트리 항목.
+orph_info~Seules les entrées dont le programme est introuvable sont listées. Cochez celles à supprimer : une sauvegarde est créée avant. Cela ne rend pas le PC plus rapide.~Only entries whose program cannot be found are listed. Tick those to delete: a backup is made first. This will not make the PC faster.~Nur Einträge, deren Programm fehlt, werden aufgelistet. Markieren Sie die zu löschenden: Vorher wird eine Sicherung erstellt. Der PC wird dadurch nicht schneller.~Показаны только записи, программа которых не найдена. Отметьте удаляемые: сначала создаётся резервная копия. Компьютер от этого быстрее не станет.~仅列出找不到对应程序的项目。勾选要删除的项目：删除前会先备份。这不会让电脑变快。~プログラムが見つからない項目のみ表示します。削除する項目にチェックしてください。事前にバックアップします。PC が速くなるわけではありません。~تُعرض فقط الإدخالات التي لا يوجد برنامجها. حدّد ما تريد حذفه: تُنشأ نسخة احتياطية أولًا. لن يجعل هذا الحاسوب أسرع.~Solo se listan las entradas cuyo programa no se encuentra. Marque las que desea eliminar: antes se crea una copia de seguridad. El PC no será más rápido.~Só são listadas entradas cujo programa não foi encontrado. Marque as que deseja excluir: um backup é criado antes. O PC não ficará mais rápido.~Sono elencate solo le voci il cui programma non si trova. Seleziona quelle da eliminare: prima viene creato un backup. Il PC non diventerà più veloce.~Wyświetlane są tylko wpisy, których programu nie znaleziono. Zaznacz do usunięcia: najpierw powstaje kopia zapasowa. Komputer nie przyspieszy.~프로그램을 찾을 수 없는 항목만 표시됩니다. 삭제할 항목을 선택하세요. 먼저 백업이 생성됩니다. PC가 빨라지지는 않습니다.
+orph_colonnes~Nom|Type|Fichier introuvable|Emplacement dans le registre~Name|Type|Missing file|Registry location~Name|Typ|Fehlende Datei|Ort in der Registrierung~Имя|Тип|Отсутствующий файл|Раздел реестра~名称|类型|缺失的文件|注册表位置~名前|種類|見つからないファイル|レジストリの場所~الاسم|النوع|الملف المفقود|الموقع في السجل~Nombre|Tipo|Archivo no encontrado|Ubicación en el registro~Nome|Tipo|Arquivo ausente|Local no registro~Nome|Tipo|File mancante|Posizione nel registro~Nazwa|Typ|Brakujący plik|Miejsce w rejestrze~이름|종류|없는 파일|레지스트리 위치
+orph_desinstall~Logiciel désinstallé~Uninstalled software~Deinstallierte Software~Удалённая программа~已卸载的软件~アンインストール済み~برنامج أُزيل~Programa desinstalado~Programa desinstalado~Programma disinstallato~Odinstalowany program~제거된 프로그램
+orph_demarrage~Démarrage automatique~Startup entry~Autostart~Автозагрузка~开机启动~スタートアップ~بدء تلقائي~Inicio automático~Inicialização automática~Avvio automatico~Autostart~시작 프로그램
+orph_apppaths~Raccourci d'exécution~App Paths shortcut~App-Paths-Eintrag~Путь приложения~应用路径~アプリのパス~مسار التطبيق~Ruta de aplicación~Caminho de aplicativo~Percorso applicazione~Ścieżka aplikacji~앱 경로
+orph_rien~Aucune entrée orpheline trouvée.~No orphaned entry found.~Keine verwaisten Einträge gefunden.~Потерянные записи не найдены.~未发现无效项目。~孤立した項目はありません。~لم يُعثر على إدخالات يتيمة.~No se encontraron entradas huérfanas.~Nenhuma entrada órfã encontrada.~Nessuna voce orfana trovata.~Nie znaleziono osieroconych wpisów.~분리된 항목이 없습니다.
+orph_supprimer~Supprimer la sélection…~Delete selected…~Auswahl löschen…~Удалить выбранное…~删除所选…~選択項目を削除…~حذف المحدد…~Eliminar selección…~Excluir selecionados…~Elimina selezionati…~Usuń zaznaczone…~선택 항목 삭제…
+orph_restaurer~Restaurer la dernière sauvegarde~Restore last backup~Letzte Sicherung wiederherstellen~Восстановить последнюю копию~还原上次备份~直前のバックアップを復元~استعادة آخر نسخة احتياطية~Restaurar la última copia~Restaurar último backup~Ripristina ultimo backup~Przywróć ostatnią kopię~마지막 백업 복원
+orph_confirmer~Supprimer {n} entrée(s) du registre ?~Delete {n} registry entry(ies)?~{n} Registrierungseintrag/-einträge löschen?~Удалить записи реестра: {n}?~要删除 {n} 个注册表项吗？~レジストリ項目 {n} 件を削除しますか？~حذف {n} من إدخالات السجل؟~¿Eliminar {n} entrada(s) del registro?~Excluir {n} entrada(s) do registro?~Eliminare {n} voce/i dal registro?~Usunąć wpisy rejestru: {n}?~레지스트리 항목 {n}개를 삭제할까요?
+orph_supprime~{n} entrée(s) supprimée(s).~{n} entry(ies) deleted.~{n} Eintrag/Einträge gelöscht.~Удалено записей: {n}.~已删除 {n} 项。~{n} 件を削除しました。~حُذف {n}.~{n} entrada(s) eliminada(s).~{n} entrada(s) excluída(s).~{n} voce/i eliminata/e.~Usunięto wpisów: {n}.~{n}개 삭제됨.
+orph_sauvegarde~Sauvegarde~Backup~Sicherung~Копия~备份~バックアップ~النسخة الاحتياطية~Copia~Backup~Backup~Kopia~백업
+orph_confirmer_restaurer~Restaurer la sauvegarde {nom} ?~Restore backup {nom}?~Sicherung {nom} wiederherstellen?~Восстановить копию {nom}?~要还原备份 {nom} 吗？~バックアップ {nom} を復元しますか？~استعادة النسخة {nom}؟~¿Restaurar la copia {nom}?~Restaurar o backup {nom}?~Ripristinare il backup {nom}?~Przywrócić kopię {nom}?~백업 {nom}을(를) 복원할까요?
+orph_restaure~{n} entrée(s) restaurée(s).~{n} entry(ies) restored.~{n} Eintrag/Einträge wiederhergestellt.~Восстановлено записей: {n}.~已还原 {n} 项。~{n} 件を復元しました。~استُعيد {n}.~{n} entrada(s) restaurada(s).~{n} entrada(s) restaurada(s).~{n} voce/i ripristinata/e.~Przywrócono wpisów: {n}.~{n}개 복원됨.
+orph_echec~Opération impossible.~The operation failed.~Vorgang fehlgeschlagen.~Операция не выполнена.~操作失败。~操作に失敗しました。~تعذّرت العملية.~No se pudo realizar la operación.~Falha na operação.~Operazione non riuscita.~Operacja nie powiodła się.~작업에 실패했습니다.
+"""
+for ligne in TABLE_11.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

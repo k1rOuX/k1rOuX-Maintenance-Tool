@@ -1,0 +1,591 @@
+"""
+WINDOWS MAINTENANCE CORE LOGIC
+Logique de maintenance, sans aucune dépendance à l'interface.
+Chaque opération retourne un tuple (succès: bool, message: str).
+"""
+import codecs
+import ctypes
+import heapq
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+from diagnostic import Annulation, Diagnostic
+from langues import t
+from parcours import parcourir
+import smart
+
+POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
+REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
+
+
+def taille_lisible(octets, langue="fr"):
+    if octets >= 1024 ** 3:
+        return f"{octets / 1024 ** 3:.2f} {'Go' if langue == 'fr' else 'GB'}"
+    return f"{octets / 1024 ** 2:.1f} {'Mo' if langue == 'fr' else 'MB'}"
+
+
+class InfoCorbeille(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("i64Size", ctypes.c_int64),
+                ("i64NumItems", ctypes.c_int64)]
+
+
+def chkdsk_planifie():
+    """Lit le registre : fiable quelle que soit la langue de Windows."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                        r"SYSTEM\CurrentControlSet\Control\Session Manager") as cle:
+        lignes = winreg.QueryValueEx(cle, "BootExecute")[0]
+    return any("autochk" in l and "/r" in l.lower() and l.lower().endswith("c:")
+               for l in lignes)
+
+
+def est_admin():
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except AttributeError:  # pas sous Windows
+        return False
+
+
+def lire_tableau_winget(lignes):
+    """Découpe selon la position des en-têtes, quelle que soit leur langue."""
+    paquets, colonnes = [], []
+    for i, ligne in enumerate(lignes):
+        if ligne.startswith("----------") and i:
+            colonnes = [m.start() for m in re.finditer(r"\S+", lignes[i - 1])]
+        elif (len(colonnes) >= 4 and len(ligne) > colonnes[3]
+              and all(ligne[c - 1] == " " for c in colonnes[1:4])):
+            fin = colonnes[4] if len(colonnes) > 4 else len(ligne)
+            paquet = (ligne[:colonnes[1]].strip(),
+                      ligne[colonnes[1]:colonnes[2]].strip(),
+                      ligne[colonnes[2]:colonnes[3]].strip(),
+                      ligne[colonnes[3]:fin].strip())
+            suivante = lignes[i + 1] if i + 1 < len(lignes) else ""
+            if not suivante.startswith("----------"):  # ligne d'en-têtes
+                paquets.append(paquet)
+    return paquets
+
+
+# messages de winget en français ou en anglais -> clé du conseil
+CONSEILS = (
+    (r"technologie d.installation|install(ation|er)? technology", "conseil_technologie"),
+    (r"hachage[^\n]*ne correspond pas|hash does not match", "conseil_hachage"),
+    (r"(code de sortie|exit code)\s*:\s*183\b", "conseil_183"),
+)
+
+
+def supprimable(chemin):
+    """Exclut les dossiers et fichiers du système : jamais proposés ni supprimés."""
+    parties = chemin.replace("/", "\\").lower().split("\\")
+    racine = parties[1] if len(parties) > 2 else ""
+    interdits = {"windows", "program files", "program files (x86)", "programdata",
+                 "recovery", "system volume information", "$recycle.bin", "boot", "efi"}
+    nom = parties[-1]
+    return not (racine in interdits or nom.startswith("ntuser.") or nom in
+                {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log.tmp", "bootmgr"})
+
+
+class OperationFichier(ctypes.Structure):  # SHFILEOPSTRUCTW
+    _fields_ = [("hwnd", ctypes.c_void_p), ("wFunc", ctypes.c_uint),
+                ("pFrom", ctypes.c_void_p), ("pTo", ctypes.c_void_p),
+                ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", ctypes.c_int),
+                ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_void_p)]
+
+
+def vers_corbeille(chemin):
+    source = ctypes.create_unicode_buffer(chemin + "\0")  # double zéro final exigé
+    # 3 : supprimer ; corbeille, sans confirmation, mais Windows avertit
+    # avant toute suppression définitive (fichier trop gros pour la corbeille)
+    op = OperationFichier(wFunc=3, pFrom=ctypes.addressof(source),
+                          fFlags=0x40 | 0x10 | 0x4000)
+    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) or op.fAnyOperationsAborted:
+        raise OSError("corbeille")
+
+
+class CoreMaintenance(Diagnostic):
+    def __init__(self, log=print, progress=lambda valeur: None, langue="fr"):
+        self.langue = langue
+        self.erreurs_disque = None  # None : pas encore analysé
+        self.rapport = ""
+        self.maj_disponibles = None
+        self.gros_fichiers = None  # (taille, chemin) proposés à la suppression
+        self.partiel = False    # une partie seulement a réussi
+        self.paquets = []       # (nom, identifiant, version, nouvelle)
+        self.selection = None   # identifiants cochés, None : tous
+        self.arret = lambda: False  # arrêt demandé par l'interface
+        self.log = log
+        self.progress = progress
+
+    def _taille(self, octets):
+        return taille_lisible(octets, self.langue)
+
+    def _executer(self, commande, encodage="oem", entree=None, afficher=True, limite=2000):
+        """Lance une commande, suit sa progression, retourne (code, sortie)."""
+        if afficher:
+            self.log(t(self.langue, "commande", c=subprocess.list2cmdline(commande)))
+        decodeur = codecs.getincrementaldecoder(encodage)(errors="replace")
+        sortie = ""
+        # Pas de timeout : interrompre DISM ou SFC en pleine réparation est risqué.
+        with subprocess.Popen(
+            commande,
+            stdin=subprocess.PIPE if entree else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ) as processus:
+            if entree:
+                processus.stdin.write(entree)
+                processus.stdin.close()
+            while True:
+                bloc = processus.stdout.read1(4096)
+                if not bloc:
+                    break
+                sortie += decodeur.decode(bloc)
+                valeurs = POURCENT.findall(sortie[-200:])
+                if valeurs:
+                    self.progress(min(int(valeurs[-1]), 100))
+        lignes = [l.strip() for l in re.split(r"[\r\n]+", sortie)]
+        utiles = [l for l in lignes if l and not POURCENT.search(l)]
+        return processus.returncode, "\n".join(utiles)[-limite:]
+
+    def clean_temp(self, age_min_heures=24):
+        """Supprime les fichiers temporaires non modifiés depuis 24 h."""
+        dossiers = [os.environ.get("TEMP", "")]
+        if os.environ.get("LOCALAPPDATA"):
+            dossiers.append(os.path.join(os.environ["LOCALAPPDATA"], "Temp"))
+        if os.environ.get("SystemRoot"):
+            dossiers.append(os.path.join(os.environ["SystemRoot"], "Temp"))
+
+        # TEMP et LOCALAPPDATA\Temp désignent souvent le même dossier
+        uniques = {os.path.normcase(os.path.realpath(d)): d
+                   for d in dossiers if d and os.path.isdir(d)}
+        limite = time.time() - age_min_heures * 3600
+        compte = {"supprimes": 0, "ignores": 0, "octets": 0}
+
+        for i, dossier in enumerate(uniques, 1):
+            self.log(t(self.langue, "nettoyage", d=dossier))
+            self._vider(dossier, limite, compte)
+            self.progress(int(100 * i / len(uniques)))
+
+        if not uniques:
+            return False, t(self.langue, "aucun_dossier")
+        return True, t(self.langue, "supprimes",
+                       s=compte["supprimes"], i=compte["ignores"]) + "\n" + t(
+            self.langue, "libere", taille=taille_lisible(compte["octets"], self.langue))
+
+    def _vider(self, dossier, limite, compte):
+        try:
+            entrees = list(os.scandir(dossier))
+        except OSError:
+            compte["ignores"] += 1
+            return
+        for entree in entrees:
+            try:
+                infos = entree.stat(follow_symlinks=False)
+                # Ne jamais traverser un lien : on effacerait des fichiers hors de Temp
+                if (stat.S_ISLNK(infos.st_mode)
+                        or getattr(infos, "st_file_attributes", 0) & REPARSE_POINT):
+                    continue
+                if stat.S_ISDIR(infos.st_mode):
+                    self._vider(entree.path, limite, compte)
+                    if infos.st_mtime < limite and not os.listdir(entree.path):
+                        os.rmdir(entree.path)
+                elif infos.st_mtime < limite:
+                    os.remove(entree.path)
+                    compte["supprimes"] += 1
+                    compte["octets"] += infos.st_size
+            except OSError:
+                compte["ignores"] += 1
+
+    def run_chkdsk(self):
+        """Analyse en ligne : pas de redémarrage ni de question O/N."""
+        # Redirigé, chkdsk écrit en ANSI (cp1252) et non dans la page OEM de la console
+        code, sortie = self._executer(["chkdsk", "C:", "/scan"], "mbcs", limite=50000)
+        self.erreurs_disque = code != 0
+        self.rapport = f"===== CHKDSK (code {code}) =====\n{sortie}"
+        lignes = [t(self.langue, "fs_ok") if code == 0
+                  else t(self.langue, "fs_non", code=code)]
+        disque = shutil.disk_usage("C:\\")
+        lignes.append(t(self.langue, "espace", libre=round(disque.free / 1024 ** 3),
+                        total=round(disque.total / 1024 ** 3),
+                        pct=round(100 * disque.free / disque.total)))
+        # texte de chkdsk dans la langue de Windows : français ou anglais reconnus
+        secteurs = re.search(r"^\s*(\d+)\s*(?:Ko|KB)\b.*(?:défectueux|bad sectors)",
+                             sortie, re.MULTILINE)
+        if secteurs:
+            ko = int(secteurs.group(1))
+            lignes.append(t(self.langue, "secteurs", icone="⚠️" if ko else "✅", ko=ko))
+        lignes.append(sortie[-2000:] if code else t(self.langue, "rapport"))
+        return code == 0, "\n".join(lignes)
+
+    def planifier_chkdsk(self):
+        # La réponse attendue dépend de la langue de Windows (O ou Y)
+        francais = ctypes.windll.kernel32.GetSystemDefaultUILanguage() & 0x3FF == 0x0C
+        reponse = b"O\r\nY\r\n" if francais else b"Y\r\nO\r\n"
+        self._executer(["chkdsk", "C:", "/f", "/r"], "mbcs", reponse)
+        ok = chkdsk_planifie()
+        return ok, t(self.langue, "repair_ok" if ok else "repair_non")
+
+    def empty_bin(self):
+        shell = ctypes.windll.shell32
+        info = InfoCorbeille(cbSize=ctypes.sizeof(InfoCorbeille))
+        if shell.SHQueryRecycleBinW(None, ctypes.byref(info)) != 0:
+            return False, t(self.langue, "bin_erreur")
+        if info.i64NumItems == 0:
+            return True, t(self.langue, "bin_vide")
+        # 7 : sans confirmation, sans fenêtre de progression, sans son
+        if shell.SHEmptyRecycleBinW(None, None, 7) != 0:
+            return False, t(self.langue, "bin_erreur")
+        return True, t(self.langue, "bin_ok", taille=taille_lisible(info.i64Size, self.langue))
+
+    def flush_dns(self):
+        code, sortie = self._executer(["ipconfig", "/flushdns"])
+        return code == 0, sortie
+
+    def check_disks(self):
+        script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
+Get-PhysicalDisk | ForEach-Object { $c = $null
+try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+'{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $_.FriendlyName,$_.MediaType,[math]::Round($_.Size/1GB),$_.HealthStatus,$c.Temperature,$c.Wear,$c.PowerOnHours,$_.DeviceId,$_.LogicalSectorSize }"""
+        code, sortie = self._executer(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], "utf-8-sig", afficher=False)
+        disques = [l.split("|") for l in sortie.splitlines() if l.count("|") == 8]
+        if code != 0 or not disques:
+            return False, t(self.langue, "disque_inconnu") + "\n" + sortie
+        lignes, alertes = [], 0
+        for nom, type_, go, etat, temp, usure, heures, numero, secteur in disques:
+            # lecture directe du disque : elle complète et prime sur les compteurs de Windows
+            direct = smart.lire(numero, nom, secteur)
+            signes = direct.get("signes", [])
+            icone = {"Healthy": "✅", "Unhealthy": "❌"}.get(etat, "⚠️")
+            if signes and icone == "✅":
+                icone = "⚠️"
+            alertes += icone != "✅"
+            connu = etat if etat in ("Healthy", "Warning", "Unhealthy") else "Unknown"
+            lignes.append(t(self.langue, "disque", icone=icone, nom=nom, type=type_,
+                            go=go, etat=t(self.langue, connu)))
+            if temp.isdigit() and int(temp) == 0:
+                temp = ""  # 0 °C : donnée non fournie
+            if type_ != "SSD":
+                usure = ""
+            temp = str(direct.get("temp", temp))
+            heures = str(direct.get("heures", heures))
+            if type_ == "SSD":
+                usure = str(direct.get("usure", usure))
+            ecrit = direct.get("ecrit")
+            if temp or usure or heures or ecrit:
+                ligne = t(self.langue, "disque_details",
+                          temp=f"{temp} °C" if temp else "—",
+                          usure=f"{usure} %" if usure else "—",
+                          heures=heures or "—")
+                if ecrit:
+                    ligne += "  •  " + t(self.langue, "disque_ecrit", to=f"{ecrit / 1e12:.1f}")
+                lignes.append(ligne)
+            demarrages, brutaux = direct.get("demarrages"), direct.get("brutaux")
+            if demarrages is not None or brutaux is not None:
+                lignes.append(t(self.langue, "disque_demarrages",
+                                n="—" if demarrages is None else demarrages,
+                                brutaux="—" if brutaux is None else brutaux))
+            lignes += ["⚠️ " + t(self.langue, cle, n=n) for cle, n in signes]
+        if alertes:
+            resume = t(self.langue, "disques_alerte", n=alertes)
+            lignes.append("⚠️ " + t(self.langue, "disque_alerte"))
+        else:
+            resume = t(self.langue, "disques_ok", n=len(disques))
+        return not alertes, "\n".join([resume] + lignes)
+
+    def system_info(self):
+        # chaque donnée est isolée : une requête en échec n'efface pas les autres
+        script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'
+function A($cle, $bloc) { try { & $bloc | ForEach-Object { "$cle|$_" } } catch {} }
+$o = Get-CimInstance Win32_OperatingSystem
+A os { $o.Caption }
+A version { $r = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; "$($r.DisplayVersion) (build $($r.CurrentBuild).$($r.UBR))" }
+A installe { $o.InstallDate.ToString('dd/MM/yyyy') }
+A allume { $u = (Get-Date) - $o.LastBootUpTime; "$($u.Days) j $($u.Hours) h $($u.Minutes) min" }
+A nom { $env:COMPUTERNAME }
+A cpu { Get-CimInstance Win32_Processor | ForEach-Object { "$($_.Name.Trim()) ($($_.NumberOfCores) C / $($_.NumberOfLogicalProcessors) T)" } }
+A carte { Get-CimInstance Win32_BaseBoard | ForEach-Object { "$($_.Manufacturer) $($_.Product)" } }
+A bios { Get-CimInstance Win32_BIOS | ForEach-Object { "$($_.SMBIOSBIOSVersion) ($($_.ReleaseDate.ToString('dd/MM/yyyy')))" } }
+A memoire { "{0:N1} / {1:N1} GB" -f ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB) }
+A barrette { Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Capacity/1GB) GB, $($_.ConfiguredClockSpeed) MT/s, $($_.Manufacturer) $($_.PartNumber)".Trim() } }
+A gpu { Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" } }
+A ip { Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | ForEach-Object { "$($_.IPv4Address.IPAddress) ($($_.InterfaceAlias))" } }
+A mac { Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { "$($_.MacAddress) ($($_.Name))" } }
+A secureboot { Confirm-SecureBootUEFI }
+A tpm { (Get-Tpm).TpmReady }
+A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
+"""
+        code, sortie = self._executer(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            "utf-8-sig", afficher=False, limite=8000)
+        donnees = {}
+        for ligne in sortie.splitlines():
+            cle, sep, valeur = ligne.partition("|")
+            if sep:
+                donnees.setdefault(cle, []).append(valeur.strip())
+        if "os" not in donnees:
+            return False, sortie
+        lignes = []
+        for section, cles in (("si_systeme", ("os", "version", "installe", "allume", "nom")),
+                              ("si_materiel", ("cpu", "carte", "bios", "memoire", "barrette", "gpu")),
+                              ("si_reseau", ("ip", "mac", "secureboot", "tpm", "defender"))):
+            lignes.append("▸ " + t(self.langue, section))
+            for cle in cles:
+                for v in donnees.get(cle, ["—"]):
+                    if v in ("True", "False"):
+                        v = t(self.langue, "oui" if v == "True" else "non")
+                    if self.langue == "fr":
+                        v = v.replace(" GB", " Go")
+                    else:
+                        v = re.sub(r"(\d+) j ", r"\1 d ", v)
+                    lignes.append(f"{t(self.langue, 'si_' + cle):<22}: {v}")
+        return True, "\n".join(lignes)
+
+    def network_test(self):
+        script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
+function P($cle, $hote) { $p = New-Object Net.NetworkInformation.Ping; $ms = @()
+  1..4 | ForEach-Object { try { $r = $p.Send($hote, 1500); if ($r.Status -eq 'Success') { $ms += $r.RoundtripTime } } catch {} }
+  $moy = if ($ms.Count) { [math]::Round(($ms | Measure-Object -Average).Average) } else { -1 }
+  "$cle|$hote|$($ms.Count)|$moy" }
+$c = Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1
+$g = $c.IPv4DefaultGateway.NextHop
+$d = @{}
+$srv = ($c.DNSServer | Where-Object AddressFamily -eq 2).ServerAddresses | Select-Object -First 1
+if ($srv) { $d.Server = $srv }
+if ($g) { P 'gw' $g }
+P 'net' '1.1.1.1'
+$s = [Diagnostics.Stopwatch]::StartNew()
+try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile @d -ErrorAction Stop | Out-Null; "dns|www.microsoft.com|1|$($s.ElapsedMilliseconds)" }
+catch { "dns|www.microsoft.com|0|-1" }"""
+        code, sortie = self._executer(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            "utf-8-sig", afficher=False)
+        mesures = {p[0]: p[1:] for p in (l.split("|") for l in sortie.splitlines())
+                   if len(p) == 4}
+        if "net" not in mesures or "dns" not in mesures:
+            return False, sortie
+        lignes = []
+        for cle in ("gw", "net"):
+            if cle in mesures:
+                hote, recus, ms = mesures[cle]
+                lignes.append(t(self.langue, "net_" + cle, icone="✅" if int(recus) else "⚠️",
+                                hote=hote, recus=recus, ms=ms if int(recus) else "—"))
+        hote, ok, ms = mesures["dns"]
+        lignes.append(t(self.langue, "net_dns", icone="✅" if ok == "1" else "❌",
+                        hote=hote, ms=ms if ok == "1" else "—"))
+        ping = int(mesures["net"][1]) > 0
+        if ok != "1":
+            resume = t(self.langue, "net_ko")
+        elif not ping:  # certains réseaux bloquent le ping
+            resume, self.partiel = t(self.langue, "net_ping"), True
+        else:
+            resume = t(self.langue, "net_ok")
+        return ok == "1", "\n".join([resume] + lignes)
+
+    def _lecteurs(self):
+        """Plusieurs lectures à la fois sur SSD ; une seule sur disque mécanique."""
+        code, sortie = self._powershell(
+            "$n = [string](Get-Partition -DriveLetter C).DiskNumber\n"
+            "(Get-PhysicalDisk | Where-Object DeviceId -eq $n).MediaType")
+        return 8 if code == 0 and sortie.strip() == "SSD" else 1
+
+    def analyze_space(self, racine="C:\\"):
+        """Lecture seule : ne supprime rien."""
+        lecteurs = self._lecteurs()
+        utilise = shutil.disk_usage(racine).used or 1
+        resultat = parcourir(
+            racine, lecteurs, supprimable, self.arret,
+            lambda octets: self.progress(min(int(100 * octets / utilise), 99)))
+        if resultat is None:
+            self.partiel = True  # affiché ⚠️
+            return False, t(self.langue, "analyse_annulee")
+        dossiers, fichiers, candidats = resultat
+        self.gros_fichiers = candidats
+        lignes = [t(self.langue, "space_resume")]
+        disque = shutil.disk_usage(racine)
+        lignes.append(t(self.langue, "espace", libre=round(disque.free / 1024 ** 3),
+                        total=round(disque.total / 1024 ** 3),
+                        pct=round(100 * disque.free / disque.total)))
+        for titre, liste, n in (("gros_dossiers", dossiers[0], 6),
+                                ("sous_dossiers", dossiers[1], 10),
+                                ("gros_fichiers", fichiers, 10)):
+            lignes.append("▸ " + t(self.langue, titre))
+            lignes += [f"{i:>2}.  {taille_lisible(o, self.langue):>10}   {p}"
+                       for i, (o, p) in enumerate(heapq.nlargest(n, liste), 1)]
+        lignes.append(t(self.langue, "lectures", n=lecteurs))
+        return True, "\n".join(lignes)
+
+    def delete_files(self):
+        chemins, corbeille, proposes = self.selection
+        faits, octets, erreurs = set(), 0, []
+        for i, chemin in enumerate(chemins, 1):
+            if self.arret():
+                break
+            try:
+                infos = os.lstat(chemin)
+                # revérifié au dernier moment : fichier ordinaire et non protégé
+                if (not supprimable(chemin) or not stat.S_ISREG(infos.st_mode)
+                        or getattr(infos, "st_file_attributes", 0) & REPARSE_POINT):
+                    raise OSError("protégé")
+                vers_corbeille(chemin) if corbeille else os.remove(chemin)
+                faits.add(chemin)
+                octets += infos.st_size
+                self.log(f"✅ {chemin}")
+            except OSError:
+                erreurs.append(chemin)
+                self.log(f"❌ {chemin}")
+            self.progress(int(100 * i / len(chemins)))
+        self.gros_fichiers = [f for f in proposes if f[1] not in faits]
+        self.partiel = bool(faits and erreurs)
+        resume = t(self.langue, "corbeille_ok" if corbeille else "suppr_ok",
+                   n=len(faits), taille=taille_lisible(octets, self.langue), ko=len(erreurs))
+        return not erreurs, resume
+
+    def _winget(self, *options):
+        code, sortie = self._executer(
+            ["winget", "upgrade", *options, "--accept-source-agreements"],
+            "utf-8", limite=20000,
+            afficher="--all" in options)
+        # retire les animations de progression de winget
+        lignes = [l for l in sortie.splitlines()
+                  if len(l) > 1 and "█" not in l and "▒" not in l]
+        return code, lignes
+
+    def check_updates(self):
+        code, lignes = self._winget()
+        self.maj_disponibles = any(l.startswith("----------") for l in lignes)
+        if not self.maj_disponibles:
+            if code != 0:
+                return False, "\n".join(lignes)
+            return True, t(self.langue, "maj_non")
+        self.rapport = "===== winget upgrade =====\n" + "\n".join(lignes)
+        paquets = self.paquets = lire_tableau_winget(lignes)
+        if not paquets:  # format inattendu : on montre la sortie brute
+            return True, "\n".join([t(self.langue, "maj_oui")] + lignes)
+        resume = [t(self.langue, "maj_nombre", n=len(paquets))]
+        resume += [f"•  {nom[:38]:<38}  {ancienne}  →  {nouvelle}"
+                   for nom, _, ancienne, nouvelle in paquets]
+        return True, "\n".join(resume + [t(self.langue, "rapport")])
+
+    def update_all(self):
+        """Un logiciel à la fois : avancement visible et arrêt possible entre deux."""
+        code, lignes = self._winget()
+        # premier tableau seulement : le second liste les paquets exclus de --all
+        traits = [i for i, l in enumerate(lignes) if l.startswith("----------")]
+        if len(traits) > 1:
+            lignes = lignes[:traits[1] - 1]
+        paquets = lire_tableau_winget(lignes)
+        tous = paquets
+        if self.selection is not None:
+            paquets = [p for p in paquets if p[1] in self.selection]
+        self.paquets = tous
+        if not paquets:
+            self.maj_disponibles = bool(tous)
+            return code == 0, "\n".join(lignes) if code else t(self.langue, "maj_non")
+
+        avancer, total = self.progress, len(paquets)
+        reussis, echecs, journal, faits = 0, [], [], set()
+        for i, (nom, ident, ancienne, nouvelle) in enumerate(paquets):
+            if self.arret():
+                break
+            self.log(t(self.langue, "maj_paquet", i=i + 1, n=total, nom=nom,
+                       a=ancienne, b=nouvelle))
+            if ident.endswith("…"):  # identifiant tronqué par winget : ne pas deviner
+                echecs.append(nom)
+                self.log("⚠️ " + t(self.langue, "maj_tronque", nom=nom))
+                continue
+            self.progress = lambda p, i=i: avancer(int((i + p / 100) * 100 / total))
+            debut = time.monotonic()
+            code, sortie = self._winget("--id", ident, "--exact", "--silent",
+                                        "--accept-package-agreements",
+                                        "--disable-interactivity")
+            self.progress = avancer
+            avancer(int((i + 1) * 100 / total))
+            duree = "{}:{:02d}".format(*divmod(int(time.monotonic() - debut), 60))
+            journal.append(f"===== {nom} (code {code & 0xFFFFFFFF:#010x}) =====\n" + "\n".join(sortie))
+            if code == 0:
+                reussis += 1
+                faits.add(ident)
+                self.log(f"✅ {nom}  ({duree})")
+            else:
+                echecs.append(nom)
+                raison = sortie[-1] if sortie else f"code {code & 0xFFFFFFFF:#010x}"
+                texte = "\n".join(sortie)
+                conseil = next(("\n💡 " + t(self.langue, cle) for motif, cle in CONSEILS
+                                if re.search(motif, texte, re.IGNORECASE)), "")
+                self.log(f"❌ {nom}  ({duree})\n{raison}{conseil}")
+
+        self.rapport = "\n".join(journal)
+        restants = total - reussis - len(echecs)
+        self.paquets = [p for p in tous if p[1] not in faits]
+        self.maj_disponibles = bool(self.paquets)
+        resume = [t(self.langue, "maj_bilan", ok=reussis, ko=len(echecs), r=restants)]
+        resume += ["❌ " + nom for nom in echecs]
+        self.partiel = bool(echecs and reussis)
+        return not echecs, "\n".join(resume)
+
+    def run_dism(self):
+        for etape in ("CheckHealth", "ScanHealth", "RestoreHealth"):
+            self.progress(0)
+            code, sortie = self._executer(
+                ["dism", "/Online", "/Cleanup-Image", f"/{etape}"])
+            if code not in (0, 3010):  # 3010 = réussi, redémarrage requis
+                return False, t(self.langue, "echec", nom=f"DISM {etape}", code=code) + "\n" + sortie
+            self.log(t(self.langue, "termine", nom=f"DISM {etape}", code=code))
+        suite = t(self.langue, "redemarrage") + "\n" if code == 3010 else ""
+        return True, suite + sortie
+
+    def run_sfc(self):
+        # sfc écrit en UTF-16 quand sa sortie est redirigée
+        code, sortie = self._executer(["sfc", "/scannow"], "utf-16-le")
+        return code == 0, t(self.langue, "termine", nom="SFC", code=code) + "\n" + sortie
+
+    def create_restore_point(self):
+        script = ("$ErrorActionPreference='Stop'; "
+                  "Checkpoint-Computer -Description 'Maintenance Windows' "
+                  "-RestorePointType MODIFY_SETTINGS")
+        code, sortie = self._executer(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], afficher=False)
+        if code != 0:
+            return False, t(self.langue, "point_non", code=code) + "\n" + sortie
+        # Windows n'en crée qu'un par 24 h par défaut et affiche alors un avertissement
+        return True, t(self.langue, "point_ok") + "\n" + sortie
+
+
+# clé : méthode, dans l'ordre de la maintenance complète
+OPERATIONS = {
+    "disks": "check_disks",
+    "restore": "create_restore_point",
+    "clean": "clean_temp",
+    "bin": "empty_bin",
+    "dns": "flush_dns",
+    "chkdsk": "run_chkdsk",
+    "dism": "run_dism",
+    "sfc": "run_sfc",
+}
+
+# outils d'analyse, hors maintenance complète
+OUTILS = {
+    "info": "system_info",
+    "net": "network_test",
+    "events": "windows_errors",
+    "drivers": "device_problems",
+    "space": "analyze_space",
+    "updates": "check_updates",
+}
+
+
+if __name__ == "__main__":
+    if sys.platform != "win32" or not est_admin():
+        sys.exit("À lancer sous Windows, dans un terminal administrateur.")
+    core = CoreMaintenance()
+    for cle, methode in OPERATIONS.items():
+        if cle == "bin":  # demande une confirmation : interface seulement
+            continue
+        print(f"\n=== {t('fr', 'op_' + cle)} ===")
+        print(getattr(core, methode)()[1])

@@ -1,0 +1,406 @@
+"""Entrées orphelines du registre : détection prudente, sauvegarde, suppression, restauration.
+
+Seules sont signalées les entrées qui désignent un programme dont l'absence est certaine."""
+import base64
+import ctypes
+import hashlib
+import json
+import ntpath
+import os
+import re
+from datetime import datetime
+
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
+from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                             QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+try:
+    import winreg
+except ImportError:  # hors Windows
+    winreg = None
+
+import erreurs
+from demarrage import CV, CV32, cle, sous_cles, valeurs
+from langues import t
+
+DOSSIER = os.path.join(erreurs.DOSSIER, "sauvegardes_registre")
+# réservé aux administrateurs : empreintes des sauvegardes, pour détecter toute modification
+EMPREINTES = r"Software\k1rOuX\MaintenanceTool\Sauvegardes"
+EXTENSION = re.compile(r"\.(?:exe|com|bat|cmd|vbs|lnk|scr)(?=$|[\s,])", re.I)
+EMPLACEMENTS = {  # type : (ruche, chemin)
+    "desinstall": (("HKLM", CV + r"\Uninstall"), ("HKLM", CV32 + r"\Uninstall"),
+                   ("HKCU", CV + r"\Uninstall")),
+    "demarrage": (("HKCU", CV + r"\Run"), ("HKLM", CV + r"\Run"), ("HKLM", CV32 + r"\Run")),
+    "apppaths": (("HKLM", CV + r"\App Paths"), ("HKLM", CV32 + r"\App Paths"),
+                 ("HKCU", CV + r"\App Paths")),
+}
+
+
+def disque_fixe(chemin):
+    try:
+        return ctypes.windll.kernel32.GetDriveTypeW(chemin[:3]) == 3
+    except (AttributeError, OSError):
+        return False
+
+
+def existe(chemin):
+    try:
+        os.stat(chemin)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:  # accès refusé, etc. : dans le doute, le fichier existe
+        pass
+    return True
+
+
+def introuvable(commande):
+    """Chemin du programme désigné s'il est absent à coup sûr, sinon None."""
+    brut = str(commande or "").strip()
+    variantes = [brut]
+    if "%programfiles%" in brut.lower():  # une application 32 bits vise l'autre dossier
+        variantes.append(re.sub("%programfiles%", "%ProgramFiles(x86)%", brut, flags=re.I))
+    candidats = []
+    for texte in variantes:
+        texte = ntpath.expandvars(texte)
+        if texte.startswith('"'):
+            candidats.append(texte[1:].split('"')[0])
+        else:  # sans guillemets, plusieurs découpages sont possibles
+            candidats += [texte[:m.end()] for m in EXTENSION.finditer(texte)]
+    if not candidats:
+        return None
+    windows = os.environ.get("SystemRoot", r"C:\Windows").lower() + "\\"
+    for chemin in candidats:
+        bas = chemin.lower()
+        # réseau, lecteur amovible, variable inconnue ou composant Windows : on ignore
+        if (not re.match(r"[a-z]:\\", bas) or "%" in bas or not EXTENSION.search(bas)
+                or bas.startswith(windows) or "\\windowsapps\\" in bas
+                or not disque_fixe(chemin) or existe(chemin)):
+            return None
+    return candidats[0]
+
+
+def detecter():
+    elements = []
+    for ruche, base in EMPLACEMENTS["desinstall"]:
+        for sous in sous_cles(ruche, base):
+            v = valeurs(ruche, f"{base}\\{sous}")
+            # composants système, mises à jour et installations MSI : gérés par Windows
+            if (not v.get("DisplayName") or v.get("SystemComponent") == 1
+                    or v.get("WindowsInstaller") == 1 or v.get("ParentKeyName")):
+                continue
+            absent = introuvable(v.get("UninstallString"))
+            dossier = ntpath.expandvars(str(v.get("InstallLocation") or "")).strip('" ')
+            try:
+                if not absent or (dossier and existe(dossier) and os.listdir(dossier)):
+                    continue
+            except OSError:
+                continue
+            elements.append({"type": "desinstall", "ruche": ruche, "chemin": f"{base}\\{sous}",
+                             "valeur": None, "nom": str(v["DisplayName"]), "fichier": absent})
+    for ruche, base in EMPLACEMENTS["demarrage"]:
+        for nom, commande in valeurs(ruche, base).items():
+            absent = introuvable(commande)
+            if absent:
+                elements.append({"type": "demarrage", "ruche": ruche, "chemin": base,
+                                 "valeur": nom, "nom": nom, "fichier": absent})
+    for ruche, base in EMPLACEMENTS["apppaths"]:
+        for sous in sous_cles(ruche, base):
+            absent = introuvable(valeurs(ruche, f"{base}\\{sous}").get(""))
+            if absent:
+                elements.append({"type": "apppaths", "ruche": ruche, "chemin": f"{base}\\{sous}",
+                                 "valeur": None, "nom": sous, "fichier": absent})
+    return elements
+
+
+# ---------- sauvegarde ----------
+
+def lire_cle(ruche, chemin, seulement=None):
+    """{"valeurs": [(nom, type, donnée)], "cles": {nom: même chose}}"""
+    with cle(ruche, chemin) as k:
+        sous, nombre = winreg.QueryInfoKey(k)[:2]
+        contenu = [list(winreg.EnumValue(k, i)) for i in range(nombre)]
+        noms = [winreg.EnumKey(k, i) for i in range(sous)]
+    if seulement is not None:
+        return {"valeurs": [[n, d, g] for n, d, g in contenu if n == seulement], "cles": {}}
+    return {"valeurs": [[n, d, g] for n, d, g in contenu],
+            "cles": {n: lire_cle(ruche, f"{chemin}\\{n}") for n in noms}}
+
+
+def coder(donnee):
+    return {"base64": base64.b64encode(donnee).decode()} if isinstance(donnee, bytes) else donnee
+
+
+def decoder(donnee):
+    return base64.b64decode(donnee["base64"]) if isinstance(donnee, dict) else donnee
+
+
+def ligne_reg(nom, donnee, genre):
+    def echapper(texte):
+        return texte.replace("\\", "\\\\").replace('"', '\\"')
+
+    gauche = "@" if nom == "" else f'"{echapper(nom)}"'
+    if genre == 1 and "\n" not in str(donnee) and "\r" not in str(donnee):  # REG_SZ
+        return f'{gauche}="{echapper(donnee or "")}"'
+    if genre == 4:  # REG_DWORD
+        return f"{gauche}=dword:{donnee or 0:08x}"
+    if genre in (1, 2):
+        octets = ((donnee or "") + "\0").encode("utf-16-le")
+    elif genre == 7:  # REG_MULTI_SZ
+        octets = ("".join(s + "\0" for s in donnee or []) + "\0").encode("utf-16-le")
+    elif genre == 11:  # REG_QWORD
+        octets = (donnee or 0).to_bytes(8, "little")
+    else:
+        octets = donnee or b""
+    prefixe = "hex" if genre == 3 else f"hex({genre:x})"
+    return f"{gauche}={prefixe}:" + ",".join(f"{o:02x}" for o in octets)
+
+
+def texte_reg(entrees):
+    lignes = ["Windows Registry Editor Version 5.00"]
+
+    def ajouter(chemin, contenu):
+        lignes.extend(["", f"[{chemin}]"])
+        lignes.extend(ligne_reg(n, d, g) for n, d, g in contenu["valeurs"])
+        for nom, sous in contenu["cles"].items():
+            ajouter(f"{chemin}\\{nom}", sous)
+
+    for e in entrees:
+        racine = "HKEY_LOCAL_MACHINE" if e["ruche"] == "HKLM" else "HKEY_CURRENT_USER"
+        ajouter(f"{racine}\\{e['chemin']}", e["contenu"])
+    return "\r\n".join(lignes) + "\r\n"
+
+
+def pour_json(contenu):
+    return {"valeurs": [[n, coder(d), g] for n, d, g in contenu["valeurs"]],
+            "cles": {n: pour_json(c) for n, c in contenu["cles"].items()}}
+
+
+def sauvegarder(elements):
+    """Écrit un .reg (lisible, importable à la main) et un .json ; retourne le .reg."""
+    entrees = [{**e, "contenu": lire_cle(e["ruche"], e["chemin"], e["valeur"])} for e in elements]
+    os.makedirs(DOSSIER, exist_ok=True)
+    base = os.path.join(DOSSIER, f"registre_{datetime.now():%Y-%m-%d_%H%M%S_%f}")
+    with open(base + ".reg", "w", encoding="utf-16", newline="") as f:
+        f.write(texte_reg(entrees))
+    octets = json.dumps([{**e, "contenu": pour_json(e["contenu"])} for e in entrees]).encode()
+    with open(base + ".json", "wb") as f:
+        f.write(octets)
+    with cle("HKLM", EMPREINTES, True) as k:
+        winreg.SetValueEx(k, os.path.basename(base), 0, winreg.REG_SZ,
+                          hashlib.sha256(octets).hexdigest())
+    return base + ".reg"
+
+
+# ---------- suppression et restauration ----------
+
+def supprimer_cle(ruche, chemin):
+    for sous in sous_cles(ruche, chemin):
+        supprimer_cle(ruche, f"{chemin}\\{sous}")
+    racine = winreg.HKEY_LOCAL_MACHINE if ruche == "HKLM" else winreg.HKEY_CURRENT_USER
+    winreg.DeleteKeyEx(racine, chemin, winreg.KEY_WOW64_64KEY, 0)
+
+
+def identite(e):
+    return e["ruche"], e["chemin"], e["valeur"]
+
+
+def supprimer(choisis):
+    """Revérifie, sauvegarde, puis supprime. Retourne (supprimées, fichier .reg, erreurs)."""
+    voulus = {identite(e) for e in choisis}
+    elements = [e for e in detecter() if identite(e) in voulus]  # toujours orphelines ?
+    if not elements:
+        return [], "", []
+    fichier = sauvegarder(elements)  # en cas d'échec, rien n'est supprimé
+    faites, echecs = [], []
+    for e in elements:
+        try:
+            if e["valeur"] is None:
+                supprimer_cle(e["ruche"], e["chemin"])
+            else:
+                with cle(e["ruche"], e["chemin"], True) as k:
+                    winreg.DeleteValue(k, e["valeur"])
+            faites.append(e)
+        except OSError as erreur:
+            echecs.append(f"{e['nom']} : {erreur}")
+    return faites, fichier, echecs
+
+
+def derniere_sauvegarde():
+    try:
+        noms = sorted(n[:-5] for n in os.listdir(DOSSIER) if n.endswith(".json"))
+    except OSError:
+        return None
+    return noms[-1] if noms else None
+
+
+def ecrire(ruche, chemin, contenu):
+    with cle(ruche, chemin, True) as k:
+        for nom, donnee, genre in contenu["valeurs"]:
+            winreg.SetValueEx(k, nom, 0, genre, decoder(donnee))
+    for nom, sous in contenu["cles"].items():
+        ecrire(ruche, f"{chemin}\\{nom}", sous)
+
+
+def restaurer(nom):
+    """Remet les entrées absentes et les retourne. ValueError si la sauvegarde a été modifiée."""
+    with open(os.path.join(DOSSIER, nom + ".json"), "rb") as f:
+        octets = f.read()
+    if valeurs("HKLM", EMPREINTES).get(nom) != hashlib.sha256(octets).hexdigest():
+        raise ValueError("sauvegarde modifiée ou inconnue")
+    remises = []
+    for e in json.loads(octets):
+        if e["valeur"] is None:
+            try:
+                with cle(e["ruche"], e["chemin"]):
+                    continue  # recréée entre-temps : on n'écrase rien
+            except FileNotFoundError:
+                pass
+        elif e["valeur"] in valeurs(e["ruche"], e["chemin"]):
+            continue
+        ecrire(e["ruche"], e["chemin"], e["contenu"])
+        remises.append(e)
+    return remises
+
+
+# ---------- fenêtre ----------
+
+class Analyse(QThread):
+    fini = pyqtSignal(list, str)
+
+    def run(self):
+        try:
+            self.fini.emit(detecter(), "")
+        except Exception as e:
+            erreurs.noter(f"Entrées orphelines : {e!r}")
+            self.fini.emit([], str(e))
+
+
+class FenetreOrphelins(QDialog):
+    def __init__(self, parent, langue):
+        super().__init__(parent)
+        self.langue, self.lignes = langue, []
+        self.setWindowTitle(t(langue, "op_orphans"))
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        self.resize(900, 500)
+        layout = QVBoxLayout(self)
+        avis = QLabel(t(langue, "orph_info"))
+        avis.setWordWrap(True)
+        layout.addWidget(avis)
+        self.etat = QLabel()
+        self.etat.setWordWrap(True)
+        layout.addWidget(self.etat)
+        self.arbre = QTreeWidget()
+        self.arbre.setRootIsDecorated(False)
+        self.arbre.setHeaderLabels(t(langue, "orph_colonnes").split("|"))
+        self.arbre.itemChanged.connect(self.actualiser_boutons)
+        layout.addWidget(self.arbre)
+        bas = QHBoxLayout()
+        self.boutons = []
+        for texte, action in (("orph_supprimer", self.valider), ("orph_restaurer", self.defaire),
+                              ("actualiser", self.analyser), ("fermer", self.reject)):
+            b = QPushButton(t(langue, texte))
+            b.setAutoDefault(False)
+            b.clicked.connect(action)
+            bas.addWidget(b)
+            if texte == "orph_restaurer":
+                bas.addStretch()  # suppression et restauration à gauche, le reste à droite
+            self.boutons.append(b)
+        self.boutons[0].setObjectName("principal")
+        layout.addLayout(bas)
+        self.analyse = Analyse()
+        self.analyse.fini.connect(self.remplir)
+        self.analyser()
+
+    def analyser(self):
+        self.etat.setText(t(self.langue, "recherche"))
+        for b in self.boutons[:3]:
+            b.setEnabled(False)
+        self.arbre.clear()
+        self.lignes = []
+        self.analyse.start()
+
+    def remplir(self, elements, erreur):
+        for e in elements:
+            emplacement = f"{e['ruche']}\\{e['chemin']}"
+            ligne = QTreeWidgetItem([e["nom"], t(self.langue, "orph_" + e["type"]),
+                                     e["fichier"], emplacement.replace(CV, "…").replace(CV32, "…")])
+            ligne.setToolTip(0, e["nom"])
+            ligne.setToolTip(2, e["fichier"])
+            ligne.setToolTip(3, emplacement)
+            ligne.setCheckState(0, Qt.Unchecked)  # rien n'est coché d'office
+            self.arbre.addTopLevelItem(ligne)
+            self.lignes.append((ligne, e))
+        for i, largeur in enumerate((220, 140, 270)):
+            self.arbre.setColumnWidth(i, largeur)
+        self.etat.setText(erreur or ("" if elements else t(self.langue, "orph_rien")))
+        self.boutons[1].setEnabled(derniere_sauvegarde() is not None)
+        self.boutons[2].setEnabled(True)
+        self.actualiser_boutons()
+
+    def coches(self):
+        return [e for ligne, e in self.lignes if ligne.checkState(0) == Qt.Checked]
+
+    def actualiser_boutons(self, *_):
+        self.boutons[0].setEnabled(bool(self.coches()))
+
+    def confirmer(self, texte):
+        return QMessageBox.question(self, self.windowTitle(), texte,
+                                    QMessageBox.Yes | QMessageBox.No,
+                                    QMessageBox.No) == QMessageBox.Yes
+
+    def annoncer(self, message, popup=None):
+        """Bloc titré dans le journal, puis fenêtre de confirmation."""
+        fenetre = self.parent()
+        fenetre.ajouter_titre(t(self.langue, "op_orphans"))
+        fenetre.ajouter_log(message)
+        QMessageBox.information(self, self.windowTitle(), popup or message)
+
+    def par_type(self, entrees):
+        lignes = []
+        for type_ in EMPLACEMENTS:
+            noms = [e["nom"] for e in entrees if e["type"] == type_]
+            if noms:
+                lignes.append(f"▸ {t(self.langue, 'orph_' + type_)} ({len(noms)})")
+                lignes += [f"   • {nom}" for nom in noms]
+        return lignes
+
+    def valider(self):
+        choisis = self.coches()
+        if not choisis:
+            return
+        noms = "\n".join(e["nom"] for e in choisis[:15]) + ("\n…" if len(choisis) > 15 else "")
+        if not self.confirmer(t(self.langue, "orph_confirmer", n=len(choisis)) + "\n\n" + noms):
+            return
+        try:
+            faites, fichier, echecs = supprimer(choisis)
+        except (OSError, ValueError, TypeError) as e:
+            erreurs.noter(f"Suppression d'entrées orphelines : {e!r}")
+            self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{e}")
+        else:
+            titre = f"{'⚠️' if echecs else '✅'} {t(self.langue, 'orph_supprime', n=len(faites))}"
+            lignes = self.par_type(faites) + [f"❌ {echec}" for echec in echecs]
+            sauvegarde = []
+            if fichier:
+                deux_points = " : " if self.langue == "fr" else ": "
+                sauvegarde = [f"💾 {t(self.langue, 'orph_sauvegarde')}{deux_points}{os.path.basename(fichier)}",
+                              f"📁 {os.path.dirname(fichier)}"]
+            self.annoncer("\n".join([titre] + lignes + sauvegarde),
+                          "\n".join([titre] + [f"❌ {e}" for e in echecs] + sauvegarde))
+        self.analyser()
+
+    def defaire(self):
+        nom = derniere_sauvegarde()
+        if not nom or not self.confirmer(t(self.langue, "orph_confirmer_restaurer", nom=nom)):
+            return
+        try:
+            remises = restaurer(nom)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            erreurs.noter(f"Restauration du registre : {e!r}")
+            self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{e}")
+        else:
+            titre = f"✅ {t(self.langue, 'orph_restaure', n=len(remises))}"
+            self.annoncer("\n".join([titre] + self.par_type(remises) + [f"💾 {nom}.reg"]), titre)
+        self.analyser()
+
+    def done(self, resultat):
+        self.analyse.wait()  # ne pas détruire un thread actif
+        super().done(resultat)

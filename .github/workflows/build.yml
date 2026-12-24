@@ -1,0 +1,68 @@
+# Compile le .exe sur une machine Windows de GitHub.
+# Une étiquette « v1.22 » (identique à version.py) publie en plus une version téléchargeable.
+name: Compilation
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compiler:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dépendances
+        run: python -m pip install -r requirements.txt
+
+      - name: Lire le numéro de version
+        id: version
+        shell: pwsh
+        run: |
+          $v = python -c "from version import VERSION; print(VERSION)"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "L'étiquette $env:GITHUB_REF_NAME ne correspond pas à version.py ($v)."
+          }
+          "numero=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Compiler
+        shell: pwsh
+        run: |
+          python version_exe.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin `
+            --name="k1rOuX_Maintenance_Tool_v${{ steps.version.outputs.numero }}" `
+            --icon=icone.ico --version-file=version_info.txt `
+            --add-data "icone.ico;." --add-data "README.md;." `
+            --add-data "README_FR.md;." --add-data "LICENSE;." main.py
+          if ($LASTEXITCODE -ne 0) { throw "La compilation a échoué." }
+
+      - name: Calculer l'empreinte
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash)  $($_.Name)"
+          } | Set-Content dist\SHA256.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: k1rOuX_Maintenance_Tool_v${{ steps.version.outputs.numero }}
+          path: dist/
+
+      - name: Publier la version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist\*).FullName --title $env:GITHUB_REF_NAME --generate-notes

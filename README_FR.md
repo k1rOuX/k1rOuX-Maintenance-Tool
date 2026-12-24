@@ -1,0 +1,154 @@
+# k1rOuX Maintenance Tool v1.16
+
+Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : k1rOuX.
+
+## Prérequis
+
+- Windows 10 ou 11 (la couleur de la barre de titre nécessite Windows 11)
+- Droits administrateur (demandés au lancement)
+- `winget` pour les mises à jour de logiciels
+
+## Fonctions
+
+### Maintenance complète
+
+Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ → *Étapes de la maintenance complète*, dans l'ordre ci-dessous.
+
+| Étape | Rôle |
+|---|---|
+| Santé des disques | Affiche l'état des disques physiques |
+| Entrées orphelines | Liste les entrées du registre visant un programme disparu |
+| Point de restauration | Demande un point de restauration (protection du système activée ; Windows en limite la fréquence) |
+| Nettoyage temporaire | Supprime les fichiers temporaires non modifiés depuis 24 h |
+| Vider la corbeille | Suppression définitive, après confirmation |
+| Vider le cache DNS | `ipconfig /flushdns` |
+| CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
+| DISM | Vérifie et répare l'image Windows |
+| SFC | Vérifie les fichiers système |
+
+Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.
+
+**DISM et SFC** sont surtout utiles en cas de fichiers corrompus ou de bugs étranges. Ils peuvent durer longtemps. Ne les interrompez pas : l'application bloque sa fermeture et la mise en veille automatique pendant leur exécution. Elle ne peut pas empêcher un arrêt forcé ni une coupure de courant.
+
+Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données.
+
+### Outils
+
+- **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS.
+- **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
+- **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
+- **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer.
+- **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
+
+### Suppression de fichiers
+
+- Rien n'est coché au départ, et une confirmation est demandée.
+- La corbeille est proposée par défaut. Décochée, la suppression est **définitive**.
+- Les dossiers système ne sont pas proposés. Un gros fichier peut néanmoins être un document ou les données d'un logiciel : ne cochez que ce que vous reconnaissez.
+
+### Programmes au démarrage
+
+- Décochez un élément, puis cliquez sur **Appliquer**. Le changement se vérifie après redémarrage.
+- **Annuler mes changements** rétablit l'état d'origine.
+- Le signe ⚠️ indique un logiciel de sécurité ou un pilote probable. Un élément sans ce signe peut aussi être important.
+- La détection ne couvre pas tout (pilotes, extensions de l'Explorateur). L'outil Autoruns de Microsoft Sysinternals est plus complet.
+
+## Diagnostic et nettoyage
+
+- **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours.
+- **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
+- **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
+- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires.
+
+## Rapport, maintenance planifiée et aide
+
+- **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session.
+- **Santé des disques** : affiche aussi la température, l'usure des SSD et les heures d'utilisation, le nombre de démarrages et les arrêts brutaux quand le disque les fournit.
+- **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
+- **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, si le PC est allumé et votre session ouverte. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
+- **À propos** (⚙️) : version, README et journal d'erreurs.
+
+Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`.
+
+## Confort
+
+- **Analyse au démarrage** : les informations système et la santé des disques se lancent à l'ouverture (lecture seule). Désactivable dans ⚙️.
+- **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 12 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
+- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre. Ne fait pas partie de la maintenance complète.
+- **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Une valeur non fournie reste vide ; les boîtiers USB et les modes RAID les masquent souvent.
+- **Bandeau d'état** : espace libre, date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
+- **Barre des tâches** : affiche la progression de l'opération.
+- **Rapport HTML** : s'ouvre après son enregistrement.
+- **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
+- **Panneau latéral** : cliquez sur un titre de groupe pour le replier.
+- **Alertes de fin** : seulement pour DISM, SFC, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
+
+## Réglages (⚙️)
+
+- **Étapes de la maintenance complète** : en haut du menu.
+- **Langue** : français, anglais, allemand, russe, chinois, japonais, arabe, espagnol, portugais, italien, polonais, coréen. Au premier lancement, la langue de Windows est utilisée, sinon l'anglais.
+- **Thème** : Clair, Sombre, Laiton, Phosphore, Océan, Nuit violette, Sépia ou CX tribute (assorti au logo). Au premier lancement : CX tribute si Windows est en mode sombre, Clair sinon.
+- **Notifications** : activées ou non.
+
+Les messages renvoyés par les outils Windows restent dans la langue du système.
+
+## Emplacement des paramètres
+
+### Registre Windows
+
+```
+HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
+```
+
+| Valeur ou sous-clé | Contenu |
+|---|---|
+| `langue` | Code de la langue (`fr`, `en`, `de`…) |
+| `theme` | `clair`, `sombre`, `laiton`, `phosphore`, `ocean`, `violet`, `sepia` ou `cx` |
+| `notifications` | `oui` ou `non` |
+| `analyse_demarrage` | `oui` ou `non` |
+| `etape\` | Étapes cochées de la maintenance complète |
+| `dernier\` | Date et résultat de la dernière exécution de chaque opération |
+| `maj_exclues` | Logiciels décochés dans les mises à jour |
+| `geometrie` | Taille et position de la fenêtre |
+
+Une valeur n'apparaît qu'une fois enregistrée.
+
+### Fichiers
+
+Dossier `%LOCALAPPDATA%\k1rOuX\` :
+
+| Fichier | Contenu |
+|---|---|
+| `demarrage_original.json` | État d'origine des programmes au démarrage modifiés. **Ne le supprimez pas** si vous voulez pouvoir annuler. |
+| `coche_*.png` | Images des cases cochées selon le thème, recréées par l'application |
+
+Le journal n'est enregistré que si vous cliquez sur **Enregistrer le journal**, à l'emplacement de votre choix. Il peut contenir le nom du PC, les adresses IP locale et MAC, et des chemins de fichiers : relisez-le avant de le partager.
+
+### Réinitialisation
+
+Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. Les paramètres sont propres à chaque compte Windows.
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `main.py` | Interface |
+| `core.py` | Opérations de maintenance |
+| `demarrage.py` | Programmes au démarrage |
+| `langues.py` | Textes français et anglais |
+| `traductions.py` | Autres langues |
+| `extras.py` | À propos, rapport HTML, planification |
+| `parcours.py` | Analyse rapide de l'espace disque |
+| `orphelins.py` | Entrées orphelines du registre : détection, sauvegarde, restauration |
+| `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
+| `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
+| `erreurs.py` | Journal d'erreurs |
+| `version.py` | Numéro de version |
+| `icone.ico` | Icône |
+| `build_exe.bat` | Compilation |
+
+## Licence
+
+Copyright © 2026 k1rOuX.
+
+Ce programme est un logiciel libre, distribué selon les termes de la licence publique générale GNU, version 3 (voir le fichier `LICENSE`). Il est fourni sans aucune garantie. Il utilise PyQt5, distribué sous GPL v3.

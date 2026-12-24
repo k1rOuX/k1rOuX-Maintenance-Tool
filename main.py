@@ -1,0 +1,1257 @@
+"""
+WINDOWS MAINTENANCE - Interface PyQt5
+Version : 1.16
+Auteur : k1rOuX
+"""
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from html import escape
+from ctypes import wintypes
+from datetime import datetime
+
+from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
+from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtWidgets import (
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QListWidget, QListWidgetItem,
+    QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+)
+
+try:  # progression dans la barre des tâches, absente de certaines installations
+    from PyQt5.QtWinExtras import QWinTaskbarButton
+except ImportError:
+    QWinTaskbarButton = None
+
+from core import OPERATIONS, OUTILS, CoreMaintenance, est_admin, taille_lisible
+import erreurs
+import extras
+import perso
+from diagnostic import redemarrage_en_attente
+from demarrage import FenetreDemarrage
+from orphelins import FenetreOrphelins
+from version import VERSION
+from langues import t
+
+THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
+    "clair": ("#f3f4f6", "#ffffff", "#1f2328", "#6b7280", "#d0d4da", "#1976D2", "#2e7d32"),
+    "sombre": ("#1e1e1e", "#2b2b2b", "#e6e6e6", "#9a9a9a", "#444444", "#1976D2", "#2e7d32"),
+    "laiton": ("#1f1912", "#2c231a", "#eadfc8", "#b3a284", "#6b5434", "#8a5a1e", "#7a5a24"),
+    "phosphore": ("#07100a", "#0d1a11", "#c8f7d4", "#7fb891", "#1f4a2c", "#1b7f3b", "#1b6e35"),
+    "ocean": ("#0f1c2b", "#16283c", "#dceaf7", "#93acc4", "#2c4a68", "#0b7285", "#0b6374"),
+    "violet": ("#1c1a29", "#272438", "#ebe7f7", "#aaa3c4", "#474064", "#6d4bc3", "#5b3fa6"),
+    "sepia": ("#efe6d5", "#faf4e8", "#3b2f22", "#75634d", "#cdbb9c", "#8b4513", "#d9a866"),
+    "cx": ("#111428", "#1c1f3b", "#eef0ff", "#a3a9d0", "#453a7a", "#7b2cb5", "#6a179f"),
+}
+# entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
+THEMES["perso"] = THEMES["sombre"]
+GROUPES = (("grp_nettoyage", ("clean", "bin", "dns")),
+           ("grp_reparation", ("disks", "restore", "chkdsk", "dism", "sfc")),
+           ("grp_diag", ("info", "net", "events", "drivers")),
+    ("grp_outils", ("space", "updates", "startup", "orphans")))
+ICONES = {"events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
+          "chkdsk": "🔍", "dism": "🧩", "sfc": "🛡", "info": "💻", "space": "📊",
+          "updates": "🔄", "startup": "⚡", "orphans": "🧾"}
+
+
+class Tuile(QPushButton):
+    """Bouton à deux lignes : nom, puis dernière exécution en petit."""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(48)
+        disposition = QVBoxLayout(self)
+        disposition.setContentsMargins(10, 4, 10, 4)
+        disposition.setSpacing(0)
+        self.nom, self.date = QLabel(), QLabel()
+        self.date.setObjectName("discret")
+        for label in (self.nom, self.date):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+            disposition.addWidget(label)
+
+    def definir(self, nom, date=""):
+        self.nom.setText(nom)
+        self.date.setText(date)
+        self.date.setVisible(bool(date))
+
+
+COULEURS_JOURNAL = {
+    theme: dict(zip(("titre", "ok", "erreur", "commande", "alerte"), couleurs))
+    for theme, couleurs in {
+        "clair": ("#0d47a1", "#2e7d32", "#b71c1c", "#5f6368", "#8a4b00"),
+        "sombre": ("#64b5f6", "#81c784", "#ef9a9a", "#a0a0a0", "#ffb74d"),
+        "laiton": ("#e0b15a", "#a9c77d", "#f09a86", "#a8987c", "#f2c14e"),
+        "phosphore": ("#4dff88", "#8ee6a4", "#ff9d8a", "#76a886", "#e6e36a"),
+        "ocean": ("#5fd0e6", "#86d9a8", "#ff9f9f", "#8aa3bb", "#ffc46b"),
+        "violet": ("#bd9bff", "#8fdca0", "#ff9ab0", "#9f98ba", "#ffc97a"),
+        "sepia": ("#7a3b10", "#3f6b1f", "#9e2a1e", "#6b5b47", "#855300"),
+        "cx": ("#5cc4ee", "#8fe6a8", "#ff9ab0", "#9aa0c8", "#ffc97a"),
+    }.items()
+}
+
+
+COULEURS_JOURNAL["perso"] = COULEURS_JOURNAL["sombre"]
+
+
+def chemin_ressource(nom):
+    # _MEIPASS : dossier temporaire de l'exécutable PyInstaller
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, nom)
+
+
+TOUTES = {**OPERATIONS, **OUTILS}
+LECTURES = {"info", "disks", "net"}  # sans modification : lancées ensemble
+LONGUES = {"dism", "sfc", "upgrade"}  # alerte de fin, comme tout ce qui dépasse 60 s
+MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc"}
+CRITIQUES = {"dism", "sfc"}  # à ne jamais interrompre
+METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
+            "preview": "measure_cleanup", "purge": "purge_caches"}
+
+
+def preferences():
+    return QSettings("k1rOuX", "MaintenanceTool")
+
+
+# code : (nom dans sa langue, bandes du drapeau)
+LANGUES = {
+    "fr": ("Français", ("#0055A4", "#ffffff", "#EF4135")),
+    "en": ("English", ("#012169",)),
+    "de": ("Deutsch", ("#000000", "#DD0000", "#FFCE00")),
+    "ru": ("Русский", ("#ffffff", "#0039A6", "#D52B1E")),
+    "zh": ("中文", ("#DE2910",)),
+    "ja": ("日本語", ("#ffffff",)),
+    "ar": ("العربية", ("#006C35",)),
+    "es": ("Español", ("#AA151B", "#F1BF00", "#AA151B")),
+    "pt": ("Português", ("#009739",)),
+    "it": ("Italiano", ("#009246", "#ffffff", "#CE2B37")),
+    "pl": ("Polski", ("#ffffff", "#DC143C")),
+    "ko": ("한국어", ("#ffffff",)),
+}
+
+
+def drapeau(code):
+    """Dessiné ici : Windows n'affiche pas les drapeaux emoji."""
+    bandes = LANGUES[code][1]
+    image = QPixmap(24, 16)
+    image.fill(QColor(bandes[0]))
+    p = QPainter(image)
+    p.setRenderHint(QPainter.Antialiasing)
+    if len(bandes) == 3:
+        for i, couleur in enumerate(bandes):
+            if code in ("fr", "it"):  # bandes verticales
+                p.fillRect(i * 8, 0, 8, 16, QColor(couleur))
+            else:
+                p.fillRect(0, i * 16 // 3, 24, 6, QColor(couleur))
+    elif code == "pl":
+        p.fillRect(0, 8, 24, 8, QColor(bandes[1]))
+    elif code == "pt":  # Brésil : losange jaune et disque bleu
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#FEDD00"))
+        p.drawPolygon(QPoint(2, 8), QPoint(12, 1), QPoint(22, 8), QPoint(12, 15))
+        p.setBrush(QColor("#012169"))
+        p.drawEllipse(9, 5, 6, 6)
+    elif code == "ko":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#CD2E3A"))
+        p.drawPie(7, 3, 10, 10, 0, 180 * 16)
+        p.setBrush(QColor("#0047A0"))
+        p.drawPie(7, 3, 10, 10, 180 * 16, 180 * 16)
+    elif code == "en":
+        for couleur, epais in (("#ffffff", 4), ("#C8102E", 2)):
+            p.setPen(QPen(QColor(couleur), epais))
+            p.drawLine(0, 0, 24, 16)
+            p.drawLine(0, 16, 24, 0)
+        for couleur, marge in (("#ffffff", 3), ("#C8102E", 2)):
+            p.fillRect(12 - marge, 0, 2 * marge, 16, QColor(couleur))
+            p.fillRect(0, 8 - marge, 24, 2 * marge, QColor(couleur))
+    elif code == "ja":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#BC002D"))
+        p.drawEllipse(7, 3, 10, 10)
+    else:
+        p.setPen(QColor("#FFDE00" if code == "zh" else "#ffffff"))
+        p.drawText(image.rect(), Qt.AlignCenter, "★" if code == "zh" else "ع")
+    p.end()
+    return QIcon(image)
+
+
+def langue_initiale():
+    """Au premier démarrage : langue d'affichage du système, sinon anglais."""
+    reglages = preferences()
+    if not reglages.contains("langue"):
+        systeme = (QLocale.system().uiLanguages() or ["en"])[0][:2].lower()
+        reglages.setValue("langue", systeme if systeme in LANGUES else "en")
+    return reglages.value("langue")
+
+
+# fichiers de traduction de Qt quand leur nom ne suit pas le code de la langue
+TRADUCTIONS_QT = {"zh": ("qtbase_zh_CN", "qt_zh_CN"),
+                  "pt": ("qtbase_pt_BR", "qtbase_pt_PT", "qtbase_pt", "qt_pt_BR", "qt_pt_PT", "qt_pt")}
+
+
+def traduire_qt(langue):
+    """Fenêtres et boutons fournis par Qt (sélecteur de couleurs, Oui / Non…).
+    Sans traduction disponible pour la langue, Qt les affiche en anglais."""
+    app = QApplication.instance()
+    if getattr(app, "traducteur", None):
+        app.removeTranslator(app.traducteur)
+        app.traducteur = None
+    dossier = QLibraryInfo.location(QLibraryInfo.TranslationsPath)
+    traducteur = QTranslator(app)
+    for nom in TRADUCTIONS_QT.get(langue, (f"qtbase_{langue}", f"qt_{langue}")):
+        if traducteur.load(nom, dossier):
+            app.installTranslator(traducteur)
+            app.traducteur = traducteur
+            return
+
+
+def orienter(langue):
+    traduire_qt(langue)
+    QApplication.instance().setLayoutDirection(
+        Qt.RightToLeft if langue == "ar" else Qt.LeftToRight)
+
+
+def image_coche(accent):
+    """Dessine la coche blanche (une feuille de style exige une image)."""
+    dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
+    os.makedirs(dossier, exist_ok=True)
+    chemin = os.path.join(dossier, f"coche_{accent[1:]}.png")
+    image = QPixmap(14, 14)
+    image.fill(QColor(accent))
+    pinceau = QPainter(image)
+    pinceau.setRenderHint(QPainter.Antialiasing)
+    pinceau.setPen(QPen(QColor(perso.texte_sur(accent)), 2))
+    pinceau.drawLine(3, 7, 6, 10)
+    pinceau.drawLine(6, 10, 11, 3)
+    pinceau.end()
+    image.save(chemin)
+    return chemin.replace("\\", "/")  # url() attend des barres obliques
+
+
+def theme_windows():
+    """Thème du premier lancement : « cx » si les applications Windows sont en sombre."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows"
+                            r"\CurrentVersion\Themes\Personalize") as cle:
+            return "clair" if winreg.QueryValueEx(cle, "AppsUseLightTheme")[0] else "cx"
+    except (ImportError, OSError):
+        return "clair"
+
+
+def appliquer_theme(theme):
+    fond, zone, texte, discret, bord, accent, barre = THEMES.get(theme, THEMES["clair"])
+    QApplication.instance().setStyleSheet(
+        f"QWidget {{ background:{fond}; color:{texte}; }}"
+        "QLabel { background:transparent; }"
+        f"QLabel#titreJournal {{ color:{discret}; font-weight:bold; }}"
+        f"QLabel#discret {{ color:{discret}; font-size:8pt; }}"
+        "QLabel#bandeau { padding:0 14px; }"
+        f"QTextEdit, QProgressBar, QMenu, QTreeWidget, QListWidget, QHeaderView::section, QToolTip"
+        f" {{ background:{zone}; color:{texte}; border:1px solid {bord}; }}"
+        "QProgressBar { text-align:center; }"
+        f"QProgressBar::chunk {{ background:{barre}; }}"
+        f"QMenu::item:selected {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
+        f"QPushButton {{ background:{zone}; border:1px solid {bord};"
+        " border-radius:6px; padding:7px 14px; }"
+        f"QPushButton:hover {{ border-color:{accent}; }}"
+        f"QPushButton:disabled, QPushButton QLabel:disabled {{ color:{discret}; }}"
+        f"QPushButton#principal {{ background:{accent}; color:{perso.texte_sur(accent)};"
+        " border:none; }"
+        f"QPushButton#principal:hover {{ background:{QColor(accent).darker(115).name()}; }}"
+        "QPushButton#principal:disabled { background:#78909c; }"
+        "QPushButton::menu-indicator { image:none; width:0; }"
+        f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
+        " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
+        f"QPushButton#groupe:hover {{ color:{texte}; }}"
+        "QListWidget::indicator, QTreeWidget::indicator, QCheckBox::indicator"
+        f" {{ width:14px; height:14px; border:1px solid {discret};"
+        f" border-radius:3px; background:{fond}; }}"
+        "QListWidget::indicator:checked, QTreeWidget::indicator:checked,"
+        " QCheckBox::indicator:checked"
+        f' {{ border-color:{accent}; image:url("{image_coche(accent)}"); }}'
+        "QListWidget::item { padding:2px; }"
+        "QTreeWidget::item:selected, QListWidget::item:selected"
+        f" {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
+        # barres de défilement fines, aux couleurs du thème
+        "QScrollBar:vertical { background:transparent; width:10px; margin:0; }"
+        "QScrollBar:horizontal { background:transparent; height:10px; margin:0; }"
+        f"QScrollBar::handle {{ background:{bord}; border-radius:4px; margin:1px; }}"
+        f"QScrollBar::handle:hover {{ background:{accent}; }}"
+        "QScrollBar::handle:vertical { min-height:28px; }"
+        "QScrollBar::handle:horizontal { min-width:28px; }"
+        "QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; border:none; }"
+        "QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }")
+
+
+
+def couleur_accent():
+    """Couleur d'accentuation de Windows (format 0x00BBGGRR), ou None."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\DWM") as cle:
+            return winreg.QueryValueEx(cle, "AccentColor")[0] & 0xFFFFFF
+    except (ImportError, OSError):
+        return None
+
+
+def colorer_barre_titre(fenetre):
+    """Applique la couleur d'accentuation à la barre de titre (Windows 11)."""
+    accent = couleur_accent()
+    if sys.platform != "win32" or accent is None:
+        return
+    r, v, b = accent & 0xFF, accent >> 8 & 0xFF, accent >> 16
+    clair = 0.299 * r + 0.587 * v + 0.114 * b > 150
+    fond = accent
+    # la couleur reste en permanence ; seul le titre s'estompe si inactive
+    if fenetre.isActiveWindow():
+        texte = 0x000000 if clair else 0xFFFFFF
+    else:
+        texte = 0x555555 if clair else 0xAAAAAA
+    hwnd = wintypes.HWND(int(fenetre.winId()))
+    for attribut, couleur in ((35, fond), (36, texte)):  # fond, texte du titre
+        valeur = wintypes.DWORD(couleur)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, attribut, ctypes.byref(valeur), ctypes.sizeof(valeur))
+
+
+class TitresColores(QObject):
+    """Colore la barre de titre de la fenêtre principale et des dialogues."""
+
+    def eventFilter(self, objet, event):
+        if (event.type() in (QEvent.Show, QEvent.ActivationChange)
+                and isinstance(objet, (QMainWindow, QDialog))):
+            colorer_barre_titre(objet)
+        return False
+
+
+class Worker(QThread):
+    """Exécute les opérations hors du thread graphique."""
+    log = pyqtSignal(str)
+    progress = pyqtSignal(int)
+    etape = pyqtSignal(str)
+    attente = pyqtSignal(str)
+    bilan = pyqtSignal(list)
+    rapport = pyqtSignal(str)
+    critique = pyqtSignal(bool)
+    detail = pyqtSignal(str, str, str, str)
+
+    def __init__(self, cles, langue, selection=None):
+        super().__init__()
+        self.langue = langue
+        self.cles = cles
+        self.erreurs = None
+        self.maj = None
+        self.selection, self.paquets = selection, []
+        self.fichiers = None
+        self.categories = None
+
+    @staticmethod
+    def bloquer_veille(actif):
+        # ES_CONTINUOUS, plus ES_SYSTEM_REQUIRED tant que la réparation tourne
+        if sys.platform == "win32":
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if actif else 0x80000000)
+
+    def executer(self, cle, core):
+        """Lance une opération et mesure sa durée. N'émet aucun signal."""
+        debut = time.monotonic()
+        try:
+            succes, message = getattr(core, METHODES[cle])()
+        except Exception as e:  # une étape en échec ne bloque pas les autres
+            succes, message = False, str(e)
+            erreurs.noter(f"{cle} :\n{traceback.format_exc()}")
+        if core.partiel:
+            succes, core.partiel = None, False  # ni réussite ni échec complet
+        duree = t(self.langue, "duree", s=f"{time.monotonic() - debut:.1f}")
+        return succes, f"{message}\n{duree}"
+
+    def conclure(self, cle, libelle, core, succes, message, resultats):
+        icone = {True: "✅", None: "⚠️", False: "❌"}[succes]
+        self.log.emit(f"{icone} {libelle}\n{message}")
+        resultats.append((libelle, succes))
+        self.detail.emit(cle, libelle, icone, message)
+        if core.rapport:
+            self.rapport.emit(core.rapport)
+            core.rapport = ""
+        date = f"{datetime.now():%d/%m %H:%M}"
+        if cle != "preview":  # un aperçu ne nettoie rien
+            nom_date = "clean" if cle == "purge" else cle
+            preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
+        if cle in MAINTENANCE and succes is not False:
+            preferences().setValue("maintenance", datetime.now().isoformat())
+
+    def titre(self, cle):
+        return t(self.langue, "titre_upgrade" if cle == "upgrade" else "op_" + cle)
+
+    def ensemble(self, resultats):
+        """Lectures indépendantes en parallèle, affichées ensuite dans l'ordre."""
+        # chronomètre et statut seulement, sans titre dans le journal
+        self.attente.emit(t(self.langue, "lectures_paralleles"))
+        self.progress.emit(0)
+        journaux = {cle: [] for cle in self.cles}
+        cores = {cle: CoreMaintenance(log=journaux[cle].append, langue=self.langue)
+                 for cle in self.cles}
+        with ThreadPoolExecutor(max_workers=len(self.cles)) as groupe:
+            taches = {cle: groupe.submit(self.executer, cle, cores[cle]) for cle in self.cles}
+            for i, _ in enumerate(as_completed(taches.values()), 1):
+                self.progress.emit(int(100 * i / len(taches)))
+        for cle in self.cles:
+            libelle = self.titre(cle)
+            self.etape.emit(libelle)
+            for ligne in journaux[cle]:
+                self.log.emit(ligne)
+            self.conclure(cle, libelle, cores[cle], *taches[cle].result(), resultats)
+
+    def run(self):
+        resultats = []
+        if len(self.cles) > 1 and LECTURES.issuperset(self.cles):
+            self.ensemble(resultats)
+            self.bilan.emit(resultats)
+            return
+        core = CoreMaintenance(log=self.log.emit, progress=self.progress.emit,
+                               langue=self.langue)
+        core.arret = self.isInterruptionRequested
+        core.selection = self.selection
+        for cle in self.cles:
+            if self.isInterruptionRequested():
+                break
+            libelle = self.titre(cle)
+            self.etape.emit(libelle)
+            self.progress.emit(0)
+            if cle in CRITIQUES:
+                self.critique.emit(True)
+                self.bloquer_veille(True)
+            try:
+                succes, message = self.executer(cle, core)
+            finally:
+                if cle in CRITIQUES:
+                    self.bloquer_veille(False)
+                    self.critique.emit(False)
+            self.conclure(cle, libelle, core, succes, message, resultats)
+            if core.categories is not None:
+                self.categories = core.categories
+            self.erreurs = core.erreurs_disque
+            self.maj = core.maj_disponibles
+            self.paquets = core.paquets
+            if core.gros_fichiers is not None:
+                self.fichiers = core.gros_fichiers
+            if succes:
+                self.progress.emit(100)
+        self.bilan.emit(resultats)
+
+
+class VerifPlanification(QThread):
+    """Interroge le Planificateur de tâches sans retarder l'affichage."""
+    resultat = pyqtSignal(bool)
+
+    def run(self):
+        self.resultat.emit(extras.planifie())
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.worker = None
+        self.resultats = {}
+        self.rapport_demande = False
+        self.en_reparation = False
+        self.lignes = []
+        self.rapports = []
+        self.paquets = []
+        self.fichiers = []
+        self.categories = []
+        self.setWindowTitle(f"k1rOuX Maintenance Tool v{VERSION}")
+        self.setMinimumSize(1000, 500)
+        ecran = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(1200, int(ecran.width() * 0.9)), min(820, int(ecran.height() * 0.9)))
+        geometrie = preferences().value("geometrie")
+        if geometrie:
+            self.restoreGeometry(geometrie)
+        self.langue = preferences().value("langue", "fr")
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        racine = QHBoxLayout(central)
+        racine.setContentsMargins(10, 10, 10, 10)
+        racine.setSpacing(10)
+
+        # panneau latéral
+        panneau = QWidget()
+        panneau.setFixedWidth(280)
+        colonne = QVBoxLayout(panneau)
+        colonne.setContentsMargins(0, 0, 0, 0)
+        colonne.setSpacing(6)
+        haut = QHBoxLayout()
+        complet = QPushButton()
+        complet.setObjectName("principal")
+        complet.clicked.connect(lambda: self.lancer(
+            [c for c, a in self.actions_etapes.items() if a.isChecked()]))
+        haut.addWidget(complet, 1)
+        self.reglages = QPushButton("⚙️")
+        haut.addWidget(self.reglages)
+        colonne.addLayout(haut)
+
+        contenu = QWidget()
+        liste = QVBoxLayout(contenu)
+        liste.setContentsMargins(0, 0, 4, 0)
+        liste.setSpacing(6)
+        self.boutons, self.tuiles, self.titres = [complet], {}, {}
+        self.groupes = {}
+        for groupe, cles in GROUPES:
+            titre = self.titres[groupe] = QPushButton()
+            titre.setObjectName("groupe")
+            titre.setCursor(Qt.PointingHandCursor)
+            titre.clicked.connect(lambda _, g=groupe: self.replier(g))
+            self.groupes[groupe] = cles
+            liste.addWidget(titre)
+            for cle in cles:
+                tuile = self.tuiles[cle] = Tuile()
+                if cle == "startup":
+                    tuile.clicked.connect(
+                        lambda: FenetreDemarrage(self, self.langue).exec_())
+                elif cle == "orphans":
+                    tuile.clicked.connect(
+                        lambda: FenetreOrphelins(self, self.langue).exec_())
+                else:
+                    tuile.clicked.connect(lambda _, c=cle: self.lancer(
+                        ["preview" if c == "clean" else c]))
+                liste.addWidget(tuile)
+                self.boutons.append(tuile)
+        liste.addStretch()
+        for groupe, cles in GROUPES:
+            replie = preferences().value(f"replie/{groupe}", "non") == "oui"
+            for cle in cles:
+                self.tuiles[cle].setVisible(not replie)
+        defilement = QScrollArea()
+        defilement.setWidgetResizable(True)
+        defilement.setFrameShape(QScrollArea.NoFrame)
+        defilement.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        defilement.setWidget(contenu)
+        colonne.addWidget(defilement)
+        racine.addWidget(panneau)
+
+        # zone principale
+        principal = QVBoxLayout()
+        racine.addLayout(principal, 1)
+        self.bandeau = QLabel()
+        self.bandeau.setObjectName("bandeau")
+        self.bandeau.setTextFormat(Qt.RichText)
+        self.bandeau.setWordWrap(True)
+        entete = QHBoxLayout()
+        self.titre_journal = QLabel()
+        self.titre_journal.setObjectName("titreJournal")
+        entete.addWidget(self.titre_journal)
+        entete.addWidget(self.bandeau, 1)  # sur la ligne du titre
+        self.effacer = QPushButton()
+        self.effacer.clicked.connect(self.effacer_journal)
+        entete.addWidget(self.effacer)
+        self.bouton_rapport = QPushButton()
+        self.bouton_rapport.clicked.connect(self.demander_rapport)
+        entete.addWidget(self.bouton_rapport)
+        self.enregistrer = QPushButton()
+        self.enregistrer.clicked.connect(self.enregistrer_journal)
+        entete.addWidget(self.enregistrer)
+        principal.addLayout(entete)
+        self.journal = QTextEdit()
+        self.journal.setReadOnly(True)
+        self.journal.setLayoutDirection(Qt.LeftToRight)  # chemins et commandes
+        self.journal.setFont(QFont("Consolas", 11))
+        principal.addWidget(self.journal, 1)
+
+        self.reparer, self.maj = QPushButton(), QPushButton()
+        for bouton, cle in ((self.reparer, "repair"), (self.maj, "upgrade")):
+            bouton.setObjectName("principal")
+            bouton.clicked.connect(lambda _, c=cle: self.lancer([c]))
+            bouton.hide()
+            principal.addWidget(bouton)
+
+        self.nettoyer = QPushButton()
+        self.nettoyer.setObjectName("principal")
+        self.nettoyer.clicked.connect(lambda: self.lancer(["delete"]))
+        self.nettoyer.hide()
+        principal.addWidget(self.nettoyer)
+
+        # visible uniquement pendant une opération
+        self.progression = QWidget()
+        suivi = QVBoxLayout(self.progression)
+        suivi.setContentsMargins(0, 0, 0, 0)
+        ligne = QHBoxLayout()
+        self.statut = QLabel()
+        ligne.addWidget(self.statut, 1)
+        self.annuler = QPushButton()
+        self.annuler.clicked.connect(self.demander_arret)
+        ligne.addWidget(self.annuler)
+        suivi.addLayout(ligne)
+        self.barre = QProgressBar()
+        suivi.addWidget(self.barre)
+        self.progression.hide()
+        principal.addWidget(self.progression)
+
+        self.minuterie = QTimer(self)
+        self.minuterie.timeout.connect(self.actualiser_statut)
+        self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
+        self.tray.show()
+        self.taches = self.bouton_taches = None
+        self.creer_menu()
+        taille = int(preferences().value("taille_journal", 11))
+        self.journal.setFont(QFont("Consolas", max(8, min(taille, 24))))
+        self.journal.viewport().installEventFilter(self)  # Ctrl + molette
+        self.traduire()
+
+    def creer_menu(self):
+        menu = QMenu(self)
+        self.sous_menus = {}
+        choix = {
+            "langue": [(c, nom) for c, (nom, _) in LANGUES.items()],
+            "theme": [(nom, None) for nom in THEMES],
+        }
+        self.actions_theme = {}
+        self.menu_etapes = menu.addMenu("")
+        self.menu_etapes.installEventFilter(self)
+        self.actions_etapes = {}
+        for cle in OPERATIONS:
+            action = self.menu_etapes.addAction("")
+            action.setCheckable(True)
+            action.setChecked(preferences().value(f"etape/{cle}", "oui") == "oui")
+            action.toggled.connect(lambda actif, c=cle: preferences().setValue(
+                f"etape/{c}", "oui" if actif else "non"))
+            self.actions_etapes[cle] = action
+        for reglage, options in choix.items():
+            sous_menu = self.sous_menus[reglage] = menu.addMenu("")
+            groupe = QActionGroup(self)
+            actuel = preferences().value(reglage, options[0][0])
+            for valeur, nom in options:
+                action = QAction(nom or "", groupe, checkable=True)
+                action.setChecked(valeur == actuel)
+                action.triggered.connect(
+                    lambda _, r=reglage, v=valeur: self.regler(r, v))
+                if reglage == "langue":
+                    action.setIcon(drapeau(valeur))
+                sous_menu.addAction(action)
+                if reglage == "theme":
+                    self.actions_theme[valeur] = action
+        self.action_notif = menu.addAction("")
+        self.action_notif.setCheckable(True)
+        self.action_notif.setChecked(preferences().value("notifications", "oui") == "oui")
+        self.action_notif.toggled.connect(
+            lambda actif: preferences().setValue("notifications", "oui" if actif else "non"))
+        self.action_demarrage = menu.addAction("")
+        self.action_demarrage.setCheckable(True)
+        self.action_demarrage.setChecked(preferences().value("analyse_demarrage", "oui") == "oui")
+        self.action_demarrage.toggled.connect(
+            lambda actif: preferences().setValue("analyse_demarrage", "oui" if actif else "non"))
+        self.action_planif = menu.addAction("")
+        self.action_planif.setCheckable(True)
+        self.action_planif.setEnabled(False)  # le temps de connaître l'état réel
+        self.verification = VerifPlanification(self)
+        self.verification.resultat.connect(self.montrer_planification)
+        self.verification.start()
+        self.action_planif.triggered.connect(self.basculer_planification)
+        self.action_apropos = menu.addAction("")
+        self.action_apropos.triggered.connect(
+            lambda: extras.a_propos(self, self.langue, chemin_ressource))
+        self.reglages.setMenu(menu)
+
+    def regler(self, reglage, valeur):
+        if reglage == "theme" and valeur == "perso" and not self.personnaliser():
+            return
+        preferences().setValue(reglage, valeur)
+        if reglage == "theme":
+            appliquer_theme(valeur)
+            self.redessiner()
+            self.actualiser_bandeau()
+        else:
+            self.langue = valeur
+            orienter(valeur)
+            self.traduire()
+
+    def personnaliser(self):
+        """Ouvre le réglage des couleurs ; False si l'utilisateur annule."""
+        actuel = preferences().value("theme", "clair")
+        if actuel not in THEMES:
+            actuel = "clair"
+        perso.charger(preferences(), THEMES, COULEURS_JOURNAL)
+        # on repart des couleurs personnelles si elles existent, sinon du thème affiché
+        depart = "perso" if preferences().value("perso/fond") else actuel
+        dialogue = perso.DialogueCouleurs(self, self.langue, depart, THEMES, COULEURS_JOURNAL)
+        if dialogue.exec_() != QDialog.Accepted:
+            self.actions_theme[actuel].setChecked(True)  # le menu reprend l'ancien choix
+            return False
+        perso.enregistrer(preferences(), dialogue.couleurs)
+        perso.installer(dialogue.couleurs, THEMES, COULEURS_JOURNAL)
+        return True
+
+    def traduire(self):
+        self.boutons[0].setText(t(self.langue, "complet"))
+        for cle, tuile in self.tuiles.items():
+            nom = f"{ICONES[cle]}  {t(self.langue, 'op_' + cle)}"
+            if cle in ("startup", "orphans"):  # fenêtres à part, sans date
+                if cle == "orphans":
+                    tuile.setToolTip(t(self.langue, "aide_orphans"))
+                tuile.definir(nom)
+            else:
+                tuile.setToolTip(t(self.langue, "aide_" + cle))
+                tuile.definir(nom, preferences().value(f"dernier/{cle}", "—"))
+        for groupe, titre in self.titres.items():
+            fleche = "▸" if preferences().value(f"replie/{groupe}", "non") == "oui" else "▾"
+            titre.setText(f"{fleche}  {t(self.langue, groupe).upper()}")
+        self.titre_journal.setText(t(self.langue, "journal").upper())
+        self.reparer.setText(t(self.langue, "op_repair"))
+        self.maj.setText(t(self.langue, "op_upgrade"))
+        self.nettoyer.setText(t(self.langue, "op_delete"))
+        self.menu_etapes.setTitle(t(self.langue, "etapes"))
+        for cle, action in self.actions_etapes.items():
+            action.setText(t(self.langue, "op_" + cle))
+        self.enregistrer.setText(t(self.langue, "enregistrer"))
+        self.effacer.setText(t(self.langue, "effacer"))
+        self.actualiser_bandeau()
+        self.bouton_rapport.setText(t(self.langue, "rapport_html"))
+        self.action_demarrage.setText(t(self.langue, "analyse_demarrage"))
+        self.action_planif.setText(t(self.langue, "planif"))
+        self.action_apropos.setText(t(self.langue, "apropos"))
+        self.annuler.setText(t(self.langue, "arret"))
+        self.reglages.setToolTip(t(self.langue, "reglages"))
+        for reglage, sous_menu in self.sous_menus.items():
+            sous_menu.setTitle(t(self.langue, reglage))
+        self.action_notif.setText(t(self.langue, "notifications"))
+        for valeur, action in self.actions_theme.items():
+            action.setText(t(self.langue, valeur))
+        if not (self.worker and self.worker.isRunning()):
+            self.statut.setText(t(self.langue, "pret"))
+
+    def eventFilter(self, objet, event):
+        if (objet is self.journal.viewport() and event.type() == QEvent.Wheel
+                and event.modifiers() & Qt.ControlModifier):
+            cran = event.angleDelta().y()
+            if cran:
+                police = self.journal.font()
+                taille = max(8, min(police.pointSize() + (1 if cran > 0 else -1), 24))
+                police.setPointSize(taille)
+                self.journal.setFont(police)
+                preferences().setValue("taille_journal", taille)
+            return True
+        # coche la case sans laisser le clic refermer le menu
+        if objet is self.menu_etapes and event.type() == QEvent.MouseButtonRelease:
+            action = objet.actionAt(event.pos())
+            if action:
+                action.trigger()
+                return True
+        return super().eventFilter(objet, event)
+
+    def actualiser_bandeau(self):
+        """Espace libre, dernière maintenance et redémarrage en attente."""
+        theme = preferences().value("theme", "clair")
+        alerte = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])["alerte"]
+
+        def morceau(texte, attention):
+            texte = escape(texte).replace(" ", "&nbsp;")  # retour à la ligne entre deux infos
+            return f'<span style="color:{alerte}; font-weight:bold;">{texte}</span>' \
+                if attention else texte
+
+        parties = []
+        try:
+            disque = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + os.sep)
+            pct = round(100 * disque.free / disque.total)
+            parties.append(morceau(t(self.langue, "band_libre", pct=pct,
+                                     libre=taille_lisible(disque.free, self.langue)), pct < 10))
+        except OSError:
+            pass
+        try:
+            derniere = datetime.fromisoformat(str(preferences().value("maintenance", "")))
+            quand, ancienne = f"{derniere:%d/%m/%Y}", (datetime.now() - derniere).days > 30
+        except ValueError:
+            quand, ancienne = "—", False
+        parties.append(morceau(t(self.langue, "band_maintenance", quand=quand), ancienne))
+        if redemarrage_en_attente():
+            parties.append(morceau(t(self.langue, "band_reboot"), True))
+        self.bandeau.setText("&nbsp;&nbsp;&nbsp;• &nbsp;&nbsp;".join(parties))
+
+    def replier(self, groupe):
+        replie = preferences().value(f"replie/{groupe}", "non") != "oui"
+        preferences().setValue(f"replie/{groupe}", "oui" if replie else "non")
+        for cle in self.groupes[groupe]:
+            self.tuiles[cle].setVisible(not replie)
+        fleche = "▸" if replie else "▾"
+        self.titres[groupe].setText(f"{fleche}  {t(self.langue, groupe).upper()}")
+
+    def effacer_journal(self):
+        if not self.lignes or not self.confirmer("confirmer_effacer"):
+            return
+        self.lignes.clear()
+        self.rapports.clear()
+        self.resultats.clear()
+        self.journal.clear()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if QWinTaskbarButton and self.taches is None:
+            self.bouton_taches = QWinTaskbarButton(self)
+            self.bouton_taches.setWindow(self.windowHandle())
+            self.taches = self.bouton_taches.progress()
+            self.barre.valueChanged.connect(self.taches.setValue)
+
+    def redessiner(self):
+        self.journal.clear()
+        for ligne in self.lignes:
+            self.afficher(*ligne)
+        self.defiler()
+
+    def ecrire(self, texte, role="", retrait=False):
+        # on garde le rôle de chaque ligne pour la recolorer au changement de thème
+        self.lignes.append((texte, role, retrait))
+        self.afficher(texte, role, retrait)
+        self.defiler()
+
+    def defiler(self):
+        """Garde la dernière ligne du journal visible."""
+        barre = self.journal.verticalScrollBar()
+        barre.setValue(barre.maximum())
+
+    def afficher(self, texte, role, retrait):
+        theme = preferences().value("theme", "clair")
+        palette = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])
+        style = f"color:{palette[role]};" if role else ""
+        if role in ("titre", "ok", "erreur"):
+            style += " font-weight:bold;"
+        if retrait:
+            style += " margin-left:24px;"
+        if texte.startswith("\n"):
+            texte = texte[1:]
+            if not self.journal.document().isEmpty():
+                self.journal.append("<div>&nbsp;</div>")
+        # escape : la sortie des commandes ne doit pas être lue comme du HTML
+        self.journal.append(
+            f'<div style="white-space:pre-wrap; {style}">{escape(texte)}</div>')
+
+    def ajouter_titre(self, nom):
+        self.ecrire(f"\n━━━━  {nom.upper()}  ━━━━", "titre")
+
+    def ajouter_log(self, message):
+        heure = f"[{datetime.now():%H:%M:%S}] "
+        premiere, _, details = message.partition("\n")
+        role = ""
+        if premiere.startswith("✅"):
+            role = "ok"
+        elif premiere.startswith("❌"):
+            role = "erreur"
+        elif premiere.startswith("⚠️"):
+            role = "alerte"
+        elif premiere.startswith(t(self.langue, "commande", c="")):
+            role = "commande"
+        self.ecrire(heure + premiere, role)
+        for ligne in details.strip().splitlines():
+            if ligne.startswith(("▸", "⬆")):
+                role = "titre"
+            elif ligne.startswith("💡"):
+                role = "alerte"
+            elif ligne.startswith("✅"):
+                role = "ok"
+            elif ligne.startswith(("⚠️", "❌")):
+                role = "erreur"
+            else:
+                role = ""
+            # espaces insécables : le retrait reste visible dans le journal
+            self.ecrire("\u00a0" * 6 + ligne, role)
+
+    def lancer(self, cles):
+        if self.worker and self.worker.isRunning():
+            return
+        if CRITIQUES & set(cles):
+            attente = "reboot_attente" if redemarrage_en_attente() else ""
+            if not self.confirmer("confirmer_reparation", attente):
+                return
+        if "bin" in cles and not self.confirmer("confirmer_bin"):
+            cles = [c for c in cles if c != "bin"]
+        if "repair" in cles and not self.confirmer("confirmer_repair"):
+            return
+        selection = None
+        if "upgrade" in cles:
+            selection = self.choisir_mises_a_jour()
+            if not selection:
+                return
+        if "delete" in cles:
+            selection = self.choisir_fichiers()
+            if not selection:
+                return
+        if "purge" in cles:
+            selection = self.choisir_nettoyage()
+            if not selection:
+                return
+        if not cles:
+            return
+        self.debut = time.monotonic()
+        self.worker = Worker(cles, self.langue, selection)
+        self.worker.log.connect(self.ajouter_log)
+        self.worker.detail.connect(
+            lambda cle, *valeurs: self.resultats.__setitem__(cle, valeurs))
+        self.annuler.setText(t(self.langue, "annuler_analyse" if cles in (["space"], ["preview"]) else "arret"))
+        self.worker.critique.connect(self.proteger)
+        self.worker.rapport.connect(self.rapports.append)
+        self.worker.etape.connect(self.ajouter_titre)
+        self.worker.progress.connect(self.barre.setValue)
+        self.worker.etape.connect(self.demarrer_chrono)
+        self.worker.attente.connect(self.demarrer_chrono)
+        self.worker.bilan.connect(self.afficher_bilan)
+        self.worker.finished.connect(lambda: self.activer(True))
+        self.activer(False)
+        self.worker.start()
+
+    def confirmer(self, cle, avis=""):
+        texte = t(self.langue, cle)
+        if avis:
+            texte = t(self.langue, avis) + "\n\n" + texte
+        return QMessageBox.question(
+            self, self.windowTitle(), texte,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def choisir_mises_a_jour(self):
+        """Retourne les identifiants cochés, ou None si annulé."""
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "op_upgrade"))
+        dialogue.resize(700, 550)
+        disposition = QVBoxLayout(dialogue)
+        avis = QLabel(t(self.langue, "confirmer_upgrade"))
+        avis.setWordWrap(True)
+        disposition.addWidget(avis)
+        liste = QListWidget()
+        exclus = set(str(preferences().value("maj_exclues", "")).split("|"))
+        for nom, ident, ancienne, nouvelle in self.paquets:
+            item = QListWidgetItem(f"{nom}    {ancienne}  →  {nouvelle}", liste)
+            item.setData(Qt.UserRole, ident)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked if ident in exclus else Qt.Checked)
+        disposition.addWidget(liste)
+        items = [liste.item(i) for i in range(liste.count())]
+        ligne = QHBoxLayout()
+        for cle, etat in (("tout_cocher", Qt.Checked), ("tout_decocher", Qt.Unchecked)):
+            bouton = QPushButton(t(self.langue, cle))
+            bouton.clicked.connect(
+                lambda _, e=etat: [i.setCheckState(e) for i in items])
+            ligne.addWidget(bouton)
+        ligne.addStretch()
+        boutons = QDialogButtonBox()
+        boutons.addButton(t(self.langue, "mettre_a_jour"), QDialogButtonBox.AcceptRole)
+        boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        ligne.addWidget(boutons)
+        disposition.addLayout(ligne)
+        if dialogue.exec_() != QDialog.Accepted:
+            return None
+        coches = {i.data(Qt.UserRole) for i in items if i.checkState() == Qt.Checked}
+        # mémorise les exclusions, y compris celles de logiciels absents cette fois
+        exclus = (exclus - coches) | {i.data(Qt.UserRole) for i in items} - coches
+        preferences().setValue("maj_exclues", "|".join(sorted(exclus - {""})))
+        return coches
+
+    def choisir_fichiers(self):
+        """Retourne (chemins, corbeille, proposés), ou None sans confirmation."""
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "op_delete"))
+        dialogue.resize(950, 600)
+        disposition = QVBoxLayout(dialogue)
+        avis = QLabel(t(self.langue, "avis_suppr"))
+        avis.setWordWrap(True)
+        disposition.addWidget(avis)
+        liste = QListWidget()
+        for octets, chemin in self.fichiers:
+            item = QListWidgetItem(
+                f"{taille_lisible(octets, self.langue):>10}    {chemin}", liste)
+            item.setData(Qt.UserRole, chemin)
+            item.setData(Qt.UserRole + 1, str(octets))  # texte : dépasse 32 bits
+            item.setToolTip(chemin)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+        disposition.addWidget(liste)
+        total = QLabel()
+        disposition.addWidget(total)
+        corbeille = QCheckBox(t(self.langue, "par_corbeille"))
+        corbeille.setChecked(True)
+        disposition.addWidget(corbeille)
+        boutons = QDialogButtonBox()
+        valider = boutons.addButton(t(self.langue, "supprimer"), QDialogButtonBox.AcceptRole)
+        boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        disposition.addWidget(boutons)
+
+        def coches():
+            return [liste.item(i) for i in range(liste.count())
+                    if liste.item(i).checkState() == Qt.Checked]
+
+        def taille():
+            return taille_lisible(sum(int(i.data(Qt.UserRole + 1)) for i in coches()),
+                                  self.langue)
+
+        def actualiser(*_):
+            total.setText(t(self.langue, "selection", n=len(coches()), taille=taille()))
+            valider.setEnabled(bool(coches()))
+
+        liste.itemChanged.connect(actualiser)
+        actualiser()
+        if dialogue.exec_() != QDialog.Accepted or not coches():
+            return None
+        chemins = [i.data(Qt.UserRole) for i in coches()]
+        noms = "\n".join(chemins[:15]) + ("\n…" if len(chemins) > 15 else "")
+        question = t(self.langue, "confirmer_corbeille" if corbeille.isChecked()
+                     else "confirmer_suppr", n=len(chemins), taille=taille())
+        if QMessageBox.warning(self, self.windowTitle(), question + "\n\n" + noms,
+                               QMessageBox.Yes | QMessageBox.No,
+                               QMessageBox.No) != QMessageBox.Yes:
+            return None
+        return chemins, corbeille.isChecked(), self.fichiers
+
+    def choisir_nettoyage(self):
+        """Retourne les catégories cochées et confirmées, ou None."""
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "op_purge"))
+        dialogue.resize(700, 420)
+        disposition = QVBoxLayout(dialogue)
+        avis = QLabel(t(self.langue, "avis_nettoyage"))
+        avis.setWordWrap(True)
+        disposition.addWidget(avis)
+        liste = QListWidget()
+        for cle, octets, blocage in self.categories:
+            texte = f"{t(self.langue, 'cat_' + cle)}    {taille_lisible(octets, self.langue)}"
+            if blocage:
+                texte += f"    ({t(self.langue, blocage)})"
+            item = QListWidgetItem(texte, liste)
+            item.setData(Qt.UserRole, cle)
+            item.setData(Qt.UserRole + 1, str(octets))
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+            if blocage or not octets:
+                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+        disposition.addWidget(liste)
+        total = QLabel()
+        disposition.addWidget(total)
+        boutons = QDialogButtonBox()
+        valider = boutons.addButton(t(self.langue, "nettoyer"), QDialogButtonBox.AcceptRole)
+        boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        disposition.addWidget(boutons)
+
+        def coches():
+            return [liste.item(i) for i in range(liste.count())
+                    if liste.item(i).checkState() == Qt.Checked]
+
+        def taille():
+            return taille_lisible(sum(int(i.data(Qt.UserRole + 1)) for i in coches()),
+                                  self.langue)
+
+        def actualiser(*_):
+            total.setText(t(self.langue, "selection_cat", n=len(coches()), taille=taille()))
+            valider.setEnabled(bool(coches()))
+
+        liste.itemChanged.connect(actualiser)
+        actualiser()
+        if dialogue.exec_() != QDialog.Accepted or not coches():
+            return None
+        noms = "\n".join(t(self.langue, "cat_" + i.data(Qt.UserRole)) for i in coches())
+        question = t(self.langue, "confirmer_nettoyage", taille=taille())
+        if QMessageBox.warning(self, self.windowTitle(), question + "\n\n" + noms,
+                               QMessageBox.Yes | QMessageBox.No,
+                               QMessageBox.No) != QMessageBox.Yes:
+            return None
+        return {i.data(Qt.UserRole) for i in coches()}
+
+    def enregistrer_journal(self):
+        nom = f"journal_{datetime.now():%Y-%m-%d_%H%M}.txt"
+        chemin, _ = QFileDialog.getSaveFileName(self, "", nom, "Texte (*.txt)")
+        if not chemin:
+            return
+        try:
+            with open(chemin, "w", encoding="utf-8-sig") as fichier:
+                fichier.write("\n\n".join([self.journal.toPlainText()] + self.rapports))
+        except OSError as e:
+            QMessageBox.warning(self, "", t(self.langue, "erreur_fichier", e=e))
+
+    def demarrer_chrono(self, nom):
+        self.etape_nom, self.etape_debut = nom, time.monotonic()
+        self.actualiser_statut()
+        self.minuterie.start(1000)
+
+    def actualiser_statut(self):
+        minutes, secondes = divmod(int(time.monotonic() - self.etape_debut), 60)
+        texte = t(self.langue, "en_cours", nom=self.etape_nom)
+        self.statut.setText(f"{texte}  ({minutes:02d}:{secondes:02d})")
+
+    def demander_rapport(self):
+        """Actualise système, disques et réseau, puis enregistre le rapport."""
+        self.rapport_demande = True
+        self.lancer(["info", "disks", "net"])
+
+    def enregistrer_rapport(self):
+        nom = f"rapport_{datetime.now():%Y-%m-%d_%H%M}.html"
+        chemin, _ = QFileDialog.getSaveFileName(self, "", nom, "HTML (*.html)")
+        if not chemin:
+            return
+        try:
+            with open(chemin, "w", encoding="utf-8") as fichier:
+                fichier.write(extras.rapport_html(self.langue, self.resultats))
+        except OSError as e:
+            QMessageBox.warning(self, "", t(self.langue, "erreur_fichier", e=e))
+        else:
+            self.ajouter_log(t(self.langue, "rapport_ok", chemin=chemin))
+            if sys.platform == "win32":
+                # par l'Explorateur : le navigateur n'hérite pas des droits administrateur
+                try:
+                    subprocess.Popen(["explorer.exe", os.path.normpath(chemin)])
+                except OSError as e:
+                    erreurs.noter(f"Ouverture du rapport : {e!r}")
+
+    def montrer_planification(self, active):
+        self.action_planif.setChecked(active)
+        self.action_planif.setEnabled(True)
+
+    def basculer_planification(self, actif):
+        if actif and not extras.emplacement_protege():
+            QMessageBox.information(self, self.windowTitle(), t(self.langue, "planif_refus"))
+        elif not actif or self.confirmer("planif_info"):
+            if not extras.planifier(actif):
+                QMessageBox.warning(self, self.windowTitle(), t(self.langue, "planif_erreur"))
+        self.action_planif.setChecked(extras.planifie())  # état réel de Windows
+
+    def activer(self, libre):
+        self.bouton_rapport.setEnabled(libre)
+        self.effacer.setEnabled(libre)
+        if self.taches:
+            self.taches.setValue(0)
+            self.taches.setVisible(not libre)
+        self.reparer.setEnabled(libre)
+        self.maj.setEnabled(libre)
+        self.nettoyer.setEnabled(libre)
+        if libre:
+            self.minuterie.stop()
+            self.traduire()  # actualise les dates de dernière exécution
+        for bouton in self.boutons:
+            bouton.setEnabled(libre)
+        self.annuler.setEnabled(not libre)
+        self.progression.setVisible(not libre)
+
+    def demander_arret(self):
+        self.worker.requestInterruption()
+        self.annuler.setEnabled(False)
+        if self.worker.cles not in (["space"], ["preview"]):
+            self.ajouter_log(t(self.langue, "arret_demande"))
+
+    def afficher_bilan(self, resultats):
+        self.statut.setText(t(self.langue, "pret"))
+        texte = "\n".join(f"{ {True: '✅', None: '⚠️', False: '❌'}[ok] } {nom}" for nom, ok in resultats)
+        if self.worker.erreurs is not None:
+            self.reparer.setVisible(self.worker.erreurs)
+        if self.worker.maj is not None:
+            self.maj.setVisible(self.worker.maj)
+            self.paquets = self.worker.paquets
+        if self.worker.fichiers is not None:
+            self.fichiers = self.worker.fichiers
+            self.nettoyer.setVisible(bool(self.fichiers))
+        if "repair" in self.worker.cles and all(ok for _, ok in resultats):
+            self.reparer.hide()
+        if self.worker.cles == ["preview"]:
+            if self.worker.categories:  # None si l'analyse a été annulée
+                self.categories = self.worker.categories
+                QTimer.singleShot(200, lambda: self.lancer(["purge"]))
+            return
+        if self.rapport_demande:
+            self.rapport_demande = False
+            # après la fin du thread, pour que l'interface soit réactivée
+            QTimer.singleShot(200, self.enregistrer_rapport)
+            return
+        longue = (LONGUES & set(self.worker.cles)
+                  or time.monotonic() - self.debut > 60)
+        if not (longue and self.action_notif.isChecked()):
+            return  # le journal suffit
+        self.tray.showMessage(t(self.langue, "bilan"), texte)
+        QMessageBox.information(self, t(self.langue, "bilan"),
+                                texte or t(self.langue, "aucune"))
+
+    def proteger(self, actif):
+        """Signale à Windows qu'il ne faut pas fermer la session maintenant."""
+        self.en_reparation = actif
+        if sys.platform != "win32":
+            return
+        hwnd = wintypes.HWND(int(self.winId()))
+        if actif:
+            ctypes.windll.user32.ShutdownBlockReasonCreate(
+                hwnd, ctypes.c_wchar_p(t(self.langue, "occupe_critique")))
+        else:
+            ctypes.windll.user32.ShutdownBlockReasonDestroy(hwnd)
+
+    def nativeEvent(self, type_, message):
+        if sys.platform == "win32" and self.en_reparation and type_ == b"windows_generic_MSG":
+            if wintypes.MSG.from_address(int(message)).message == 0x11:  # WM_QUERYENDSESSION
+                return True, 0
+        return super().nativeEvent(type_, message)
+
+    def closeEvent(self, event):
+        if self.worker and self.worker.isRunning():
+            QMessageBox.warning(self, t(self.langue, "occupe_titre"),
+                                t(self.langue, "occupe_critique" if self.en_reparation else "occupe"))
+            event.ignore()
+        else:
+            preferences().setValue("geometrie", self.saveGeometry())
+            self.verification.wait(5000)  # ne pas détruire un fil encore actif
+            event.accept()
+
+
+def relancer_en_admin():
+    arguments = subprocess.list2cmdline([os.path.abspath(sys.argv[0])] + sys.argv[1:])
+    code = ctypes.windll.shell32.ShellExecuteW(
+        None, "runas", sys.executable, arguments, None, 1)
+    return code > 32
+
+
+def noter_date(cle, succes):
+    if succes:
+        preferences().setValue("maintenance", datetime.now().isoformat())
+    date = f"{datetime.now():%d/%m %H:%M}"
+    preferences().setValue(f"dernier/{cle}", f"{date} {'✅' if succes else '❌'}")
+
+
+def main():
+    erreurs.installer()
+    if "--auto" in sys.argv:  # tâche planifiée : ni fenêtre ni demande d'élévation
+        extras.maintenance_auto(preferences().value("langue", "en"), noter_date)
+        return
+    if sys.platform == "win32" and not est_admin() and relancer_en_admin():
+        return
+    app = QApplication(sys.argv)  # doit exister avant tout widget
+    if sys.platform == "win32":  # icône propre dans la barre des tâches
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("k1rOuX.MaintenanceTool")
+    app.setWindowIcon(QIcon(chemin_ressource("icone.ico")))
+    app.setStyle("Fusion")
+    langue = langue_initiale()
+    orienter(langue)
+    perso.charger(preferences(), THEMES, COULEURS_JOURNAL)
+    if not preferences().contains("theme"):  # premier lancement : suivre Windows
+        preferences().setValue("theme", theme_windows())
+    appliquer_theme(preferences().value("theme", "clair"))
+    if sys.platform != "win32" or not est_admin():
+        QMessageBox.critical(None, t(langue, "droits_titre"),
+                             t(langue, "droits"))
+        return
+    noyau = ctypes.WinDLL("kernel32", use_last_error=True)
+    verrou = noyau.CreateMutexW(None, False, "Global\\k1rOuX.MaintenanceTool")
+    # 183 : le verrou existe déjà ; sans verrou (accès refusé), même conclusion
+    if not verrou or ctypes.get_last_error() == 183:
+        QMessageBox.information(None, "k1rOuX Maintenance Tool", t(langue, "deja"))
+        return
+    titres = TitresColores(app)
+    app.installEventFilter(titres)
+    fenetre = MainWindow()
+    fenetre.show()
+    if fenetre.action_demarrage.isChecked():
+        # après le premier affichage, pour ne pas retarder la fenêtre
+        QTimer.singleShot(300, lambda: fenetre.lancer(["info", "disks"]))
+    sys.exit(app.exec_())
+
+
+if __name__ == "__main__":
+    main()

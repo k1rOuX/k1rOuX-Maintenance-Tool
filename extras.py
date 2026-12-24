@@ -1,0 +1,208 @@
+"""Fenêtre « À propos », rapport HTML et maintenance mensuelle planifiée."""
+import os
+import subprocess
+import sys
+from datetime import datetime
+from html import escape
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QIcon
+from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton,
+                             QTextEdit, QVBoxLayout)
+
+import erreurs
+from core import CoreMaintenance, est_admin
+from langues import t
+from version import AUTEUR, VERSION
+
+TACHE = "k1rOuX Maintenance mensuelle"
+OPERATIONS_AUTO = ("clean_temp", "run_chkdsk")  # sans risque et sans confirmation
+SANS_FENETRE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+# ---------- À propos ----------
+
+def tableaux_en_listes(texte):
+    """L'afficheur de Qt gère mal les tableaux Markdown : chaque ligne devient une puce."""
+    lignes, bloc = [], []
+    for ligne in texte.splitlines() + [""]:
+        if ligne.strip().startswith("|"):
+            bloc.append([c.strip() for c in ligne.strip().strip("|").split("|")])
+            continue
+        if bloc:
+            # on retire l'en-tête et la ligne de séparation (|---|---|)
+            if len(bloc) > 1 and all(c and set(c) <= set("-:") for c in bloc[1]):
+                bloc = bloc[2:]
+            lignes.append("")
+            lignes += [f"- **{c[0]}** : {' — '.join(c[1:])}" for c in bloc]
+            lignes.append("")
+            bloc = []
+        lignes.append(ligne)
+    return "\n".join(lignes)
+
+
+def montrer_texte(parent, titre, texte, markdown=False):
+    dialogue = QDialog(parent)
+    dialogue.setWindowTitle(titre)
+    dialogue.resize(800, 600)
+    disposition = QVBoxLayout(dialogue)
+    zone = QTextEdit()
+    zone.setReadOnly(True)
+    if markdown and hasattr(zone, "setMarkdown"):  # Qt 5.14 ou plus
+        zone.setMarkdown(tableaux_en_listes(texte))
+    else:
+        zone.setPlainText(texte)
+    disposition.addWidget(zone)
+    dialogue.exec_()
+
+
+def lire(chemin):
+    with open(chemin, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def a_propos(parent, langue, ressource):
+    dialogue = QDialog(parent)
+    dialogue.setWindowTitle(t(langue, "apropos"))
+    dialogue.setWindowFlags(dialogue.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+    disposition = QVBoxLayout(dialogue)
+    disposition.setContentsMargins(28, 22, 28, 18)
+    disposition.setSpacing(6)
+    disposition.setSizeConstraint(QLayout.SetFixedSize)  # ajustée au contenu
+
+    def centre(texte="", nom="", style=""):
+        label = QLabel(texte)
+        label.setAlignment(Qt.AlignCenter)
+        label.setObjectName(nom)  # « discret » : couleur secondaire du thème
+        label.setStyleSheet(style)
+        disposition.addWidget(label)
+        return label
+
+    logo = centre()
+    logo.setPixmap(QIcon(ressource("icone.ico")).pixmap(128, 128))
+    disposition.addSpacing(6)
+    centre("k1rOuX Maintenance Tool", style="font-size:17pt; font-weight:bold;")
+    centre(f"Version {VERSION}", "discret", "font-size:10pt;")
+    disposition.addSpacing(8)
+    centre(t(langue, "apropos_desc"), style="font-size:10pt;")
+    disposition.addSpacing(10)
+    trait = QFrame()
+    trait.setFixedHeight(1)
+    trait.setStyleSheet("background: rgba(128, 128, 128, 90);")
+    disposition.addWidget(trait)
+    disposition.addSpacing(6)
+    centre(f"© 2026 {AUTEUR}  •  GNU GPL v3", "discret", "font-size:9pt;")
+    disposition.addSpacing(10)
+    ligne = QHBoxLayout()
+
+    def readme():
+        noms = ["README_FR.md", "README.md"]
+        if langue != "fr":  # anglais pour toutes les autres langues
+            noms.reverse()
+        # fichiers inclus dans le .exe d'abord, puis posés à côté de lui
+        chemins = [f(n) for n in noms
+                   for f in (ressource, lambda n: os.path.join(os.path.dirname(sys.executable), n))]
+        chemin = next((c for c in chemins if os.path.isfile(c)), None)
+        try:
+            if chemin:
+                montrer_texte(dialogue, os.path.basename(chemin), lire(chemin), markdown=True)
+            else:  # ne jamais rester sans réaction : montrer ce qui a été cherché
+                montrer_texte(dialogue, "README", "README ?\n\n" + "\n".join(chemins))
+        except Exception as e:
+            erreurs.noter(f"README : {e!r}")
+            montrer_texte(dialogue, "README", f"{chemin}\n\n{e}")
+
+    def journal():
+        existe = os.path.exists(erreurs.FICHIER)
+        montrer_texte(dialogue, erreurs.FICHIER,
+                      lire(erreurs.FICHIER) if existe else t(langue, "aucune_erreur"))
+
+    for cle, action in (("lire_readme", readme), ("ouvrir_erreurs", journal),
+                        ("fermer", dialogue.accept)):
+        bouton = QPushButton(t(langue, cle))
+        bouton.clicked.connect(action)
+        bouton.setAutoDefault(False)
+        if cle == "fermer":
+            bouton.setObjectName("principal")  # couleur d'accentuation du thème
+            bouton.setDefault(True)
+        ligne.addWidget(bouton)
+    disposition.addLayout(ligne)
+    dialogue.exec_()
+
+
+# ---------- Rapport HTML ----------
+
+def rapport_html(langue, resultats):
+    """resultats : {clé: (libellé, icône, message)} de la session."""
+    ordre = [c for c in ("info", "disks", "net") if c in resultats]
+    ordre += [c for c in resultats if c not in ordre]
+    sections = "".join(
+        f"<section><h2>{escape(icone)} {escape(libelle)}</h2><pre>{escape(message)}</pre></section>"
+        for libelle, icone, message in (resultats[c] for c in ordre))
+    sens = "rtl" if langue == "ar" else "ltr"
+    return f"""<!doctype html>
+<html lang="{langue}" dir="{sens}"><head><meta charset="utf-8">
+<title>{escape(t(langue, "rapport_titre"))}</title>
+<style>
+body {{ font-family: Segoe UI, sans-serif; max-width: 900px; margin: auto; padding: 24px; color: #1f2328; }}
+h1 {{ color: #0d47a1; }} h2 {{ font-size: 1.1em; border-bottom: 2px solid #d0d4da; padding-bottom: 4px; }}
+pre {{ font-family: Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }}
+.avis {{ color: #6b7280; font-size: .9em; }}
+</style></head><body>
+<h1>{escape(t(langue, "rapport_titre"))}</h1>
+<p>k1rOuX Maintenance Tool v{VERSION} — {datetime.now():%Y-%m-%d %H:%M}</p>
+<p class="avis">{escape(t(langue, "rapport_avis"))}</p>
+{sections}
+</body></html>"""
+
+
+# ---------- Maintenance mensuelle ----------
+
+def emplacement_protege():
+    """Seul un .exe dans Program Files peut être lancé automatiquement en administrateur :
+    ailleurs, n'importe quel programme pourrait le remplacer et obtenir ces droits."""
+    if not getattr(sys, "frozen", False):
+        return False
+    executable = os.path.normcase(os.path.realpath(sys.executable))
+    dossiers = (os.environ.get(v) for v in ("ProgramFiles", "ProgramFiles(x86)"))
+    return any(d and executable.startswith(os.path.normcase(d) + os.sep) for d in dossiers)
+
+
+def schtasks(*arguments):
+    return subprocess.run(["schtasks", *arguments], capture_output=True,
+                          creationflags=SANS_FENETRE).returncode == 0
+
+
+def planifie():
+    return sys.platform == "win32" and schtasks("/Query", "/TN", TACHE)
+
+
+def planifier(actif):
+    if not actif:
+        return schtasks("/Delete", "/TN", TACHE, "/F")
+    return schtasks("/Create", "/TN", TACHE, "/TR", f'"{sys.executable}" --auto',
+                    "/SC", "MONTHLY", "/D", "1", "/ST", "12:00", "/RL", "HIGHEST", "/F")
+
+
+def maintenance_auto(langue, noter_date):
+    """Exécution silencieuse lancée par le Planificateur de tâches (--auto)."""
+    if not est_admin():
+        erreurs.noter("Maintenance automatique : droits administrateur absents.")
+        return
+    lignes = [f"{datetime.now():%Y-%m-%d %H:%M} — v{VERSION}"]
+    core = CoreMaintenance(log=lignes.append, langue=langue)
+    for methode in OPERATIONS_AUTO:
+        try:
+            succes, message = getattr(core, methode)()
+        except Exception as e:
+            succes, message = False, str(e)
+            erreurs.noter(f"Maintenance automatique, {methode} : {e!r}")
+        lignes.append(f"{'✅' if succes else '❌'} {message}")
+        noter_date({"clean_temp": "clean", "run_chkdsk": "chkdsk"}[methode], succes)
+    try:
+        os.makedirs(erreurs.DOSSIER, exist_ok=True)
+        with open(os.path.join(erreurs.DOSSIER, "maintenance_auto.log"), "w",
+                  encoding="utf-8") as f:
+            f.write("\n".join(lignes))
+    except OSError as e:
+        erreurs.noter(str(e))

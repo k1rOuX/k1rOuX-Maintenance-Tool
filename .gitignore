@@ -1,0 +1,10 @@
+__pycache__/
+build/
+dist/
+*.spec
+version_info.txt
+*.zip
+*.log
+# certificats : ne jamais les publier
+*.pfx
+*.p12
