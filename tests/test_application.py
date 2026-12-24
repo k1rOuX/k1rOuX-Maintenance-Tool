@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codes_arret
 import core
+import extras
 import langues
 import maj
 import orphelins
@@ -97,6 +98,18 @@ class Reglages(unittest.TestCase):
                       '{"application": "autre", "reglages": {"theme": "cx"}}'):
             with self.assertRaises(ValueError, msg=texte):
                 reglages.lire(texte, self.regles)
+
+
+class Lisezmoi(unittest.TestCase):
+    def test_liens(self):
+        self.assertEqual(extras.adresse_lien("../../releases/latest"), maj.PAGE_TELECHARGEMENT)
+        self.assertEqual(extras.adresse_lien("LICENSE"), maj.PAGE + "/blob/main/LICENSE")
+        for lien in ("file:///C:/Windows/notepad.exe", "http://exemple.com", "ms-settings:x"):
+            self.assertIsNone(extras.adresse_lien(lien), lien)
+
+    def test_captures_retirees(self):
+        texte = "#### Screenshots\n\n![a](captures/a.png)\n\n![b](captures/b.png)\n\n#### Download\n"
+        self.assertEqual(extras.sans_captures(texte), "#### Download\n")
 
 
 class Traductions(unittest.TestCase):

@@ -16,7 +16,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
@@ -292,6 +292,11 @@ def couleur_annonce(theme, fond):
 def appliquer_theme(theme):
     fond, zone, texte, discret, bord, accent, barre = THEMES.get(theme, THEMES["clair"])
     annonce = couleur_annonce(theme, fond)
+    # liens des textes (README) : lisibles sur le fond de chaque thème
+    palette = QApplication.instance().palette()
+    palette.setColor(QPalette.Link, QColor(
+        COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])["titre"]))
+    QApplication.instance().setPalette(palette)
     QApplication.instance().setStyleSheet(
         f"QWidget {{ background:{fond}; color:{texte}; }}"
         "QLabel { background:transparent; }"

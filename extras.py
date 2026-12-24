@@ -1,14 +1,16 @@
 """Fenêtre « À propos », rapport HTML et maintenance mensuelle planifiée."""
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime
 from html import escape
+from urllib.parse import urljoin
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMessageBox,
-                             QPushButton, QTextEdit, QVBoxLayout)
+                             QPushButton, QTextBrowser, QVBoxLayout)
 
 import erreurs
 import maj
@@ -42,15 +44,33 @@ def tableaux_en_listes(texte):
     return "\n".join(lignes)
 
 
+def sans_captures(texte):
+    """Les images ne sont pas dans le .exe : on retire la rubrique des captures."""
+    return re.sub(r"(?m)^#+ (Screenshots|Captures d'écran)[ \t]*\n(?:[ \t]*\n|!\[.*\n?)*", "", texte)
+
+
+def adresse_lien(lien):
+    """Adresse web à ouvrir, les liens relatifs visant le dépôt ; None sinon."""
+    adresse = urljoin(maj.PAGE + "/blob/main/", lien)
+    return adresse if re.fullmatch(r"https://[\w./%#?=&+-]+", adresse) else None
+
+
+def suivre_lien(url):
+    adresse = adresse_lien(url.toString())
+    if adresse:  # l'application est en administrateur : rien d'autre qu'une page web
+        maj.ouvrir(adresse)
+
+
 def montrer_texte(parent, titre, texte, markdown=False):
     dialogue = QDialog(parent)
     dialogue.setWindowTitle(titre)
     dialogue.resize(800, 600)
     disposition = QVBoxLayout(dialogue)
-    zone = QTextEdit()
-    zone.setReadOnly(True)
+    zone = QTextBrowser()
+    zone.setOpenLinks(False)  # sinon Qt cherche la page dans la fenêtre
+    zone.anchorClicked.connect(suivre_lien)
     if markdown and hasattr(zone, "setMarkdown"):  # Qt 5.14 ou plus
-        zone.setMarkdown(tableaux_en_listes(texte))
+        zone.setMarkdown(tableaux_en_listes(sans_captures(texte)))
     else:
         zone.setPlainText(texte)
     disposition.addWidget(zone)
