@@ -571,3 +571,18 @@ for ligne in TABLE_13.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.25 : export et import des réglages
+TABLE_14 = r"""
+exporter~Exporter les réglages…~Export settings…~Einstellungen exportieren…~Экспорт настроек…~导出设置…~設定をエクスポート…~تصدير الإعدادات…~Exportar ajustes…~Exportar configurações…~Esporta impostazioni…~Eksportuj ustawienia…~설정 내보내기…
+importer~Importer les réglages…~Import settings…~Einstellungen importieren…~Импорт настроек…~导入设置…~設定をインポート…~استيراد الإعدادات…~Importar ajustes…~Importar configurações…~Importa impostazioni…~Importuj ustawienia…~설정 가져오기…
+export_ok~Réglages exportés : {chemin}~Settings exported: {chemin}~Einstellungen exportiert: {chemin}~Настройки сохранены: {chemin}~设置已导出：{chemin}~設定をエクスポートしました：{chemin}~تم تصدير الإعدادات: {chemin}~Ajustes exportados: {chemin}~Configurações exportadas: {chemin}~Impostazioni esportate: {chemin}~Wyeksportowano ustawienia: {chemin}~설정을 내보냈습니다: {chemin}
+import_confirmer~Remplacer les réglages actuels par ceux du fichier ?~Replace the current settings with those in the file?~Aktuelle Einstellungen durch die aus der Datei ersetzen?~Заменить текущие настройки настройками из файла?~用文件中的设置替换当前设置？~現在の設定をファイルの内容に置き換えますか？~هل تريد استبدال الإعدادات الحالية بإعدادات الملف؟~¿Sustituir los ajustes actuales por los del archivo?~Substituir as configurações atuais pelas do arquivo?~Sostituire le impostazioni attuali con quelle del file?~Zastąpić bieżące ustawienia ustawieniami z pliku?~현재 설정을 파일의 설정으로 바꿀까요?
+import_ok~Réglages importés : {n}~Settings imported: {n}~Importierte Einstellungen: {n}~Импортировано настроек: {n}~已导入设置：{n}~インポートした設定：{n}~الإعدادات المستوردة: {n}~Ajustes importados: {n}~Configurações importadas: {n}~Impostazioni importate: {n}~Zaimportowane ustawienia: {n}~가져온 설정: {n}
+import_erreur~Ce fichier n'est pas un fichier de réglages valide.~This file is not a valid settings file.~Diese Datei ist keine gültige Einstellungsdatei.~Это не файл настроек.~此文件不是有效的设置文件。~有効な設定ファイルではありません。~هذا الملف ليس ملف إعدادات صالحًا.~Este archivo no es un archivo de ajustes válido.~Este arquivo não é um arquivo de configurações válido.~Questo file non è un file di impostazioni valido.~To nie jest prawidłowy plik ustawień.~올바른 설정 파일이 아닙니다.
+"""
+for ligne in TABLE_14.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

@@ -1,183 +1,191 @@
-# k1rOuX Maintenance Tool
+## k1rOuX Maintenance Tool
 
-Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : k1rOuX.
+A maintenance application for Windows, written in Python with PyQt5. Author: k1rOuX.
 
-## Captures d'écran
+#### Screenshots
 
-![Fenêtre principale et fenêtre À propos](captures/apropos.png)
+![Main window and About box](captures/apropos.png)
 
-![Menu des réglages avec les 12 langues](captures/langues.png)
+![Settings menu with 12 languages](captures/langues.png)
 
-## Téléchargement
+#### Download
 
-Le dernier `.exe` se trouve sur la [page des versions](../../releases/latest). Son empreinte SHA-256 est dans `SHA256.txt`.
+Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-256 checksum is in `SHA256.txt`.
 
-## Prérequis
+#### Requirements
 
-- Windows 10 ou 11 (la couleur de la barre de titre nécessite Windows 11)
-- Droits administrateur (demandés au lancement)
-- `winget` pour les mises à jour de logiciels
+* Windows 10 or 11 (the title bar colour requires Windows 11)
+* Administrator rights (requested at startup)
+* `winget` for software updates
 
-## Fonctions
+## Features
 
-### Maintenance complète
+#### Full maintenance
 
-Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ → *Étapes de la maintenance complète*, dans l'ordre ci-dessous.
+The **Full maintenance** button runs the steps ticked in ⚙️ → *Full maintenance steps*, in the order below.
 
-| Étape | Rôle |
+|Step|Purpose|
 |---|---|
-| Santé des disques | Affiche l'état des disques physiques |
-| Entrées orphelines | Liste les entrées du registre visant un programme disparu |
-| Point de restauration | Demande un point de restauration (protection du système activée ; Windows en limite la fréquence) |
-| Nettoyage temporaire | Supprime les fichiers temporaires non modifiés depuis 24 h |
-| Vider la corbeille | Suppression définitive, après confirmation |
-| Vider le cache DNS | `ipconfig /flushdns` |
-| CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
-| Composants Windows | Supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées. Hors maintenance complète |
-| DISM | Vérifie et répare l'image Windows |
-| SFC | Vérifie les fichiers système |
+|Disk health|Shows the status of the physical disks|
+|Orphaned entries|Lists registry entries pointing to a program that no longer exists|
+|Restore point|Requests a restore point (System Protection must be enabled; Windows limits how often one is created)|
+|Temp cleanup|Deletes temporary files not modified in the last 24 hours|
+|Empty recycle bin|Permanent deletion, after confirmation|
+|Flush DNS cache|`ipconfig /flushdns`|
+|CHKDSK|Scans `C:` without restarting (`chkdsk C: /scan`)|
+|Windows components|Removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall. Not part of full maintenance|
+|DISM|Checks and repairs the Windows image|
+|SFC|Checks system files|
 
-Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.
+Each step can also be run on its own. **Stop after current step** does not interrupt the operation in progress.
 
-**DISM et SFC** sont surtout utiles en cas de fichiers corrompus ou de bugs étranges. Ils peuvent durer longtemps. Ne les interrompez pas : l'application bloque sa fermeture et la mise en veille automatique pendant leur exécution. Elle ne peut pas empêcher un arrêt forcé ni une coupure de courant.
+**DISM and SFC** are mainly useful for corrupted files or strange bugs. They can take a long time. Do not interrupt them: the application blocks closing and automatic sleep while they run. It cannot prevent a forced shutdown or a power cut.
 
-Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données.
+If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first.
 
-### Outils
+#### Tools
 
-- **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS.
-- **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
-- **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
-- **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer.
-- **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
+* **Network test**: checks the gateway, internet and DNS.
+* **System information**: Windows version, hardware, memory, network and security.
+* **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
+* **Check for updates**: lists `winget` updates, then lets you choose which ones to install.
+* **Startup programs**: lists and disables items launched with Windows.
 
-### Suppression de fichiers
+#### Deleting files
 
-- Rien n'est coché au départ, et une confirmation est demandée.
-- La corbeille est proposée par défaut. Décochée, la suppression est **définitive**.
-- Les dossiers système ne sont pas proposés. Un gros fichier peut néanmoins être un document ou les données d'un logiciel : ne cochez que ce que vous reconnaissez.
+* Nothing is ticked by default, and confirmation is required.
+* The recycle bin is selected by default. If you untick it, deletion is **permanent**.
+* System folders are not offered. A large file may still be a document or application data: only tick what you recognise.
 
-### Programmes au démarrage
+#### Startup programs
 
-- Décochez un élément, puis cliquez sur **Appliquer**. Le changement se vérifie après redémarrage.
-- **Annuler mes changements** rétablit l'état d'origine.
-- Le signe ⚠️ indique un logiciel de sécurité ou un pilote probable. Un élément sans ce signe peut aussi être important.
-- La détection ne couvre pas tout (pilotes, extensions de l'Explorateur). L'outil Autoruns de Microsoft Sysinternals est plus complet.
+* Untick an item, then click **Apply**. Restart to check the change.
+* **Undo my changes** restores the original state.
+* The ⚠️ sign indicates likely security software or a driver. An item without this sign may also be important.
+* Detection does not cover everything (drivers, Explorer extensions). Microsoft Sysinternals Autoruns is more complete.
 
-## Diagnostic et nettoyage
+### Diagnostics and cleanup
 
-- **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours.
-- **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
-- **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
-- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires.
+* **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days.
+* **Driver problems**: devices reported as faulty or disabled.
+* **Pending restart**: flagged at startup and before DISM or SFC.
+* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files.
 
-## Rapport, maintenance planifiée et aide
+### Report, scheduled maintenance and help
 
-- **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session.
-- **Santé des disques** : affiche aussi la température, l'usure des SSD et les heures d'utilisation, le nombre de démarrages et les arrêts brutaux quand le disque les fournit.
-- **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
-- **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, si le PC est allumé et votre session ouverte. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
-- **À propos** (⚙️) : version, README et journal d'erreurs.
+* **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session.
+* **Disk health**: also shows temperature, SSD wear, power-on hours, power cycles and unsafe shutdowns when the disk provides them.
+* **Cancel scan**: interrupts the disk space analysis.
+* **Scheduled monthly maintenance** (⚙️): temp cleanup and CHKDSK on the 1st of each month at 12:00, if the PC is on and you are signed in. The `.exe` must be in `C:\Program Files`. Disable it before moving or deleting the file.
+* **About** (⚙️): version, README and error log.
 
-Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`.
+`erreurs.log` and `maintenance_auto.log` are stored in `%LOCALAPPDATA%\k1rOuX\`.
 
-## Confort
+### Comfort
 
-- **Analyse au démarrage** : les informations système et la santé des disques se lancent à l'ouverture (lecture seule). Désactivable dans ⚙️.
-- **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 12 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
-- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre. Ne fait pas partie de la maintenance complète.
-- **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
-- **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Une valeur non fournie reste vide ; les boîtiers USB et les modes RAID les masquent souvent.
-- **Bandeau d'état** : espace libre, date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
-- **Barre des tâches** : affiche la progression de l'opération.
-- **Rapport HTML** : s'ouvre après son enregistrement.
-- **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
-- **Panneau latéral** : cliquez sur un titre de groupe pour le replier.
-- **Alertes de fin** : seulement pour DISM, SFC, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
+* **Check at startup**: system information and disk health run when the app opens (read-only). Can be turned off in ⚙️.
+* **Custom theme** (⚙️ → Theme → Custom…): pick 12 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window. Not part of full maintenance.
+* **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
+* **Disk health**: read directly from the drive using the NVMe health log, or for SATA the standard ATA device statistics then SMART attributes. Values a drive does not provide are left blank; USB enclosures and RAID modes often hide them.
+* **Status bar**: free space, date of last maintenance (highlighted after 30 days) and pending restart.
+* **Taskbar**: shows the progress of the operation.
+* **HTML report**: opens once saved.
+* **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size.
+* **Side panel**: click a group title to collapse it.
+* **Settings export / import** (⚙️): theme and custom colors, ticked steps, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
+* **End alerts**: only for DISM, SFC, updates and operations longer than 60 s. Can be turned off in ⚙️.
 
-## Réglages (⚙️)
+### Settings (⚙️)
 
-- **Étapes de la maintenance complète** : en haut du menu.
-- **Langue** : français, anglais, allemand, russe, chinois, japonais, arabe, espagnol, portugais, italien, polonais, coréen. Au premier lancement, la langue de Windows est utilisée, sinon l'anglais.
-- **Thème** : Clair, Sombre, Laiton, Phosphore, Océan, Nuit violette, Sépia ou CX tribute (assorti au logo). Au premier lancement : CX tribute si Windows est en mode sombre, Clair sinon.
-- **Notifications** : activées ou non.
+* **Full maintenance steps**: at the top of the menu.
+* **Language**: French, English, German, Russian, Chinese, Japanese, Arabic, Spanish, Portuguese, Italian, Polish, Korean. On first launch, the Windows language is used, otherwise English.
+* **Theme**: Light, Dark, Brass, Phosphor, Ocean, Violet night, Sepia or CX tribute (matching the logo). On first launch: CX tribute if Windows is in dark mode, Light otherwise.
+* **Notifications**: on or off.
 
-Les messages renvoyés par les outils Windows restent dans la langue du système.
+Messages returned by Windows tools remain in the system language.
 
-## Emplacement des paramètres
+## Where settings are stored
 
-### Registre Windows
+#### Windows Registry
 
 ```
 HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 ```
 
-| Valeur ou sous-clé | Contenu |
+|Value or subkey|Content|
 |---|---|
-| `langue` | Code de la langue (`fr`, `en`, `de`…) |
-| `theme` | `clair`, `sombre`, `laiton`, `phosphore`, `ocean`, `violet`, `sepia` ou `cx` |
-| `notifications` | `oui` ou `non` |
-| `analyse_demarrage` | `oui` ou `non` |
-| `etape\` | Étapes cochées de la maintenance complète |
-| `dernier\` | Date et résultat de la dernière exécution de chaque opération |
-| `maj_exclues` | Logiciels décochés dans les mises à jour |
-| `geometrie` | Taille et position de la fenêtre |
+|`langue`|Language code (`fr`, `en`, `de`…)|
+|`theme`|`clair` (light), `sombre` (dark), `laiton` (brass), `phosphore` (phosphor), `ocean`, `violet`, `sepia` or `cx`|
+|`notifications`|`oui` (yes) or `non` (no)|
+|`analyse_demarrage`|`oui` (yes) or `non` (no)|
+|`etape\`|Steps ticked for full maintenance|
+|`dernier\`|Date and result of the last run of each operation|
+|`maj_exclues`|Software unticked in updates|
+|`geometrie`|Window size and position|
 
-Une valeur n'apparaît qu'une fois enregistrée.
+A value only appears once it has been saved.
 
-### Fichiers
+Files
+---
 
-Dossier `%LOCALAPPDATA%\k1rOuX\` :
+Folder `%LOCALAPPDATA%\k1rOuX\`:
 
-| Fichier | Contenu |
+|File|Content|
 |---|---|
-| `demarrage_original.json` | État d'origine des programmes au démarrage modifiés. **Ne le supprimez pas** si vous voulez pouvoir annuler. |
-| `coche_*.png` | Images des cases cochées selon le thème, recréées par l'application |
+|`demarrage_original.json`|Original state of the startup programs you changed. **Do not delete it** if you want to be able to undo.|
+|`coche_*.png`|Checkbox tick images for each theme, recreated by the application|
 
-Le journal n'est enregistré que si vous cliquez sur **Enregistrer le journal**, à l'emplacement de votre choix. Il peut contenir le nom du PC, les adresses IP locale et MAC, et des chemins de fichiers : relisez-le avant de le partager.
+The log is only saved if you click **Save log**, to a location of your choice. It may contain the PC name, local IP address, MAC addresses and file paths: review it before sharing.
 
-### Réinitialisation
+Reset
+---
 
-Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. Les paramètres sont propres à chaque compte Windows.
+Close the application, then delete the `MaintenanceTool` key with `regedit`. Settings are specific to each Windows account.
 
-## Organisation du code
+### Code layout
 
-| Fichier | Rôle |
+|File|Role|
 |---|---|
-| `main.py` | Interface |
-| `core.py` | Opérations de maintenance |
-| `demarrage.py` | Programmes au démarrage |
-| `langues.py` | Textes français et anglais |
-| `traductions.py` | Autres langues |
-| `extras.py` | À propos, rapport HTML, planification |
-| `parcours.py` | Analyse rapide de l'espace disque |
-| `orphelins.py` | Entrées orphelines du registre : détection, sauvegarde, restauration |
-| `maj.py` | Recherche d'une nouvelle version sur GitHub |
-| `codes_arret.py` | Codes d'arrêt des écrans bleus |
-| `tests/` | Tests automatiques, lancés avant chaque compilation |
-| `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
-| `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
-| `erreurs.py` | Journal d'erreurs |
-| `version.py` | Numéro de version |
-| `icone.ico` | Icône |
+|`main.py`|User interface|
+|`core.py`|Maintenance operations|
+|`demarrage.py`|Startup programs|
+|`langues.py`|French and English texts|
+|`traductions.py`|Other languages|
+|`extras.py`|About, HTML report, scheduling|
+|`parcours.py`|Fast disk space scan|
+|`orphelins.py`|Orphaned registry entries: detection, backup, restore|
+|`maj.py`|New version check on GitHub|
+|`codes_arret.py`|Blue screen stop codes|
+|`tests/`|Automated tests, run before each build|
+|`reglages.py`|Settings export and import|
+|`smart.py`|Direct disk health reading (NVMe, SMART)|
+|`diagnostic.py`|Diagnostics and cleanup preview|
+|`erreurs.py`|Error log|
+|`version.py`|Version number|
+|`icone.ico`|Icon|
 
-## Licence
+## License
 
 Copyright © 2026 k1rOuX.
 
-Ce programme est un logiciel libre, distribué selon les termes de la licence publique générale GNU, version 3 (voir le fichier `LICENSE`). Il est fourni sans aucune garantie. Il utilise PyQt5, distribué sous GPL v3.
+This program is free software, distributed under the terms of the GNU General Public License, version 3 (see the `LICENSE` file). It comes with no warranty. It uses PyQt5, distributed under GPL v3.
 
-## Politique de signature du code
+## Code signing policy
 
-**État :** la candidature auprès de SignPath Foundation n'est pas encore acceptée ; les versions actuelles ne sont **pas signées**.
+**Status:** application to SignPath Foundation not yet approved; current releases are **not signed**.
 
-Après acceptation : signature du code fournie gratuitement par [SignPath.io](https://about.signpath.io/), certificat délivré par [SignPath Foundation](https://signpath.org/).
+Once approved: free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-Rôles dans l'équipe :
+Team roles:
 
-- Auteur et relecteur : [k1rOuX](https://github.com/k1rOuX)
-- Approbateur de chaque demande de signature : [k1rOuX](https://github.com/k1rOuX)
+* Author and reviewer: [k1rOuX](https://github.com/k1rOuX)
+* Approver of each signing request: [k1rOuX](https://github.com/k1rOuX)
 
-## Confidentialité
+## Privacy
 
-Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
+
+## License
+
+GNU GPL v3, see [LICENSE](LICENSE).

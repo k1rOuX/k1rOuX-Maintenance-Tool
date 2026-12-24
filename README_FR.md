@@ -93,6 +93,7 @@ Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`
 - **Rapport HTML** : s'ouvre après son enregistrement.
 - **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
 - **Panneau latéral** : cliquez sur un titre de groupe pour le replier.
+- **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Alertes de fin** : seulement pour DISM, SFC, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
 
 ## Réglages (⚙️)
@@ -155,6 +156,7 @@ Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. L
 | `maj.py` | Recherche d'une nouvelle version sur GitHub |
 | `codes_arret.py` | Codes d'arrêt des écrans bleus |
 | `tests/` | Tests automatiques, lancés avant chaque compilation |
+| `reglages.py` | Export et import des réglages |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs |

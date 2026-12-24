@@ -1,4 +1,5 @@
 """Tests sans interface : python -m unittest discover -s tests"""
+import json
 import os
 import struct
 import sys
@@ -13,6 +14,7 @@ import core
 import langues
 import maj
 import orphelins
+import reglages
 import smart
 
 
@@ -79,13 +81,32 @@ class Composants(unittest.TestCase):
         self.assertIn("/ResetBase", self.commande({"resetbase": True}))
 
 
+class Reglages(unittest.TestCase):
+    regles = reglages.regles(["clair", "cx"], ["dns"], ["grp_diag"])
+
+    def fichier(self, valeurs):
+        return json.dumps({"application": reglages.APPLICATION, "reglages": valeurs})
+
+    def test_valeurs_inconnues_ou_invalides_ignorees(self):
+        texte = self.fichier({"theme": "cx", "langue": "en", "maj_auto": "oui",
+                              "taille_journal": "999", "perso/fond": "red; }", "etape/dns": "non"})
+        self.assertEqual(reglages.lire(texte, self.regles), {"theme": "cx", "etape/dns": "non"})
+
+    def test_autre_fichier_refuse(self):
+        for texte in ("[]", "{}", "pas du json", self.fichier({}),
+                      '{"application": "autre", "reglages": {"theme": "cx"}}'):
+            with self.assertRaises(ValueError, msg=texte):
+                reglages.lire(texte, self.regles)
+
+
 class Traductions(unittest.TestCase):
     def test_nouveaux_textes_dans_toutes_les_langues(self):
         def champs(texte):
             return {c for _, c, _, _ in Formatter().parse(texte) if c}
 
         cles = ["op_winsxs", "aide_winsxs", "avis_winsxs", "resetbase", "avis_resetbase",
-                "confirmer_resetbase", "winsxs_gain"]
+                "confirmer_resetbase", "winsxs_gain", "exporter", "importer",
+                "export_ok", "import_confirmer", "import_ok", "import_erreur"]
         cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
         for cle in cles:
             attendus = champs(langues.TEXTES[cle][0])

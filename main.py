@@ -30,6 +30,7 @@ except ImportError:
 from core import OPERATIONS, OUTILS, CoreMaintenance, est_admin, taille_lisible
 import erreurs
 import extras
+import reglages
 import perso
 from diagnostic import redemarrage_en_attente
 from demarrage import FenetreDemarrage
@@ -714,10 +715,72 @@ class MainWindow(QMainWindow):
         self.verification.resultat.connect(self.montrer_planification)
         self.verification.start()
         self.action_planif.triggered.connect(self.basculer_planification)
+        self.action_exporter = menu.addAction("")
+        self.action_exporter.triggered.connect(self.exporter_reglages)
+        self.action_importer = menu.addAction("")
+        self.action_importer.triggered.connect(self.importer_reglages)
         self.action_apropos = menu.addAction("")
         self.action_apropos.triggered.connect(
             lambda: extras.a_propos(self, self.langue, chemin_ressource))
         self.reglages.setMenu(menu)
+
+    def regles_reglages(self):
+        return reglages.regles(THEMES, OPERATIONS, [g for g, _ in GROUPES])
+
+    def exporter_reglages(self):
+        chemin, _ = QFileDialog.getSaveFileName(
+            self, t(self.langue, "exporter"), "reglages_k1rOuX.json", "JSON (*.json)")
+        if not chemin:
+            return
+        try:
+            with open(chemin, "w", encoding="utf-8") as fichier:
+                fichier.write(reglages.exporter(preferences(), self.regles_reglages()))
+        except OSError as e:
+            QMessageBox.warning(self, "", t(self.langue, "erreur_fichier", e=e))
+        else:
+            self.ajouter_log("✅ " + t(self.langue, "export_ok", chemin=chemin))
+
+    def importer_reglages(self):
+        if self.worker and self.worker.isRunning():
+            QMessageBox.warning(self, t(self.langue, "occupe_titre"), t(self.langue, "occupe"))
+            return
+        chemin, _ = QFileDialog.getOpenFileName(
+            self, t(self.langue, "importer"), "", "JSON (*.json)")
+        if not chemin:
+            return
+        try:
+            with open(chemin, encoding="utf-8-sig") as fichier:
+                valeurs = reglages.lire(fichier.read(100_000), self.regles_reglages())
+        except (OSError, ValueError, RecursionError):
+            QMessageBox.warning(self, "", t(self.langue, "import_erreur"))
+            return
+        if not self.confirmer("import_confirmer"):
+            return
+        for cle, valeur in valeurs.items():
+            preferences().setValue(cle, valeur)
+        self.appliquer_reglages()
+        self.ajouter_log("✅ " + t(self.langue, "import_ok", n=len(valeurs)))
+
+    def appliquer_reglages(self):
+        """Reflète les réglages enregistrés, sans redémarrer l'application."""
+        lu = preferences().value
+        for cle, action in self.actions_etapes.items():
+            action.setChecked(lu(f"etape/{cle}", "oui") == "oui")
+        self.action_notif.setChecked(lu("notifications", "oui") == "oui")
+        self.action_demarrage.setChecked(lu("analyse_demarrage", "oui") == "oui")
+        for groupe, cles in GROUPES:
+            for cle in cles:
+                self.tuiles[cle].setVisible(lu(f"replie/{groupe}", "non") != "oui")
+        police = self.journal.font()
+        police.setPointSize(max(8, min(int(lu("taille_journal", 11)), 24)))
+        self.journal.setFont(police)
+        perso.charger(preferences(), THEMES, COULEURS_JOURNAL)
+        theme = lu("theme", "clair")
+        self.actions_theme[theme].setChecked(True)
+        appliquer_theme(theme)
+        self.redessiner()
+        self.actualiser_bandeau()
+        self.traduire()
 
     def regler_maj(self, actif):
         preferences().setValue("maj_auto", "oui" if actif else "non")
@@ -814,6 +877,8 @@ class MainWindow(QMainWindow):
         self.maj_appli.setText("⬇  " + t(self.langue, "maj_dispo", v=self.version_disponible))
         self.action_planif.setText(t(self.langue, "planif"))
         self.action_apropos.setText(t(self.langue, "apropos"))
+        self.action_exporter.setText(t(self.langue, "exporter"))
+        self.action_importer.setText(t(self.langue, "importer"))
         self.annuler.setText(t(self.langue, "arret"))
         self.reglages.setToolTip(t(self.langue, "reglages"))
         for reglage, sous_menu in self.sous_menus.items():
