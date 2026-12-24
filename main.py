@@ -15,8 +15,8 @@ from html import escape
 from ctypes import wintypes
 from datetime import datetime
 
-from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
@@ -57,6 +57,43 @@ GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
 ICONES = {"events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
           "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
           "updates": "🔄", "startup": "⚡", "orphans": "🧾"}
+
+
+class Roue(QWidget):
+    """Roue dentée aux couleurs du logo ; elle ne tourne que lorsqu'elle est visible."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(24, 24)
+        self.angle = 0
+        self.rotation = QTimer(self)
+        self.rotation.timeout.connect(self.tourner)
+
+    def tourner(self):
+        self.angle = (self.angle + 6) % 360
+        self.update()
+
+    def showEvent(self, event):
+        self.rotation.start(30)
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        self.rotation.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        degrade = QLinearGradient(-11, -11, 11, 11)
+        for position, couleur in ((0, "#4fd0d8"), (0.5, "#8f9be0"), (1, "#7b2cb5")):
+            degrade.setColorAt(position, QColor(couleur))
+        peintre = QPainter(self)
+        peintre.setRenderHint(QPainter.Antialiasing)
+        peintre.translate(12, 12)
+        peintre.rotate(self.angle)
+        peintre.setPen(QPen(QBrush(degrade), 3.6, Qt.SolidLine, Qt.FlatCap))
+        peintre.drawEllipse(QPointF(0, 0), 6, 6)
+        for _ in range(8):  # les dents
+            peintre.drawLine(QPointF(0, -7), QPointF(0, -11))
+            peintre.rotate(45)
 
 
 class Tuile(QPushButton):
@@ -590,6 +627,7 @@ class MainWindow(QMainWindow):
         suivi = QVBoxLayout(self.progression)
         suivi.setContentsMargins(0, 0, 0, 0)
         ligne = QHBoxLayout()
+        ligne.addWidget(Roue())
         self.statut = QLabel()
         ligne.addWidget(self.statut, 1)
         self.annuler = QPushButton()

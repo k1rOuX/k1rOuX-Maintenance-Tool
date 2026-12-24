@@ -548,13 +548,13 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         disque = os.environ.get("SystemDrive", "C:") + os.sep
         avant = shutil.disk_usage(disque).free
         self.progress(0)
-        code, sortie = self._executer(commande)
+        code, sortie = self._executer(commande, afficher=False)
         if code not in (0, 3010):
             return False, t(self.langue, "echec", nom="DISM", code=code) + "\n" + sortie
         gain = max(0, shutil.disk_usage(disque).free - avant)
         suite = t(self.langue, "redemarrage") + "\n" if code == 3010 else ""
         resume = t(self.langue, "winsxs_gain", taille=taille_lisible(gain, self.langue))
-        return True, suite + resume + "\n" + sortie
+        return True, suite + resume
 
     def run_sfc(self):
         # sfc écrit en UTF-16 quand sa sortie est redirigée
