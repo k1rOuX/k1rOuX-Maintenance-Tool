@@ -592,10 +592,12 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 continue
             self.progress = lambda p, i=i: avancer(int((i + p / 100) * 100 / total))
             debut = time.monotonic()
-            code, sortie = self._winget("--id", ident, "--exact", "--silent",
-                                        "--accept-package-agreements",
-                                        "--disable-interactivity")
-            self.progress = avancer
+            try:
+                code, sortie = self._winget("--id", ident, "--exact", "--silent",
+                                            "--accept-package-agreements",
+                                            "--disable-interactivity")
+            finally:  # même après une erreur, la barre retrouve son rappel d'origine
+                self.progress = avancer
             avancer(int((i + 1) * 100 / total))
             duree = "{}:{:02d}".format(*divmod(int(time.monotonic() - debut), 60))
             journal.append(f"===== {nom} (code {code & 0xFFFFFFFF:#010x}) =====\n" + "\n".join(sortie))
@@ -630,8 +632,9 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         resume += ["💡 " + t(self.langue, "maj_verifier", nom=nom) for nom in probables]
         if a_redemarrer:
             resume.append("🔵 " + t(self.langue, "redemarrage") + " " + ", ".join(a_redemarrer))
-        self.partiel = bool(echecs and reussis)
-        return not echecs, "\n".join(resume)
+        # arrêt avant la fin : jamais présenté comme une réussite complète
+        self.partiel = bool(restants or (echecs and reussis))
+        return not echecs and not restants, "\n".join(resume)
 
     def _disparus(self, echecs):
         """Logiciels signalés en échec que winget ne propose pourtant plus."""
@@ -678,9 +681,13 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         # sfc écrit en UTF-16 quand sa sortie est redirigée
         code, sortie = self._executer(["sfc", "/scannow"], "utf-16-le")
         cle = classer_sfc(*lire_depuis(journal, debut))
-        if cle is None:
-            cle = next((c for motif, c in MESSAGES_SFC
-                        if re.search(motif, sortie, re.IGNORECASE)), "sfc_inconnu")
+        message = next((c for motif, c in MESSAGES_SFC
+                        if re.search(motif, sortie, re.IGNORECASE)), None)
+        # le message complète un journal muet, ou contredit un journal trop optimiste
+        if cle is None or (cle == "sfc_ok" and message):
+            cle = message or cle or "sfc_inconnu"
+        if cle == "sfc_ok" and code != 0:  # sain d'après le texte, mais sfc signale une erreur
+            cle = "sfc_inconnu"
         self.partiel = cle == "sfc_inconnu"  # affiché ⚠️, jamais « tout va bien »
         ok = cle in ("sfc_ok", "sfc_repare")
         return ok, "\n".join([t(self.langue, cle),

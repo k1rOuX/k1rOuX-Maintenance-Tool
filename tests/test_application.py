@@ -137,6 +137,60 @@ class Sfc(unittest.TestCase):
             self.assertTrue(core.lire_depuis(chemin, 1000)[1])
 
 
+class SfcComplet(unittest.TestCase):
+    """run_sfc de bout en bout : journal, message et code de retour simulés."""
+    AUCUNE = "Windows Resource Protection did not find any integrity violations."
+    ECHEC = "Windows Resource Protection could not perform the requested operation."
+
+    def lancer(self, journal="", message="", code=0, tourne=False):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
+        with mock.patch.object(coeur, "_executer", return_value=(code, message)), \
+                mock.patch.object(core, "lire_depuis", return_value=(journal, tourne)):
+            ok, texte = coeur.run_sfc()
+        return ok, coeur.partiel, texte.splitlines()[0]
+
+    def verifier(self, cle, ok, partiel, **cas):
+        self.assertEqual(self.lancer(**cas), (ok, partiel, langues.t("fr", cle)), cas)
+
+    def test_scenarios(self):
+        sain = Sfc.SAIN
+        self.verifier("sfc_ok", True, False, journal=sain, message=self.AUCUNE)
+        self.verifier("sfc_ok", True, False, journal=sain, message="texte en allemand")
+        # journal sans entrée exploitable
+        self.verifier("sfc_inconnu", False, True, message="texte en allemand")
+        self.verifier("sfc_impossible", False, False, message=self.ECHEC, code=1)
+        self.verifier("sfc_ok", True, False, message=self.AUCUNE)
+        # journal archivé pendant l'analyse
+        self.verifier("sfc_inconnu", False, True, journal=sain, tourne=True)
+        # code d'erreur ou message contraire : jamais « tout va bien »
+        self.verifier("sfc_inconnu", False, True, journal=sain, code=1)
+        self.verifier("sfc_inconnu", False, True, message=self.AUCUNE, code=1)
+        self.verifier("sfc_impossible", False, False, journal=sain, message=self.ECHEC)
+
+
+class ArretEtErreurWinget(unittest.TestCase):
+    def preparer(self):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
+        return coeur, TableauxWinget.FRANCAIS
+
+    def test_arret_apres_une_installation(self):
+        coeur, liste = self.preparer()
+        reponses = iter([(0, liste), (0, ["ok"])])
+        arrets = iter([False, True])
+        coeur.arret = lambda: next(arrets, True)
+        with mock.patch.object(coeur, "_winget", side_effect=lambda *a: next(reponses)):
+            ok, _ = coeur.update_all()
+        self.assertEqual((ok, coeur.partiel), (False, True))
+
+    def test_progression_restauree_apres_une_erreur(self):
+        coeur, liste = self.preparer()
+        origine = coeur.progress
+        with mock.patch.object(coeur, "_winget", side_effect=[(0, liste), OSError("x")]):
+            with self.assertRaises(OSError):
+                coeur.update_all()
+        self.assertIs(coeur.progress, origine)
+
+
 class ElementsNonLus(unittest.TestCase):
     def test_comptage(self):
         releve = parcours.Releve()
