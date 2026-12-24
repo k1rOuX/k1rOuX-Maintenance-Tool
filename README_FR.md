@@ -160,6 +160,9 @@ Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. L
 | `codes_arret.py` | Codes d'arrêt des écrans bleus |
 | `tests/` | Tests automatiques, lancés avant chaque compilation |
 | `reglages.py` | Export et import des réglages |
+| `gravite.py` | Niveaux de gravité des problèmes détectés |
+| `perso.py` | Thème personnalisé |
+| `version_exe.py` | Informations de version du `.exe` |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs |

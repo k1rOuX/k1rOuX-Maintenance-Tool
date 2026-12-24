@@ -162,6 +162,9 @@ Close the application, then delete the `MaintenanceTool` key with `regedit`. Set
 |`codes_arret.py`|Blue screen stop codes|
 |`tests/`|Automated tests, run before each build|
 |`reglages.py`|Settings export and import|
+|`gravite.py`|Severity levels of detected problems|
+|`perso.py`|Custom theme|
+|`version_exe.py`|Version information of the `.exe`|
 |`smart.py`|Direct disk health reading (NVMe, SMART)|
 |`diagnostic.py`|Diagnostics and cleanup preview|
 |`erreurs.py`|Error log|
