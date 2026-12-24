@@ -36,6 +36,9 @@ jobs:
           }
           "numero=$v" >> $env:GITHUB_OUTPUT
 
+      - name: Tester
+        run: python -m unittest discover -s tests -v
+
       - name: Compiler
         shell: pwsh
         run: |

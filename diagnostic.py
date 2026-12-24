@@ -3,6 +3,7 @@ import os
 import stat
 import sys
 import time
+import codes_arret
 from concurrent.futures import ThreadPoolExecutor
 
 from langues import t
@@ -76,7 +77,8 @@ class Diagnostic:
     def windows_errors(self):
         script = r"""try {
 Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddDays(-7); Id=1,7,11,17,18,19,41,47,51,55,153,154,1001,4101} -ErrorAction Stop |
-ForEach-Object { '{0}|{1}|{2:yyyy-MM-dd HH:mm}' -f $_.ProviderName,$_.Id,$_.TimeCreated }
+ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Kernel-Power') { $c="$($_.Properties[0].Value)" }
+'{0}|{1}|{2:yyyy-MM-dd HH:mm}|{3}' -f $_.ProviderName,$_.Id,$_.TimeCreated,$c }
 } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $_; exit 1 } }
 'fin'"""
         code, sortie = self._powershell(script)
@@ -84,11 +86,12 @@ ForEach-Object { '{0}|{1}|{2:yyyy-MM-dd HH:mm}' -f $_.ProviderName,$_.Id,$_.Time
         if code != 0 or "fin" not in lignes:
             return False, sortie
         trouves = {}  # catégorie : [nombre, dernière date]
+        codes = {}  # code d'arrêt : catégorie
         for ligne in lignes:
             parties = ligne.split("|")
-            if len(parties) != 3:
+            if len(parties) != 4:
                 continue
-            source, numero, date = parties
+            source, numero, date, valeur = parties
             numero = int(numero)
             if source == "Microsoft-Windows-WER-SystemErrorReporting" and numero == 1001:
                 cat = "bsod"
@@ -103,6 +106,10 @@ ForEach-Object { '{0}|{1}|{2:yyyy-MM-dd HH:mm}' -f $_.ProviderName,$_.Id,$_.Time
                 cat = "affichage"
             else:  # même numéro, autre source : sans rapport
                 continue
+            if cat in ("bsod", "arret"):
+                code = codes_arret.extraire(numero, valeur)
+                if code and (cat == "bsod" or code not in codes):
+                    codes[code] = cat
             total = trouves.setdefault(cat, [0, ""])
             total[0] += 1
             total[1] = max(total[1], date)
@@ -116,6 +123,9 @@ ForEach-Object { '{0}|{1}|{2:yyyy-MM-dd HH:mm}' -f $_.ProviderName,$_.Id,$_.Time
             if cat in trouves:
                 n, date = trouves[cat]
                 message.append("⚠️ " + t(self.langue, "evt_" + cat, n=n, date=date))
+                for code in [c for c, origine in codes.items() if origine == cat][:5]:
+                    nom, piste = codes_arret.decrire(code)
+                    message.append(f"      ↳ {nom} — {t(self.langue, piste)}")
         return False, "\n".join([t(self.langue, "evt_resume")] + message)
 
     # ---------- pilotes ----------

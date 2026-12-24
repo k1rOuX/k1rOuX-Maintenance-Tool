@@ -1,6 +1,16 @@
-# k1rOuX Maintenance Tool v1.16
+# k1rOuX Maintenance Tool
 
 Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : k1rOuX.
+
+## Captures d'écran
+
+![Fenêtre principale et fenêtre À propos](captures/apropos.png)
+
+![Menu des réglages avec les 12 langues](captures/langues.png)
+
+## Téléchargement
+
+Le dernier `.exe` se trouve sur la [page des versions](../../releases/latest). Son empreinte SHA-256 est dans `SHA256.txt`.
 
 ## Prérequis
 
@@ -23,6 +33,7 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
 | CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
+| Composants Windows | Supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées. Hors maintenance complète |
 | DISM | Vérifie et répare l'image Windows |
 | SFC | Vérifie les fichiers système |
 
@@ -142,15 +153,31 @@ Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. L
 | `parcours.py` | Analyse rapide de l'espace disque |
 | `orphelins.py` | Entrées orphelines du registre : détection, sauvegarde, restauration |
 | `maj.py` | Recherche d'une nouvelle version sur GitHub |
+| `codes_arret.py` | Codes d'arrêt des écrans bleus |
+| `tests/` | Tests automatiques, lancés avant chaque compilation |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs |
 | `version.py` | Numéro de version |
 | `icone.ico` | Icône |
-| `build_exe.bat` | Compilation |
 
 ## Licence
 
 Copyright © 2026 k1rOuX.
 
 Ce programme est un logiciel libre, distribué selon les termes de la licence publique générale GNU, version 3 (voir le fichier `LICENSE`). Il est fourni sans aucune garantie. Il utilise PyQt5, distribué sous GPL v3.
+
+## Politique de signature du code
+
+**État :** la candidature auprès de SignPath Foundation n'est pas encore acceptée ; les versions actuelles ne sont **pas signées**.
+
+Après acceptation : signature du code fournie gratuitement par [SignPath.io](https://about.signpath.io/), certificat délivré par [SignPath Foundation](https://signpath.org/).
+
+Rôles dans l'équipe :
+
+- Auteur et relecteur : [k1rOuX](https://github.com/k1rOuX)
+- Approbateur de chaque demande de signature : [k1rOuX](https://github.com/k1rOuX)
+
+## Confidentialité
+
+Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.

@@ -50,12 +50,12 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
 }
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
-GROUPES = (("grp_nettoyage", ("clean", "bin", "dns")),
+GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
            ("grp_reparation", ("disks", "restore", "chkdsk", "dism", "sfc")),
            ("grp_diag", ("info", "net", "events", "drivers")),
     ("grp_outils", ("space", "updates", "startup", "orphans")))
 ICONES = {"events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
-          "chkdsk": "🔍", "dism": "🧩", "sfc": "🛡", "info": "💻", "space": "📊",
+          "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
           "updates": "🔄", "startup": "⚡", "orphans": "🧾"}
 
 
@@ -106,9 +106,9 @@ def chemin_ressource(nom):
 
 TOUTES = {**OPERATIONS, **OUTILS}
 LECTURES = {"info", "disks", "net"}  # sans modification : lancées ensemble
-LONGUES = {"dism", "sfc", "upgrade"}  # alerte de fin, comme tout ce qui dépasse 60 s
-MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc"}
-CRITIQUES = {"dism", "sfc"}  # à ne jamais interrompre
+LONGUES = {"dism", "sfc", "upgrade", "winsxs"}  # alerte de fin, comme tout ce qui dépasse 60 s
+MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
+CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
 METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
             "preview": "measure_cleanup", "purge": "purge_caches"}
 
@@ -904,7 +904,7 @@ class MainWindow(QMainWindow):
     def lancer(self, cles):
         if self.worker and self.worker.isRunning():
             return
-        if CRITIQUES & set(cles):
+        if {"dism", "sfc"} & set(cles):
             attente = "reboot_attente" if redemarrage_en_attente() else ""
             if not self.confirmer("confirmer_reparation", attente):
                 return
@@ -923,6 +923,10 @@ class MainWindow(QMainWindow):
                 return
         if "purge" in cles:
             selection = self.choisir_nettoyage()
+            if not selection:
+                return
+        if "winsxs" in cles:
+            selection = self.choisir_composants()
             if not selection:
                 return
         if not cles:
@@ -951,6 +955,36 @@ class MainWindow(QMainWindow):
         return QMessageBox.question(
             self, self.windowTitle(), texte,
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def choisir_composants(self):
+        """Options du nettoyage WinSxS, ou None si annulé."""
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "op_winsxs"))
+        dialogue.setMinimumWidth(520)
+        disposition = QVBoxLayout(dialogue)
+        textes = [t(self.langue, "avis_winsxs")]
+        if redemarrage_en_attente():
+            textes.insert(0, t(self.langue, "reboot_attente"))
+        avis = QLabel("\n\n".join(textes))
+        avis.setWordWrap(True)
+        disposition.addWidget(avis)
+        case = QCheckBox(t(self.langue, "resetbase"))  # décochée par défaut
+        disposition.addWidget(case)
+        alerte = QLabel("⚠️ " + t(self.langue, "avis_resetbase"))
+        alerte.setWordWrap(True)
+        disposition.addWidget(alerte)
+        boutons = QDialogButtonBox()
+        boutons.addButton(t(self.langue, "nettoyer"), QDialogButtonBox.AcceptRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        annuler.setDefault(True)
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        disposition.addWidget(boutons)
+        if dialogue.exec_() != QDialog.Accepted:
+            return None
+        if case.isChecked() and not self.confirmer("confirmer_resetbase"):
+            return None
+        return {"resetbase": case.isChecked()}
 
     def choisir_mises_a_jour(self):
         """Retourne les identifiants cochés, ou None si annulé."""
