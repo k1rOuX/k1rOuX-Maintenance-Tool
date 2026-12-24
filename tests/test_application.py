@@ -174,6 +174,21 @@ class SfcComplet(unittest.TestCase):
         self.verifier("sfc_inconnu", False, True, message=self.AUCUNE, code=1)
         self.verifier("sfc_impossible", False, False, journal=sain, message=self.ECHEC)
 
+    def test_journal_et_console(self):
+        repare = ligne_sr('Repairing corrupted file "a.dll" from store') + ligne_sr("Repair complete")
+        perdu = ligne_sr('Cannot repair member file "a.dll"')
+        debut = "Windows Resource Protection found corrupt files "
+        reussi = debut + "and successfully repaired them."
+        rate = debut + "but was unable to fix some of them."
+        for journal, message, cle, ok, partiel in (
+                (Sfc.SAIN, self.AUCUNE, "sfc_ok", True, False),
+                (repare, reussi, "sfc_repare", True, False),
+                (Sfc.SAIN, rate, "sfc_non_repare", False, False),
+                (repare, self.ECHEC, "sfc_impossible", False, False),
+                (perdu, reussi, "sfc_non_repare", False, False),
+                (Sfc.SAIN, reussi, "sfc_inconnu", False, True)):
+            self.verifier(cle, ok, partiel, journal=journal, message=message)
+
     def test_sources_contradictoires(self):
         repare = ligne_sr('Repaired file "a.dll" by copying from backup')
         perdu = ligne_sr('Cannot repair member file "a.dll"')
@@ -199,6 +214,27 @@ class ArretEtErreurWinget(unittest.TestCase):
             ok, message = coeur.update_all()
         self.assertEqual((ok, coeur.partiel, len(coeur.paquets)), (False, True, 2))
         self.assertIn(langues.t("fr", "maj_bilan", ok=1, ko=0, r=2), message)
+
+    def test_arret_avant_le_premier(self):
+        coeur, liste = self.preparer()
+        coeur.arret = lambda: True
+        with mock.patch.object(coeur, "_winget", return_value=(0, liste)) as winget:
+            ok, message = coeur.update_all()
+        self.assertEqual(winget.call_count, 1)  # la liste seule, aucune installation
+        self.assertEqual((ok, coeur.partiel, len(coeur.paquets)), (False, True, 3))
+        self.assertIn(langues.t("fr", "maj_bilan", ok=0, ko=0, r=3), message)
+
+    def test_identifiant_tronque(self):
+        liste = table_winget("Nom    Id       Version  Disponible",
+                             "App    Edit.A…  1.0      2.0")
+        avancement = []
+        coeur = core.CoreMaintenance(log=lambda texte: None, progress=avancement.append,
+                                     langue="fr")
+        with mock.patch.object(coeur, "_winget", return_value=(0, liste)) as winget:
+            ok, _ = coeur.update_all()
+        self.assertFalse(ok)
+        self.assertNotIn("--id", [a for appel in winget.call_args_list for a in appel.args])
+        self.assertEqual(avancement, [100])
 
     def test_aucune_selection(self):
         coeur, liste = self.preparer()

@@ -608,6 +608,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             if ident.endswith("…"):  # identifiant tronqué par winget : ne pas deviner
                 echecs.append(nom)
                 self.log("⚠️ " + t(self.langue, "maj_tronque", nom=nom))
+                avancer(int((i + 1) * 100 / total))  # la barre compte aussi ce paquet
                 continue
             self.progress = lambda p, i=i: avancer(int((i + p / 100) * 100 / total))
             debut = time.monotonic()
