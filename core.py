@@ -81,10 +81,13 @@ def classer_sfc(journal, tourne=False):
         return None
     nombres = [int(m.group(1)) for m in (re.match(r"Repairing (\d+) components", l)
                                          for l in sr) if m]
-    if any(l.startswith(("Repaired file", "Repairing corrupted file")) for l in sr) or any(nombres):
-        return "sfc_repare"
+    termine = any(l.startswith("Repair complete") for l in sr)
+    confirme = any(l.startswith("Repaired file") for l in sr)
+    engage = any(nombres) or any(l.startswith("Repairing corrupted file") for l in sr)
+    if confirme or engage:  # « Repairing » seul ne prouve pas que la réparation a abouti
+        return "sfc_repare" if confirme or termine else None
     # « Repairing 0 components / Repair complete » termine aussi une analyse saine
-    if 0 in nombres and any(l.startswith("Repair complete") for l in sr):
+    if 0 in nombres and termine:
         return "sfc_ok"
     return None
 
@@ -99,6 +102,17 @@ MESSAGES_SFC = (
     (r"successfully repaired|a pu les réparer|les a réparés", "sfc_repare"),
     (r"did not find any integrity violations|aucune violation d.intégrité", "sfc_ok"),
 )
+
+
+def concilier_sfc(journal, message):
+    """Aucune source n'est prioritaire : un problème signalé par l'une l'emporte,
+    et deux succès différents restent à examiner. None : la source ne conclut pas."""
+    if journal is None or message is None or journal == message:
+        return journal or message or "sfc_inconnu"
+    succes = ("sfc_ok", "sfc_repare")
+    if journal not in succes:
+        return journal
+    return message if message not in succes else "sfc_inconnu"
 
 
 def taille_fichier(chemin):
@@ -578,6 +592,9 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             return False, "\n".join([t(self.langue, "maj_illisible")] + lignes)
         if not paquets:
             self.maj_disponibles = bool(tous)
+            if tous:  # des mises à jour existent, mais aucune n'est à installer
+                self.partiel = True
+                return False, t(self.langue, "maj_sans_selection", n=len(tous))
             return code == 0, "\n".join(lignes) if code else t(self.langue, "maj_non")
 
         avancer, total = self.progress, len(paquets)
@@ -685,9 +702,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         cle = classer_sfc(*lire_depuis(journal, debut))
         message = next((c for motif, c in MESSAGES_SFC
                         if re.search(motif, sortie, re.IGNORECASE)), None)
-        # le message complète un journal muet, ou contredit un journal trop optimiste
-        if cle is None or (cle == "sfc_ok" and message):
-            cle = message or cle or "sfc_inconnu"
+        cle = concilier_sfc(cle, message)
         if cle == "sfc_ok" and code != 0:  # sain d'après le texte, mais sfc signale une erreur
             cle = "sfc_inconnu"
         self.partiel = cle == "sfc_inconnu"  # affiché ⚠️, jamais « tout va bien »

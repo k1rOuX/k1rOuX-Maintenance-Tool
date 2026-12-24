@@ -118,7 +118,13 @@ class Sfc(unittest.TestCase):
         perdu = ligne_sr('Cannot repair member file [l:7]"url.dll" of X')
         self.assertEqual(core.classer_sfc(self.SAIN), "sfc_ok")
         self.assertEqual(core.classer_sfc(repare + self.SAIN), "sfc_repare")
-        self.assertEqual(core.classer_sfc(ligne_sr("Repairing 2 components")), "sfc_repare")
+        fin = ligne_sr("Repair complete")
+        self.assertEqual(core.classer_sfc(ligne_sr("Repairing 2 components") + fin), "sfc_repare")
+        self.assertEqual(core.classer_sfc(ligne_sr('Repaired file "a.dll" by copying from backup')),
+                         "sfc_repare")
+        # réparation engagée, sans confirmation : rien n'est affirmé
+        self.assertIsNone(core.classer_sfc(repare))
+        self.assertIsNone(core.classer_sfc(ligne_sr("Repairing 2 components")))
         self.assertEqual(core.classer_sfc(repare + perdu), "sfc_non_repare")
 
     def test_jamais_sain_sans_preuve(self):
@@ -168,6 +174,16 @@ class SfcComplet(unittest.TestCase):
         self.verifier("sfc_inconnu", False, True, message=self.AUCUNE, code=1)
         self.verifier("sfc_impossible", False, False, journal=sain, message=self.ECHEC)
 
+    def test_sources_contradictoires(self):
+        repare = ligne_sr('Repaired file "a.dll" by copying from backup')
+        perdu = ligne_sr('Cannot repair member file "a.dll"')
+        echec = "Windows Resource Protection found corrupt files but was unable to fix some of them."
+        reussi = "Windows Resource Protection found corrupt files and successfully repaired them."
+        self.verifier("sfc_non_repare", False, False, journal=repare, message=echec)
+        self.verifier("sfc_non_repare", False, False, journal=perdu, message=reussi)
+        self.verifier("sfc_inconnu", False, True, journal=repare, message=self.AUCUNE)
+        self.verifier("sfc_inconnu", False, True, journal=Sfc.SAIN, message=reussi)
+
 
 class ArretEtErreurWinget(unittest.TestCase):
     def preparer(self):
@@ -180,8 +196,17 @@ class ArretEtErreurWinget(unittest.TestCase):
         arrets = iter([False, True])
         coeur.arret = lambda: next(arrets, True)
         with mock.patch.object(coeur, "_winget", side_effect=lambda *a: next(reponses)):
-            ok, _ = coeur.update_all()
-        self.assertEqual((ok, coeur.partiel), (False, True))
+            ok, message = coeur.update_all()
+        self.assertEqual((ok, coeur.partiel, len(coeur.paquets)), (False, True, 2))
+        self.assertIn(langues.t("fr", "maj_bilan", ok=1, ko=0, r=2), message)
+
+    def test_aucune_selection(self):
+        coeur, liste = self.preparer()
+        coeur.selection = set()
+        with mock.patch.object(coeur, "_winget", return_value=(0, liste)):
+            ok, message = coeur.update_all()
+        self.assertEqual(message, langues.t("fr", "maj_sans_selection", n=3))
+        self.assertEqual((ok, coeur.partiel, coeur.maj_disponibles), (False, True, True))
 
     def test_progression_restauree_apres_une_erreur(self):
         coeur, liste = self.preparer()
@@ -212,6 +237,20 @@ class TableauDeBord(unittest.TestCase):
             with mock.patch.object(coeur, "_powershell", return_value=(code, sortie)):
                 coeur.device_problems()
             self.assertEqual(coeur.etat, attendu, sortie)
+
+
+class EspaceDisque(unittest.TestCase):
+    def test_acces_refuses_sans_fausse_alerte(self):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
+        resultat = ([[], []], [], [], (5, 0, []))
+        disque = mock.Mock(used=1, free=1, total=2)
+        with mock.patch.object(coeur, "_lecteurs", return_value=1), \
+                mock.patch.object(core, "parcourir", return_value=resultat), \
+                mock.patch.object(core.shutil, "disk_usage", return_value=disque):
+            ok, message = coeur.analyze_space()
+        self.assertEqual((ok, coeur.partiel), (True, False))
+        self.assertIn(langues.t("fr", "space_refus", n=5), message)
+        self.assertNotIn("🟠", message)
 
 
 class ElementsNonLus(unittest.TestCase):
@@ -317,7 +356,7 @@ class Traductions(unittest.TestCase):
                 "maj_verifier", "conseil_redemarrer", "conseil_fermer", "conseil_en_cours",
                 "conseil_disque", "space_refus", "space_partiel", "past_disques", "past_libre",
                 "past_erreurs", "past_pilotes", "past_ok", "past_verifier", "past_non",
-                "past_aide", "past_periode"]
+                "past_aide", "past_periode", "maj_sans_selection"]
         cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
         for cle in cles:
             attendus = champs(langues.TEXTES[cle][0])

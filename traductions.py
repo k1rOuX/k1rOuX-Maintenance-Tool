@@ -639,3 +639,13 @@ for ligne in TABLE_17.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.29.1 : mise à jour sans sélection
+TABLE_18 = r"""
+maj_sans_selection~Aucune mise à jour sélectionnée. Mises à jour toujours disponibles : {n}~No update selected. Updates still available: {n}~Kein Update ausgewählt. Noch verfügbare Updates: {n}~Обновления не выбраны. Всё ещё доступно: {n}~未选择任何更新。仍可用的更新：{n}~更新が選択されていません。利用可能な更新：{n}~لم يتم تحديد أي تحديث. التحديثات المتاحة: {n}~Ninguna actualización seleccionada. Actualizaciones disponibles: {n}~Nenhuma atualização selecionada. Atualizações disponíveis: {n}~Nessun aggiornamento selezionato. Aggiornamenti disponibili: {n}~Nie wybrano aktualizacji. Nadal dostępne: {n}~선택한 업데이트가 없습니다. 남은 업데이트: {n}
+"""
+for ligne in TABLE_18.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
