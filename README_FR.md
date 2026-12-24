@@ -12,6 +12,8 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 
 Le dernier `.exe` se trouve sur la [page des versions](../../releases/latest). Son empreinte SHA-256 est dans `SHA256.txt`.
 
+**Alerte SmartScreen :** le `.exe` n'est pas encore signé, Windows peut donc afficher « Windows a protégé votre ordinateur ». Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**. Ne le téléchargez que depuis ce dépôt.
+
 ## Prérequis
 
 - Windows 10 ou 11 (la couleur de la barre de titre nécessite Windows 11)

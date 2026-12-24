@@ -4,6 +4,7 @@ Version : 1.16
 Auteur : k1rOuX
 """
 import ctypes
+import math
 import os
 import shutil
 import subprocess
@@ -211,9 +212,18 @@ def drapeau(code):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#BC002D"))
         p.drawEllipse(7, 3, 10, 10)
+    elif code == "zh":  # une grande étoile et quatre petites, en haut à gauche
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#FFDE00"))
+        for x, y, rayon in ((5, 5, 3.6), (10, 2, 1.3), (12, 4.3, 1.3),
+                            (12, 7.2, 1.3), (10, 9.5, 1.3)):
+            angles = [math.radians(36 * i - 90) for i in range(10)]
+            p.drawPolygon(*[QPointF(x + math.cos(a) * rayon * (0.42 if i % 2 else 1),
+                                    y + math.sin(a) * rayon * (0.42 if i % 2 else 1))
+                            for i, a in enumerate(angles)])
     else:
-        p.setPen(QColor("#FFDE00" if code == "zh" else "#ffffff"))
-        p.drawText(image.rect(), Qt.AlignCenter, "★" if code == "zh" else "ع")
+        p.setPen(QColor("#ffffff"))
+        p.drawText(image.rect(), Qt.AlignCenter, "ع")
     p.end()
     return QIcon(image)
 

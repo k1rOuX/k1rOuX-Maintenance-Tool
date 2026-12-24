@@ -12,6 +12,8 @@ A maintenance application for Windows, written in Python with PyQt5. Author: k1r
 
 Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-256 checksum is in `SHA256.txt`.
 
+**SmartScreen warning:** the `.exe` is not signed yet, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**. Only download it from this repository.
+
 #### Requirements
 
 * Windows 10 or 11 (the title bar colour requires Windows 11)
