@@ -1,6 +1,12 @@
-k1rOuX Maintenance Tool
+## k1rOuX Maintenance Tool
 
 A maintenance application for Windows, written in Python with PyQt5. Author: k1rOuX.
+
+#### Screenshots
+
+![Main window and About box](captures/apropos.png)
+
+![Settings menu with 12 languages](captures/langues.png)
 
 #### Download
 
