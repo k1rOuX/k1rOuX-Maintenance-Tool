@@ -1,6 +1,5 @@
 """
 WINDOWS MAINTENANCE - Interface PyQt5
-Version : 1.16
 Auteur : k1rOuX
 """
 import ctypes
