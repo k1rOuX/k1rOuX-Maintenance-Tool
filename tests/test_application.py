@@ -546,6 +546,46 @@ class DetailsDemarrage(unittest.TestCase):
         self.assertIn("Valide — Microsoft Windows", texte)
         self.assertIn("{X}", texte)
 
+    def test_application_du_store(self):
+        element = {"type": "store", "nom": "FACEBOOK.317", "fichier": "StartupID", "editeur": "",
+                   "actif": False, "chemin": demarrage.STORE + "\\FACEBOOK.317_abc\\StartupID"}
+        lu = {"titre": "ms-resource:AppName", "description": "FACEBOOK.317",
+              "editeur": "Meta", "dossier": ""}
+        with mock.patch.object(demarrage, "interroger", return_value=lu):
+            infos, _ = demarrage.details(element)
+        self.assertEqual((infos["description"], infos["editeur"]), ("FACEBOOK.317", "Meta"))
+        self.assertEqual(infos["emplacement"], "FACEBOOK.317_abc")
+
+    def test_liste_aussi_complete_que_les_details(self):
+        def reponse(script, **_):
+            if "Get-ScheduledTask" in script:
+                return json.dumps([{"n": "KeyPreGenTask", "p": "\\Microsoft\\", "c": "",
+                                    "a": True, "k": "{X}"}])
+            if "Get-AppxPackage" in script:
+                return json.dumps({"FACEBOOK.317_abc": "Meta"})
+            return "[]"
+
+        def cles(_, chemin):
+            return {demarrage.STORE: ["FACEBOOK.317_abc"],
+                    demarrage.STORE + "\\FACEBOOK.317_abc": ["StartupID"]}.get(chemin, [])
+
+        def lecture(_, chemin):
+            return {"State": 2} if chemin.endswith("StartupID") else {}
+
+        with mock.patch.object(demarrage, "powershell", side_effect=reponse), \
+                mock.patch.object(demarrage, "sous_cles", side_effect=cles), \
+                mock.patch.object(demarrage, "valeurs", side_effect=lecture), \
+                mock.patch.object(demarrage, "composant", return_value="C:\\x\\ngc.dll"), \
+                mock.patch.object(demarrage, "editeur", return_value="Microsoft Corporation"), \
+                mock.patch.object(demarrage, "lire_memoire", return_value={}), \
+                mock.patch.object(os.path, "isdir", return_value=False):
+            liste, erreurs = demarrage.detecter()
+        trouves = {e["nom"]: e for e in liste}
+        self.assertEqual(erreurs, [])
+        self.assertEqual(trouves["KeyPreGenTask"]["fichier"], "C:\\x\\ngc.dll")
+        self.assertEqual(trouves["KeyPreGenTask"]["editeur"], "Microsoft Corporation")
+        self.assertEqual(trouves["FACEBOOK.317"]["editeur"], "Meta")
+
     def test_informations_absentes(self):
         element = {"type": "service", "nom": "Inconnu", "fichier": "", "editeur": "",
                    "actif": False}

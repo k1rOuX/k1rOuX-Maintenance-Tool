@@ -105,6 +105,27 @@ def powershell(script, **variables):
     return r.stdout.decode("utf-8-sig", "replace")
 
 
+def famille_paquet(e):
+    return e["chemin"][len(STORE) + 1:].split("\\")[0]
+
+
+def completer_editeurs(elements):
+    """Applications du Store et raccourcis : l'éditeur n'est pas dans la commande."""
+    store = [e for e in elements if e["type"] == "store"]
+    if store:
+        noms = interroger(LECTURE_EDITEURS_STORE, P=";".join({famille_paquet(e) for e in store}))
+        for e in store:
+            nom = noms.get(famille_paquet(e)) or ""
+            if not nom.startswith("ms-resource:"):
+                e["editeur"] = nom
+    for e in elements:
+        if e.get("sous") == "StartupFolder" and e["fichier"].lower().endswith(".lnk"):
+            cible = interroger(LECTURE_RACCOURCI, F=e["fichier"]).get("cible")
+            if cible and os.path.basename(cible).lower() not in HOTES:
+                e["editeur"] = editeur(cible)
+                e["microsoft"] = "microsoft" in e["editeur"].lower()
+
+
 def detecter():
     """Retourne (éléments, erreurs) : une source en échec ne masque pas les autres."""
     liste, erreurs = [], []
@@ -143,13 +164,14 @@ def detecter():
         if nom in winlogon:
             liste.append(element("lecture", nom, winlogon[nom].rstrip(","), True, chemin="Winlogon"))
     # les deux recherches les plus longues sont lancées en même temps
-    with ThreadPoolExecutor(max_workers=2) as groupe:
+    with ThreadPoolExecutor(max_workers=3) as groupe:
+        complement = groupe.submit(completer_editeurs, list(liste))
         recherche_taches = groupe.submit(
             powershell,
             "$r=@(Get-ScheduledTask | Where-Object { $_.Triggers | Where-Object "
             "{ $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' } } | ForEach-Object "
             "{ @{n=$_.TaskName; p=$_.TaskPath; c=\"$($_.Actions[0].Execute)\"; "
-            "a=($_.State -ne 'Disabled')} }); ConvertTo-Json -InputObject $r -Compress")
+            "a=($_.State -ne 'Disabled'); k=\"$($_.Actions[0].ClassId)\"} }); ConvertTo-Json -InputObject $r -Compress")
         recherche_services = groupe.submit(
             powershell,
             "$r=@(Get-CimInstance Win32_Service -Filter \"StartMode='Auto'\" | ForEach-Object "
@@ -158,7 +180,8 @@ def detecter():
     try:
         sortie = recherche_taches.result()
         for x in json.loads(sortie or "[]"):
-            e = element("tache", x["n"], x["c"], x["a"], chemin=x["p"])
+            commande = x["c"] or (composant(x["k"]) if x.get("k") else "")
+            e = element("tache", x["n"], commande, x["a"], chemin=x["p"])
             e["microsoft"] = e["microsoft"] or x["p"].startswith("\\Microsoft\\")
             liste.append(e)
     except (OSError, ValueError) as erreur:
@@ -169,6 +192,7 @@ def detecter():
             liste.append(element("service", x["n"], x["c"], True, differe=x["d"]))
     except (OSError, ValueError) as erreur:
         erreurs.append(str(erreur))
+    complement.result()
     # les services passés en Manuel ne sont plus « Auto » : on les reprend de la mémoire
     connus = {e["id"] for e in liste}
     liste += [{**m["element"], "actif": False} for i, m in lire_memoire().items()
@@ -300,8 +324,17 @@ LECTURE_SERVICE = ("$s=Get-CimInstance Win32_Service | Where-Object Name -eq $en
                    "ConvertTo-Json -Compress @{titre=\"$($s.DisplayName)\"; "
                    "description=\"$($s.Description)\"}")
 LECTURE_STORE = ("$p=Get-AppxPackage | Where-Object PackageFamilyName -eq $env:P | "
-                 "Select-Object -First 1; ConvertTo-Json -Compress @{titre=\"$($p.Name)\"; "
-                 "dossier=\"$($p.InstallLocation)\"; editeur=\"$($p.Publisher)\"}")
+                 "Select-Object -First 1; "
+                 "$m=try { (Get-AppxPackageManifest $p).Package.Properties } catch { $null }; "
+                 "ConvertTo-Json -Compress @{titre=\"$($m.DisplayName)\"; "
+                 "description=\"$($p.Name)\"; dossier=\"$($p.InstallLocation)\"; "
+                 "editeur=\"$($m.PublisherDisplayName)\"}")
+LECTURE_EDITEURS_STORE = (
+    "$v=$env:P -split ';'; $r=@{}; "
+    "Get-AppxPackage | Where-Object { $v -contains $_.PackageFamilyName } | ForEach-Object "
+    "{ try { $r[$_.PackageFamilyName]="
+    "\"$((Get-AppxPackageManifest $_).Package.Properties.PublisherDisplayName)\" } catch {} }; "
+    "ConvertTo-Json -Compress $r")
 LECTURE_RACCOURCI = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:F); "
                      "ConvertTo-Json -Compress @{cible=\"$($l.TargetPath)\"; "
                      "arguments=\"$($l.Arguments)\"}")
@@ -324,10 +357,11 @@ def details(e):
         lu = interroger(LECTURE_TACHE, TN=e["nom"], TP=e["chemin"])
         infos["emplacement"] = e["chemin"] + e["nom"]
         infos["description"] = texte_indirect(lu.get("description", ""))
-        commande = lu.get("commande", "").strip() or commande
-        if not commande.strip() and lu.get("classe"):
-            commande = composant(lu["classe"])
+        lancee = lu.get("commande", "").strip()
+        if not lancee and lu.get("classe"):
             infos["composant"] = lu["classe"]
+            lancee = composant(lu["classe"])
+        commande = lancee or commande
     elif e["type"] == "service":
         lu = interroger(LECTURE_SERVICE, N=e["nom"])
         base = rf"SYSTEM\CurrentControlSet\Services\{e['nom']}"
@@ -340,11 +374,13 @@ def details(e):
             infos["bibliotheque"] = os.path.expandvars(str(bibliotheque))
             cible = fichier_reel(bibliotheque)
     elif e["type"] == "store":
-        paquet = e["chemin"][len(STORE) + 1:].split("\\")[0]
+        paquet = famille_paquet(e)
         lu = interroger(LECTURE_STORE, P=paquet)
         infos["emplacement"] = paquet
-        infos["description"] = lu.get("titre", "")
-        infos["editeur"] = lu.get("editeur") or e["editeur"]
+        # un « ms-resource:… » renvoie à un texte interne au paquet : illisible tel quel
+        lisible = {c: v for c, v in lu.items() if v and not v.startswith("ms-resource:")}
+        infos["description"] = lisible.get("titre") or lisible.get("description", "")
+        infos["editeur"] = lisible.get("editeur") or e["editeur"]
         cible, commande = lu.get("dossier", ""), ""
     elif e.get("sous") == "StartupFolder":
         infos["emplacement"] = e["fichier"]
