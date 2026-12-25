@@ -96,6 +96,28 @@ class Nettoyage(Base):
         self.assertTrue(os.path.exists(non_coche))
 
 
+class Services(Base):
+    def test_service_non_relance_signale(self):
+        def commande(*args):
+            if args[:2] == ("sc", "query"):
+                etat = "STOPPED" if arretes else "RUNNING"
+                return 0, etat
+            if args[:2] == ("net", "stop"):
+                arretes.append(args[2])
+                return 0, ""
+            return 2, ""  # « net start » refusé
+
+        arretes = []
+        self.coeur.partiel = False
+        self.coeur.selection = ["wu"]
+        with mock.patch.object(self.coeur, "_dossiers_nettoyage", return_value={"wu": ([], 0)}), \
+                mock.patch.object(self.coeur, "_blocage", return_value=""), \
+                mock.patch.object(self.coeur, "_service", side_effect=commande):
+            message = self.coeur.purge_caches()[1]
+        self.assertTrue(self.coeur.partiel)
+        self.assertIn("wuauserv", message)
+
+
 def entree(nom):
     return {"ruche": "HKCU", "chemin": "Test\\Run", "valeur": nom, "nom": nom}
 

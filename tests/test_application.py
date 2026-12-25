@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codes_arret
 import core
+import demarrage
 import extras
 import langues
 import maj
@@ -484,6 +485,44 @@ class Version131(unittest.TestCase):
         valeurs = smart.decoder_smart(bytes(reponse), "disque")
         self.assertNotIn("instables", valeurs)
         self.assertEqual(valeurs["signes"], [("signe_erreurs", 3)])
+
+
+class SecondAvis(unittest.TestCase):
+    def test_journal_remplace_par_un_plus_grand(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "CBS.log")
+            with open(chemin, "w") as f:
+                f.write("ancien\n")
+            debut, identite = core.taille_fichier(chemin), core.identite_fichier(chemin)
+            os.rename(chemin, chemin + ".1")
+            with open(chemin, "w") as f:
+                f.write("nouveau journal plus long\n")
+            self.assertEqual(core.lire_depuis(chemin, debut, identite),
+                             ("nouveau journal plus long\n", True))
+
+    def test_nettoyage_garde_la_casse_des_chemins(self):
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None,
+                                     langue="fr")
+        with tempfile.TemporaryDirectory(prefix="MiXte") as dossier, \
+                mock.patch.dict(os.environ, {"TEMP": dossier}, clear=True), \
+                mock.patch.object(os.path, "normcase", str.lower), \
+                mock.patch.object(coeur, "_vider") as vider:
+            coeur.clean_temp()
+        self.assertEqual(vider.call_args[0][0], dossier)
+
+    def test_schtasks_trop_lent(self):
+        with mock.patch.object(extras.subprocess, "run",
+                               side_effect=extras.subprocess.TimeoutExpired("schtasks", 4)):
+            self.assertFalse(extras.schtasks("/Query", delai=4))
+
+    def test_sauvegarde_demarrage_intacte_si_ecriture_interrompue(self):
+        with tempfile.TemporaryDirectory() as dossier, mock.patch.object(
+                demarrage, "MEMOIRE", os.path.join(dossier, "m.json")):
+            demarrage.ecrire_memoire({"a": 1})
+            with mock.patch.object(demarrage.json, "dump", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    demarrage.ecrire_memoire({"b": 2})
+            self.assertEqual(demarrage.lire_memoire(), {"a": 1})
 
 
 class Composants(unittest.TestCase):

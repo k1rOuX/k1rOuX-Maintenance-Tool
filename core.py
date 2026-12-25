@@ -184,11 +184,20 @@ def taille_fichier(chemin):
         return 0
 
 
-def lire_depuis(chemin, debut):
+def identite_fichier(chemin):
+    """Numéro du fichier sur le disque, qui change quand le journal est remplacé."""
+    try:
+        return os.stat(chemin).st_ino
+    except OSError:
+        return 0
+
+
+def lire_depuis(chemin, debut, identite=0):
     """Retourne (texte ajouté depuis la position « debut », journal archivé entre-temps)."""
     try:
         with open(chemin, "rb") as fichier:
-            tourne = fichier.seek(0, os.SEEK_END) < debut
+            tourne = fichier.seek(0, os.SEEK_END) < debut or bool(
+                identite and os.fstat(fichier.fileno()).st_ino != identite)
             fichier.seek(0 if tourne else debut)
             return fichier.read().decode("utf-8", errors="replace"), tourne
     except OSError:
@@ -312,7 +321,7 @@ class CoreMaintenance(Diagnostic):
         limite = time.time() - age_min_heures * 3600
         compte = {"supprimes": 0, "ignores": 0, "octets": 0}
 
-        for i, dossier in enumerate(uniques, 1):
+        for i, dossier in enumerate(uniques.values(), 1):
             self.log(t(self.langue, "nettoyage", d=dossier))
             self._vider(dossier, limite, compte)
             self.progress(int(100 * i / len(uniques)))
@@ -807,10 +816,10 @@ catch { "dns|www.microsoft.com|0|-1" }"""
     def run_sfc(self):
         journal = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                                "Logs", "CBS", "CBS.log")
-        debut = taille_fichier(journal)
+        debut, identite = taille_fichier(journal), identite_fichier(journal)
         # sfc écrit en UTF-16 quand sa sortie est redirigée
         code, sortie = self._executer(["sfc", "/scannow"], "utf-16-le")
-        cle = classer_sfc(*lire_depuis(journal, debut))
+        cle = classer_sfc(*lire_depuis(journal, debut, identite))
         message = next((c for motif, c in MESSAGES_SFC
                         if re.search(motif, sortie, re.IGNORECASE)), None)
         cle = concilier_sfc(cle, message)

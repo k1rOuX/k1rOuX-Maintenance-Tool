@@ -182,8 +182,13 @@ def lire_memoire():
 
 def ecrire_memoire(memoire):
     os.makedirs(os.path.dirname(MEMOIRE), exist_ok=True)
-    with open(MEMOIRE, "w", encoding="utf-8") as f:
+    # fichier temporaire puis remplacement : une coupure ne tronque pas la sauvegarde
+    provisoire = MEMOIRE + ".tmp"
+    with open(provisoire, "w", encoding="utf-8") as f:
         json.dump(memoire, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(provisoire, MEMOIRE)
 
 
 def etat_initial(e):

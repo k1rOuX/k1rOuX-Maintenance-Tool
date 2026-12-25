@@ -219,13 +219,16 @@ def emplacement_protege():
     return any(d and executable.startswith(os.path.normcase(d) + os.sep) for d in dossiers)
 
 
-def schtasks(*arguments):
-    return subprocess.run(["schtasks", *arguments], capture_output=True,
-                          creationflags=SANS_FENETRE).returncode == 0
+def schtasks(*arguments, delai=30):
+    try:
+        return subprocess.run(["schtasks", *arguments], capture_output=True,
+                              creationflags=SANS_FENETRE, timeout=delai).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def planifie():
-    return sys.platform == "win32" and schtasks("/Query", "/TN", TACHE)
+    return sys.platform == "win32" and schtasks("/Query", "/TN", TACHE, delai=4)
 
 
 def planifier(actif):

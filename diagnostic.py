@@ -300,7 +300,11 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                 lignes.append(f"• {nom} : {self._taille(compte['octets'])}")
             finally:
                 for service in relancer:
-                    self._service("net", "start", service)
+                    # « net start » échoue aussi si Windows l'a déjà relancé : on vérifie
+                    if (self._service("net", "start", service)[0] != 0
+                            and "RUNNING" not in self._service("sc", "query", service)[1]):
+                        self.partiel = True
+                        lignes.append("⚠️ " + t(self.langue, "service_arrete", s=service))
                 self.progress(int(100 * i / len(dossiers)))
         lignes.append(t(self.langue, "libere", taille=self._taille(total)))
         if ignores:
