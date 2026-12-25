@@ -97,25 +97,75 @@ class Nettoyage(Base):
 
 
 class Services(Base):
-    def test_service_non_relance_signale(self):
-        def commande(*args):
-            if args[:2] == ("sc", "query"):
-                etat = "STOPPED" if arretes else "RUNNING"
-                return 0, etat
-            if args[:2] == ("net", "stop"):
-                arretes.append(args[2])
-                return 0, ""
-            return 2, ""  # « net start » refusé
+    def purger(self, refus_arret=(), refus_relance=()):
+        """Purge de Windows Update avec un état propre à chaque service."""
+        etats = {"wuauserv": "RUNNING", "bits": "RUNNING"}
+        relances = []
 
-        arretes = []
+        def commande(programme, verbe, service, *_):
+            if programme == "sc":
+                return 0, etats[service]
+            if verbe == "stop":
+                if service in refus_arret:
+                    return 2, ""
+                etats[service] = "STOPPED"
+            else:
+                relances.append(service)
+                if service in refus_relance:
+                    return 2, ""
+                etats[service] = "RUNNING"
+            return 0, ""
+
         self.coeur.partiel = False
         self.coeur.selection = ["wu"]
         with mock.patch.object(self.coeur, "_dossiers_nettoyage", return_value={"wu": ([], 0)}), \
                 mock.patch.object(self.coeur, "_blocage", return_value=""), \
                 mock.patch.object(self.coeur, "_service", side_effect=commande):
             message = self.coeur.purge_caches()[1]
+        return message, etats, relances
+
+    def test_tout_est_relance(self):
+        _, etats, relances = self.purger()
+        self.assertEqual(relances, ["wuauserv", "bits"])
+        self.assertEqual(set(etats.values()), {"RUNNING"})
+        self.assertFalse(self.coeur.partiel)
+
+    def test_relance_refusee_signale_le_bon_service(self):
+        for refuse, autre in (("wuauserv", "bits"), ("bits", "wuauserv")):
+            message, etats, _ = self.purger(refus_relance=(refuse,))
+            self.assertTrue(self.coeur.partiel)
+            self.assertIn(refuse, message)
+            self.assertNotIn(autre, message)
+            self.assertEqual(etats[autre], "RUNNING")
+
+    def test_arret_refuse_relance_le_premier_service(self):
+        _, etats, relances = self.purger(refus_arret=("bits",))
+        self.assertEqual(relances, ["wuauserv"])
+        self.assertEqual(set(etats.values()), {"RUNNING"})
         self.assertTrue(self.coeur.partiel)
-        self.assertIn("wuauserv", message)
+
+
+class Apercu(Base):
+    def mesurer(self, dossiers, scandir):
+        with mock.patch.object(self.coeur, "_dossiers_nettoyage",
+                               return_value={"temp": (dossiers, 0)}), \
+                mock.patch.object(self.coeur, "_blocage", return_value=""), \
+                mock.patch.object(self.coeur, "_processus", return_value=""), \
+                mock.patch.object(os, "scandir", side_effect=scandir):
+            return self.coeur.measure_cleanup()
+
+    def test_dossier_refuse_signale(self):
+        def refus(_):
+            raise PermissionError
+
+        succes, message = self.mesurer([self.dossier], refus)
+        self.assertTrue(succes)
+        self.assertIn("incomplète : 1", message)
+
+    def test_dossier_absent_non_signale(self):
+        absent = os.path.join(self.dossier, "absent")
+        _, message = self.mesurer([absent], os.scandir)
+        self.assertNotIn("incomplète", message)
 
 
 def entree(nom):

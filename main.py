@@ -1480,7 +1480,7 @@ class MainWindow(QMainWindow):
             event.ignore()
         else:
             preferences().setValue("geometrie", self.saveGeometry())
-            self.verification.wait(5000)  # ne pas détruire un fil encore actif
+            self.verification.wait()  # sans limite : schtasks est déjà borné par son délai
             event.accept()
 
 

@@ -211,13 +211,16 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                 return "bloque_navigateur"
         return ""
 
-    def _peser(self, dossier, limite):
+    def _peser(self, dossier, limite, non_lus):
         if self.arret():
             raise Annulation
         total = 0
         try:
             entrees = list(os.scandir(dossier))
+        except FileNotFoundError:  # cache absent de ce PC : rien à compter
+            return 0
         except OSError:
+            non_lus.append(dossier)
             return 0
         for entree in entrees:
             try:
@@ -225,22 +228,24 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                 if est_lien(infos):
                     continue
                 if stat.S_ISDIR(infos.st_mode):
-                    total += self._peser(entree.path, limite)
+                    total += self._peser(entree.path, limite, non_lus)
                 elif infos.st_mtime < limite:
                     total += infos.st_size
-            except OSError:
+            except FileNotFoundError:  # supprimé pendant la mesure
                 pass
+            except OSError:
+                non_lus.append(entree.path)
         return total
 
     def measure_cleanup(self):
         """Lecture seule : ne supprime rien."""
         dossiers = self._dossiers_nettoyage()
-        resultat, lignes = [], []
+        resultat, lignes, non_lus = [], [], []
 
         def peser(element):
             chemins, age = element
             limite = time.time() - age * 3600 if age else float("inf")
-            return sum(self._peser(d, limite) for d in chemins)
+            return sum(self._peser(d, limite, non_lus) for d in chemins)
 
         # catégories mesurées en même temps, liste des processus lue une seule fois
         try:
@@ -260,6 +265,8 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
             return False, t(self.langue, "analyse_annulee")
         self.categories = resultat
         total = sum(o for _, o, _ in resultat)
+        if non_lus:
+            lignes.insert(0, t(self.langue, "apercu_incomplet", n=len(non_lus)))
         return True, "\n".join([t(self.langue, "apercu_total", taille=self._taille(total))]
                                + lignes)
 

@@ -212,11 +212,15 @@ def ecrire_memoire(memoire):
     os.makedirs(os.path.dirname(MEMOIRE), exist_ok=True)
     # fichier temporaire puis remplacement : une coupure ne tronque pas la sauvegarde
     provisoire = MEMOIRE + ".tmp"
-    with open(provisoire, "w", encoding="utf-8") as f:
-        json.dump(memoire, f, indent=1)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(provisoire, MEMOIRE)
+    try:
+        with open(provisoire, "w", encoding="utf-8") as f:
+            json.dump(memoire, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(provisoire, MEMOIRE)
+    finally:
+        if os.path.exists(provisoire):
+            os.remove(provisoire)
 
 
 def etat_initial(e):

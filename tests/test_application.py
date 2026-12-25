@@ -517,6 +517,12 @@ class SecondAvis(unittest.TestCase):
                                side_effect=extras.subprocess.TimeoutExpired("schtasks", 4)):
             self.assertFalse(extras.schtasks("/Query", delai=4))
 
+    def test_verification_plus_courte_que_la_fermeture(self):
+        with mock.patch.object(extras.sys, "platform", "win32"), \
+                mock.patch.object(extras, "schtasks", return_value=False) as appel:
+            extras.planifie()
+        self.assertLess(appel.call_args[1]["delai"], 5)
+
     def test_sauvegarde_demarrage_intacte_si_ecriture_interrompue(self):
         with tempfile.TemporaryDirectory() as dossier, mock.patch.object(
                 demarrage, "MEMOIRE", os.path.join(dossier, "m.json")):
@@ -525,6 +531,7 @@ class SecondAvis(unittest.TestCase):
                 with self.assertRaises(OSError):
                     demarrage.ecrire_memoire({"b": 2})
             self.assertEqual(demarrage.lire_memoire(), {"a": 1})
+            self.assertEqual(os.listdir(dossier), ["m.json"])
 
 
 class DetailsDemarrage(unittest.TestCase):

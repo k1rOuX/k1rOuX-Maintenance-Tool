@@ -743,3 +743,14 @@ for ligne in TABLE_23.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.33
+TABLE_24 = r"""
+apercu_incomplet~Estimation incomplète : {n} élément(s) non lu(s).~Incomplete estimate: {n} item(s) could not be read.~Unvollständige Schätzung: {n} Element(e) nicht lesbar.~Неполная оценка: не прочитано объектов: {n}.~估算不完整：有 {n} 项无法读取。~見積もりは不完全です。読み取れなかった項目: {n}~تقدير غير مكتمل: تعذرت قراءة {n} من العناصر.~Estimación incompleta: {n} elemento(s) sin leer.~Estimativa incompleta: {n} item(ns) não lido(s).~Stima incompleta: {n} elementi non letti.~Niepełne oszacowanie: nieodczytane elementy: {n}.~추정치가 불완전함: 읽지 못한 항목 {n}개.
+"""
+for ligne in TABLE_24.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
