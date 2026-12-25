@@ -43,7 +43,7 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 | Vider le cache DNS | `ipconfig /flushdns` |
 | CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
 | Composants Windows | Supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées. Hors maintenance complète |
-| DISM | Vérifie et répare l'image Windows |
+| DISM | Vérifie l'image Windows et ne la répare que si nécessaire |
 | SFC | Vérifie les fichiers système |
 
 Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.

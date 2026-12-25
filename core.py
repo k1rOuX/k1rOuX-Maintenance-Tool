@@ -22,6 +22,40 @@ import gravite
 
 POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
 REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
+BARRE_DISM = re.compile(r"\[[= ]*\d+(?:[.,]\d+)?\s*%[= ]*\]")
+# Codes d'échec courants de DISM (HRESULT ou erreurs système) et leur explication
+ERREURS_DISM = {
+    0x800F081F: "dism_source", 0x800F0915: "dism_source",
+    0x800F0906: "dism_telechargement", 0x800F0907: "dism_strategie",
+    112: "conseil_disque", 0x80070070: "conseil_disque",
+    1726: "dism_service", 0x800706BE: "dism_service",
+    1392: "dism_corrompu", 0x80070570: "dism_corrompu",
+    3017: "dism_redemarrer", 0x80070BC9: "dism_redemarrer",
+}
+
+
+def etat_magasin(sortie):
+    """Verdict d'une analyse DISM lancée avec /English : sain, abime ou None."""
+    if re.search(r"component store (is repairable|cannot be repaired)", sortie, re.IGNORECASE):
+        return "abime"
+    if re.search(r"no component store corruption detected", sortie, re.IGNORECASE):
+        return "sain"
+    return None
+
+
+def message_dism(sortie):
+    """Texte qui suit la ligne « Erreur : N » de DISM, quelle que soit la langue."""
+    lignes = sortie.splitlines()
+    for i, ligne in enumerate(lignes):
+        if re.match(r"\D{0,30}[:：]\s*(0x[0-9A-Fa-f]+|\d+)\s*$", ligne):
+            suite = []
+            for texte in lignes[i + 1:]:
+                if "dism.log" in texte.lower():
+                    break
+                suite.append(texte)
+            if suite:
+                return "\n".join(suite[:3])
+    return "\n".join(lignes[-3:])
 
 
 def taille_lisible(octets, langue="fr"):
@@ -231,7 +265,8 @@ class CoreMaintenance(Diagnostic):
                 valeurs = POURCENT.findall(sortie[-200:])
                 if valeurs:
                     self.progress(min(int(valeurs[-1]), 100))
-        lignes = [l.strip() for l in re.split(r"[\r\n]+", sortie)]
+        # DISM peut écrire son verdict à la suite de sa barre : on n'enlève que la barre
+        lignes = [BARRE_DISM.sub("", l).strip() for l in re.split(r"[\r\n]+", sortie)]
         utiles = [l for l in lignes if l and not POURCENT.search(l)]
         return processus.returncode, "\n".join(utiles)[-limite:]
 
@@ -667,15 +702,46 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         return [nom for ident, nom in echecs.items() if ident not in presents]
 
     def run_dism(self):
+        """Analyse l'image Windows et ne la répare que si nécessaire."""
+        verdicts, journal = {}, []
         for etape in ("CheckHealth", "ScanHealth", "RestoreHealth"):
+            if etape == "RestoreHealth":
+                if verdicts["ScanHealth"] == "sain" and verdicts["CheckHealth"] != "abime":
+                    break
+                abime = "abime" in verdicts.values()
+                self.log("💡 " + t(self.langue, "dism_reparation" if abime else "dism_precaution"))
             self.progress(0)
+            # réponse en anglais pour les analyses, afin de lire leur verdict partout
+            anglais = [] if etape == "RestoreHealth" else ["/English"]
             code, sortie = self._executer(
-                ["dism", "/Online", "/Cleanup-Image", f"/{etape}"])
+                ["dism", *anglais, "/Online", "/Cleanup-Image", f"/{etape}"])
+            journal.append(f"===== DISM /{etape} (code {code & 0xFFFFFFFF:#x}) =====\n{sortie}")
+            self.rapport = "\n".join(journal)
             if code not in (0, 3010):  # 3010 = réussi, redémarrage requis
-                return False, t(self.langue, "echec", nom=f"DISM {etape}", code=code) + "\n" + sortie
-            self.log(t(self.langue, "termine", nom=f"DISM {etape}", code=code))
-        self.rapport = "===== DISM /RestoreHealth =====\n" + sortie
-        return True, t(self.langue, "redemarrage") if code == 3010 else ""
+                return False, self._echec_dism(etape, code, sortie)
+            verdicts[etape] = etat_magasin(sortie)
+            self.log("✅ " + t(self.langue, "dism_etape", etape=etape))
+        if "RestoreHealth" not in verdicts:
+            message = t(self.langue, "dism_sain")
+        elif "abime" in (verdicts["CheckHealth"], verdicts["ScanHealth"]):
+            message = "🔵 " + t(self.langue, "dism_repare")
+        else:
+            message = t(self.langue, "dism_fini")
+        if code == 3010:
+            message += "\n🔵 " + t(self.langue, "redemarrage")
+        return True, message
+
+    def _echec_dism(self, etape, code, sortie):
+        """Explication lisible d'un échec, puis le code à rechercher."""
+        code &= 0xFFFFFFFF
+        lignes = [t(self.langue, "dism_echec", etape=etape)]
+        if code in ERREURS_DISM:
+            lignes.append("💡 " + t(self.langue, ERREURS_DISM[code]))
+        else:
+            lignes += ["💡 " + t(self.langue, "dism_inconnue"), message_dism(sortie)]
+        affiche = f"0x{code:08X}" if code > 0xFFFF else str(code)
+        lignes.append(t(self.langue, "dism_code", code=affiche))
+        return "\n".join(lignes)
 
     def clean_components(self):
         """Nettoie WinSxS ; /ResetBase seulement si l'utilisateur l'a explicitement coché."""
@@ -687,7 +753,8 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         self.progress(0)
         code, sortie = self._executer(commande)
         if code not in (0, 3010):
-            return False, t(self.langue, "echec", nom="DISM", code=code) + "\n" + sortie
+            self.rapport = f"===== DISM /StartComponentCleanup =====\n{sortie}"
+            return False, self._echec_dism("StartComponentCleanup", code, sortie)
         gain = max(0, shutil.disk_usage(disque).free - avant)
         suite = t(self.langue, "redemarrage") + "\n" if code == 3010 else ""
         resume = t(self.langue, "winsxs_gain", taille=taille_lisible(gain, self.langue))
@@ -710,8 +777,12 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         self.rapport = f"===== SFC (code {code}) =====\n{sortie}"
         if ok:
             return ok, t(self.langue, cle)
-        return ok, "\n".join([t(self.langue, cle),
-                              t(self.langue, "termine", nom="SFC", code=code), sortie])
+        lignes = [t(self.langue, cle)]
+        if cle == "sfc_inconnu":  # rien à expliquer : la réponse de SFC reste visible
+            lignes.append(sortie)
+        if code != 0:
+            lignes.append(t(self.langue, "dism_code", code=code & 0xFFFFFFFF))
+        return ok, "\n".join(lignes)
 
     def create_restore_point(self):
         script = ("$ErrorActionPreference='Stop'; "

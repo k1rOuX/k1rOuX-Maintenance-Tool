@@ -43,7 +43,7 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 |Flush DNS cache|`ipconfig /flushdns`|
 |CHKDSK|Scans `C:` without restarting (`chkdsk C: /scan`)|
 |Windows components|Removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall. Not part of full maintenance|
-|DISM|Checks and repairs the Windows image|
+|DISM|Checks the Windows image and repairs it only if needed|
 |SFC|Checks system files|
 
 Each step can also be run on its own. **Stop after current step** does not interrupt the operation in progress.

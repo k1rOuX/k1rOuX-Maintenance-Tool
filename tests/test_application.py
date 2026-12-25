@@ -174,6 +174,15 @@ class SfcComplet(unittest.TestCase):
         self.verifier("sfc_inconnu", False, True, message=self.AUCUNE, code=1)
         self.verifier("sfc_impossible", False, False, journal=sain, message=self.ECHEC)
 
+    def test_echec_sans_code_zero(self):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
+        perdu = ligne_sr('Cannot repair member file "a.dll"')
+        with mock.patch.object(coeur, "_executer", return_value=(0, "texte brut")), \
+                mock.patch.object(core, "lire_depuis", return_value=(perdu, False)):
+            texte = coeur.run_sfc()[1]
+        self.assertEqual(texte, langues.t("fr", "sfc_non_repare"))
+        self.assertIn("texte brut", coeur.rapport)
+
     def test_journal_et_console(self):
         repare = ligne_sr('Repairing corrupted file "a.dll" from store') + ligne_sr("Repair complete")
         perdu = ligne_sr('Cannot repair member file "a.dll"')
@@ -357,6 +366,54 @@ class CodesArret(unittest.TestCase):
         self.assertEqual(codes_arret.extraire(41, "292"), 0x124)
         self.assertIsNone(codes_arret.extraire(41, "0"))
         self.assertIsNone(codes_arret.extraire(1001, "autre chose"))
+
+
+class Dism(unittest.TestCase):
+    SAIN = "No component store corruption detected.\nThe operation completed successfully."
+    ABIME = "The component store is repairable.\nThe operation completed successfully."
+
+    def lancer(self, *reponses):
+        journal = []
+        coeur = core.CoreMaintenance(log=journal.append, progress=lambda *_: None, langue="fr")
+        with mock.patch.object(coeur, "_executer", side_effect=list(reponses)) as executer:
+            succes, message = coeur.run_dism()
+        etapes = [a[0][0][-1] for a in executer.call_args_list]
+        return succes, message, etapes, coeur
+
+    def test_image_saine_sans_reparation(self):
+        succes, message, etapes, coeur = self.lancer((0, self.SAIN), (0, self.SAIN))
+        self.assertTrue(succes)
+        self.assertEqual(etapes, ["/CheckHealth", "/ScanHealth"])
+        self.assertIn("aucune réparation", message)
+        self.assertNotIn("code", message)
+        self.assertIn("ScanHealth", coeur.rapport)
+
+    def test_reparation_si_corruption_ou_doute(self):
+        for scan, attendu in ((self.ABIME, "réparée"), ("réponse inattendue", "terminées")):
+            succes, message, etapes, _ = self.lancer((0, self.SAIN), (0, scan), (0, "ok"))
+            self.assertEqual(etapes[-1], "/RestoreHealth")
+            self.assertIn(attendu, message)
+        self.assertEqual(len(self.lancer((0, self.ABIME), (0, self.SAIN), (0, "ok"))[2]), 3)
+
+    def test_echec_explique(self):
+        succes, message, _, coeur = self.lancer(
+            (0, self.SAIN), (0, self.ABIME), (0x800F081F - 2 ** 32, "brut"))
+        self.assertFalse(succes)
+        self.assertIn("introuvables", message)
+        self.assertIn("0x800F081F", message)
+        self.assertNotIn("brut", message)
+        self.assertIn("brut", coeur.rapport)
+
+    def test_erreur_inconnue_garde_le_message_de_dism(self):
+        sortie = "Version : 10.0.1.1\nErreur : 87\nParamètre incorrect.\nVoir C:\\dism.log"
+        message = self.lancer((87, sortie))[1]
+        self.assertIn("Paramètre incorrect.", message)
+        self.assertNotIn("10.0.1.1", message)
+        self.assertIn("Code : 87", message)
+
+    def test_verdict_apres_la_barre(self):
+        ligne = "[==========================100.0%==========================] " + self.SAIN
+        self.assertEqual(core.etat_magasin(core.BARRE_DISM.sub("", ligne).strip()), "sain")
 
 
 class Composants(unittest.TestCase):
