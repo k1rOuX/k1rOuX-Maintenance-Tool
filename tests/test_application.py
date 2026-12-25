@@ -527,6 +527,35 @@ class SecondAvis(unittest.TestCase):
             self.assertEqual(demarrage.lire_memoire(), {"a": 1})
 
 
+class DetailsDemarrage(unittest.TestCase):
+    def test_tache_sans_commande_montre_le_composant(self):
+        element = {"type": "tache", "nom": "KeyPreGenTask", "chemin": "\\Microsoft\\",
+                   "fichier": "", "editeur": "", "actif": True}
+        with tempfile.TemporaryDirectory() as dossier:
+            bibliotheque = os.path.join(dossier, "ngc.dll")
+            open(bibliotheque, "w").close()
+            with mock.patch.object(demarrage, "interroger", side_effect=[
+                    {"description": "Clé", "commande": " ", "classe": "{X}"},
+                    {"etat": "Valid", "sujet": "CN=Microsoft Windows, O=Microsoft"}]), \
+                    mock.patch.object(demarrage, "composant", return_value=bibliotheque):
+                infos, fichier = demarrage.details(element)
+            self.assertEqual(fichier, bibliotheque)
+        self.assertEqual(infos["signature"], ("Microsoft Windows", True))
+        self.assertEqual(infos["emplacement"], "\\Microsoft\\KeyPreGenTask")
+        texte = demarrage.texte_details(element, infos, "fr")
+        self.assertIn("Valide — Microsoft Windows", texte)
+        self.assertIn("{X}", texte)
+
+    def test_informations_absentes(self):
+        element = {"type": "service", "nom": "Inconnu", "fichier": "", "editeur": "",
+                   "actif": False}
+        with mock.patch.object(demarrage, "interroger", return_value={}), \
+                mock.patch.object(demarrage, "valeurs", return_value={}):
+            infos, fichier = demarrage.details(element)
+        self.assertEqual(fichier, "")
+        self.assertIn("Introuvable", demarrage.texte_details(element, infos, "fr"))
+
+
 class Composants(unittest.TestCase):
     def commande(self, selection):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")

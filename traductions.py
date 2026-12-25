@@ -713,3 +713,33 @@ for ligne in TABLE_22.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.32
+TABLE_23 = r"""
+details~Détails~Details~Details~Подробности~详细信息~詳細~التفاصيل~Detalles~Detalhes~Dettagli~Szczegóły~자세히
+ouvrir_dossier~Ouvrir le dossier~Open folder~Ordner öffnen~Открыть папку~打开文件夹~フォルダーを開く~فتح المجلد~Abrir carpeta~Abrir pasta~Apri cartella~Otwórz folder~폴더 열기
+chercher_web~Rechercher sur le Web~Search the web~Im Web suchen~Искать в Интернете~在网上搜索~Web で検索~البحث على الويب~Buscar en la Web~Pesquisar na Web~Cerca sul Web~Szukaj w sieci~웹에서 검색
+det_nom~Nom :~Name:~Name:~Имя:~名称：~名前：~الاسم:~Nombre:~Nome:~Nome:~Nazwa:~이름:
+det_description~Description :~Description:~Beschreibung:~Описание:~说明：~説明：~الوصف:~Descripción:~Descrição:~Descrizione:~Opis:~설명:
+det_produit~Description du fichier :~File description:~Dateibeschreibung:~Описание файла:~文件说明：~ファイルの説明：~وصف الملف:~Descripción del archivo:~Descrição do ficheiro:~Descrizione del file:~Opis pliku:~파일 설명:
+det_editeur~Éditeur :~Publisher:~Herausgeber:~Издатель:~发布者：~発行元：~الناشر:~Editor:~Editor:~Autore:~Wydawca:~게시자:
+det_signature~Signature numérique :~Digital signature:~Digitale Signatur:~Цифровая подпись:~数字签名：~デジタル署名：~التوقيع الرقمي:~Firma digital:~Assinatura digital:~Firma digitale:~Podpis cyfrowy:~디지털 서명:
+sig_valide~Valide — {s}~Valid — {s}~Gültig — {s}~Действительна — {s}~有效 — {s}~有効 — {s}~صالح — {s}~Válida — {s}~Válida — {s}~Valida — {s}~Prawidłowy — {s}~유효 — {s}
+sig_absente~Absente ou non valide~Missing or not valid~Fehlt oder ungültig~Отсутствует или недействительна~缺失或无效~なし、または無効~مفقود أو غير صالح~Ausente o no válida~Ausente ou inválida~Assente o non valida~Brak lub nieprawidłowy~없거나 유효하지 않음
+det_source~Source :~Source:~Quelle:~Источник:~来源：~ソース：~المصدر:~Origen:~Origem:~Origine:~Źródło:~출처:
+det_etat~État :~Status:~Status:~Состояние:~状态：~状態：~الحالة:~Estado:~Estado:~Stato:~Stan:~상태:
+det_actif~Activé~Enabled~Aktiviert~Включено~已启用~有効~مفعّل~Activado~Ativado~Attivato~Włączony~사용
+det_inactif~Désactivé~Disabled~Deaktiviert~Отключено~已禁用~無効~معطّل~Desactivado~Desativado~Disattivato~Wyłączony~사용 안 함
+det_emplacement~Déclaré dans :~Declared in:~Eingetragen in:~Зарегистрировано в:~登记位置：~登録場所：~مسجّل في:~Declarado en:~Declarado em:~Dichiarato in:~Zarejestrowano w:~등록 위치:
+det_composant~Composant Windows appelé :~Windows component called:~Aufgerufene Windows-Komponente:~Вызываемый компонент Windows:~调用的 Windows 组件：~呼び出される Windows コンポーネント：~مكوّن Windows المستدعى:~Componente de Windows llamado:~Componente do Windows chamado:~Componente di Windows richiamato:~Wywoływany składnik systemu Windows:~호출하는 Windows 구성 요소:
+det_commande~Commande :~Command:~Befehl:~Команда:~命令：~コマンド：~الأمر:~Comando:~Comando:~Comando:~Polecenie:~명령:
+det_bibliotheque~Bibliothèque du service :~Service library:~Dienstbibliothek:~Библиотека службы:~服务库：~サービスのライブラリ：~مكتبة الخدمة:~Biblioteca del servicio:~Biblioteca do serviço:~Libreria del servizio:~Biblioteka usługi:~서비스 라이브러리:
+det_fichier~Fichier ou dossier :~File or folder:~Datei oder Ordner:~Файл или папка:~文件或文件夹：~ファイルまたはフォルダー：~الملف أو المجلد:~Archivo o carpeta:~Ficheiro ou pasta:~File o cartella:~Plik lub folder:~파일 또는 폴더:
+det_introuvable~Introuvable~Not found~Nicht gefunden~Не найдено~未找到~見つかりません~غير موجود~No encontrado~Não encontrado~Non trovato~Nie znaleziono~찾을 수 없음
+"""
+for ligne in TABLE_23.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

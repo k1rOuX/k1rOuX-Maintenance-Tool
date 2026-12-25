@@ -3,12 +3,16 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote_plus
 
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
-from PyQt5.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
-                             QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+from PyQt5.QtCore import Qt, QThread, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel,
+                             QMessageBox, QPushButton, QTextEdit, QTreeWidget,
+                             QTreeWidgetItem, QVBoxLayout)
 try:
     import winreg
 except ImportError:  # hors Windows
@@ -59,8 +63,8 @@ def executable(commande):
     return (m.group(1) or m.group(2)) if m else texte
 
 
-def editeur(chemin):
-    """Nom de société inscrit dans le fichier (information déclarative, non vérifiée)."""
+def editeur(chemin, champ="CompanyName"):
+    """Texte inscrit dans le fichier (information déclarative, non vérifiée)."""
     try:
         version = ctypes.windll.version
         taille = version.GetFileVersionInfoSizeW(chemin, None)
@@ -73,7 +77,7 @@ def editeur(chemin):
                                       ctypes.byref(ptr), ctypes.byref(n)) or not n.value:
             return ""
         lang, page = (ctypes.c_ushort * 2).from_address(ptr.value)
-        if not version.VerQueryValueW(tampon, f"\\StringFileInfo\\{lang:04x}{page:04x}\\CompanyName",
+        if not version.VerQueryValueW(tampon, f"\\StringFileInfo\\{lang:04x}{page:04x}\\{champ}",
                                       ctypes.byref(ptr), ctypes.byref(n)) or not n.value:
             return ""
         return ctypes.wstring_at(ptr.value).strip()
@@ -258,6 +262,172 @@ def annuler():
     return erreurs
 
 
+def fichier_reel(commande):
+    """Chemin du fichier lancé, ou "" s'il est introuvable."""
+    fichier = executable(commande)
+    if fichier and not os.path.isabs(fichier):
+        fichier = shutil.which(fichier) or ""
+    return fichier if fichier and os.path.exists(fichier) else ""
+
+
+def texte_indirect(texte):
+    """Traduit les renvois « $(@fichier.dll,-101) » employés par Windows."""
+    renvoi = re.match(r"\$\((@.+)\)$|(@.+,-\d+.*)$", texte)
+    if renvoi:
+        try:
+            tampon = ctypes.create_unicode_buffer(1024)
+            source = os.path.expandvars(renvoi.group(1) or renvoi.group(2))
+            if ctypes.windll.shlwapi.SHLoadIndirectString(source, tampon, 1024, None) == 0:
+                return tampon.value
+        except (AttributeError, OSError):
+            pass
+    return texte
+
+
+def composant(classe):
+    """Fichier d'une tâche sans commande : elle appelle un composant de Windows."""
+    for serveur in ("InprocServer32", "LocalServer32"):
+        chemin = valeurs("HKLM", rf"Software\Classes\CLSID\{classe}\{serveur}").get("")
+        if chemin:
+            return str(chemin)
+    return ""
+
+
+LECTURE_TACHE = ("$t=Get-ScheduledTask -TaskName $env:TN -TaskPath $env:TP; $a=$t.Actions[0]; "
+                 "ConvertTo-Json -Compress @{description=\"$($t.Description)\"; "
+                 "commande=\"$($a.Execute) $($a.Arguments)\"; classe=\"$($a.ClassId)\"}")
+LECTURE_SERVICE = ("$s=Get-CimInstance Win32_Service | Where-Object Name -eq $env:N; "
+                   "ConvertTo-Json -Compress @{titre=\"$($s.DisplayName)\"; "
+                   "description=\"$($s.Description)\"}")
+LECTURE_STORE = ("$p=Get-AppxPackage | Where-Object PackageFamilyName -eq $env:P | "
+                 "Select-Object -First 1; ConvertTo-Json -Compress @{titre=\"$($p.Name)\"; "
+                 "dossier=\"$($p.InstallLocation)\"; editeur=\"$($p.Publisher)\"}")
+LECTURE_RACCOURCI = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:F); "
+                     "ConvertTo-Json -Compress @{cible=\"$($l.TargetPath)\"; "
+                     "arguments=\"$($l.Arguments)\"}")
+LECTURE_SIGNATURE = ("$s=Get-AuthenticodeSignature -LiteralPath $env:F; ConvertTo-Json -Compress "
+                     "@{etat=\"$($s.Status)\"; sujet=\"$($s.SignerCertificate.Subject)\"}")
+
+
+def interroger(script, **variables):
+    try:
+        return json.loads(powershell(script, **variables) or "{}")
+    except (OSError, ValueError):  # une information manquante n'empêche pas les autres
+        return {}
+
+
+def details(e):
+    """Lecture seule, sans rien exécuter. Retourne (informations, fichier ou dossier)."""
+    infos = {"editeur": e["editeur"]}
+    commande, cible = e["fichier"], ""
+    if e["type"] == "tache":
+        lu = interroger(LECTURE_TACHE, TN=e["nom"], TP=e["chemin"])
+        infos["emplacement"] = e["chemin"] + e["nom"]
+        infos["description"] = texte_indirect(lu.get("description", ""))
+        commande = lu.get("commande", "").strip() or commande
+        if not commande.strip() and lu.get("classe"):
+            commande = composant(lu["classe"])
+            infos["composant"] = lu["classe"]
+    elif e["type"] == "service":
+        lu = interroger(LECTURE_SERVICE, N=e["nom"])
+        base = rf"SYSTEM\CurrentControlSet\Services\{e['nom']}"
+        infos["emplacement"] = "HKLM\\" + base
+        infos["description"] = "\n".join(filter(None, (lu.get("titre"), lu.get("description"))))
+        # plusieurs services partagent svchost.exe : la bibliothèque les distingue
+        bibliotheque = (valeurs("HKLM", base + r"\Parameters").get("ServiceDll")
+                        or valeurs("HKLM", base).get("ServiceDll"))
+        if bibliotheque:
+            infos["bibliotheque"] = os.path.expandvars(str(bibliotheque))
+            cible = fichier_reel(bibliotheque)
+    elif e["type"] == "store":
+        paquet = e["chemin"][len(STORE) + 1:].split("\\")[0]
+        lu = interroger(LECTURE_STORE, P=paquet)
+        infos["emplacement"] = paquet
+        infos["description"] = lu.get("titre", "")
+        infos["editeur"] = lu.get("editeur") or e["editeur"]
+        cible, commande = lu.get("dossier", ""), ""
+    elif e.get("sous") == "StartupFolder":
+        infos["emplacement"] = e["fichier"]
+        if e["fichier"].lower().endswith(".lnk"):
+            lu = interroger(LECTURE_RACCOURCI, F=e["fichier"])
+            if lu.get("cible"):
+                commande = f'"{lu["cible"]}" {lu.get("arguments", "")}'.strip()
+    elif e.get("ruche"):
+        base = e.get("chemin") or (CV32 if e.get("sous") == "Run32" else CV) + r"\Run"
+        infos["emplacement"] = f"{e['ruche']}\\{base}"
+    infos["commande"] = commande
+    fichier = cible or fichier_reel(commande)
+    if os.path.isfile(fichier):
+        infos["fichier"] = fichier
+        infos["produit"] = editeur(fichier, "FileDescription")
+        infos["editeur"] = infos["editeur"] or editeur(fichier)
+        signature = interroger(LECTURE_SIGNATURE, F=fichier)
+        if signature:
+            nom = re.search(r'CN=("[^"]+"|[^,]+)', signature.get("sujet", ""))
+            infos["signature"] = (nom.group(1).strip('"') if nom else "",
+                                  signature.get("etat") == "Valid")
+    elif os.path.isdir(fichier):
+        infos["fichier"] = fichier
+    return infos, fichier
+
+
+def montrer_dans_explorateur(chemin):
+    """Ouvre le dossier et sélectionne le fichier, sans jamais le lancer."""
+    explorateur = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe")
+    option = "/select," if os.path.isfile(chemin) else ""
+    subprocess.Popen(f'"{explorateur}" {option}"{chemin}"')
+
+
+def texte_details(e, infos, langue):
+    lignes = [("det_nom", e["nom"]), ("det_description", infos.get("description", "")),
+              ("det_produit", infos.get("produit", "")), ("det_editeur", infos.get("editeur", ""))]
+    if "signature" in infos:
+        signataire, valide = infos["signature"]
+        lignes.append(("det_signature", t(langue, "sig_valide", s=signataire)
+                       if valide else t(langue, "sig_absente")))
+    lignes += [("det_source", t(langue, "src_" + e["type"])),
+               ("det_etat", t(langue, "det_actif" if e["actif"] else "det_inactif")),
+               ("det_emplacement", infos.get("emplacement", "")),
+               ("det_composant", infos.get("composant", "")),
+               ("det_commande", infos.get("commande", "")),
+               ("det_bibliotheque", infos.get("bibliotheque", "")),
+               ("det_fichier", infos.get("fichier") or t(langue, "det_introuvable"))]
+    return "\n\n".join(f"{t(langue, cle_texte)}\n{valeur}"
+                       for cle_texte, valeur in lignes if valeur)
+
+
+class FenetreDetails(QDialog):
+    def __init__(self, parent, langue, e):
+        super().__init__(parent)
+        self.setWindowTitle(f"{t(langue, 'details')} — {e['nom']}")
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        self.resize(720, 480)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            infos, self.fichier = details(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        disposition = QVBoxLayout(self)
+        zone = QTextEdit()
+        zone.setReadOnly(True)
+        zone.setPlainText(texte_details(e, infos, langue))
+        disposition.addWidget(zone)
+        # seuls le nom et le nom du fichier partent dans la recherche, jamais le chemin
+        recherche = " ".join(filter(None, (e["nom"], os.path.basename(self.fichier))))
+        bas = QHBoxLayout()
+        for texte, action in (
+                ("ouvrir_dossier", lambda: montrer_dans_explorateur(self.fichier)),
+                ("chercher_web", lambda: QDesktopServices.openUrl(QUrl(
+                    "https://www.google.com/search?q=" + quote_plus(recherche)))),
+                ("fermer", self.reject)):
+            b = QPushButton(t(langue, texte))
+            b.setAutoDefault(False)
+            b.clicked.connect(action)
+            b.setEnabled(texte != "ouvrir_dossier" or bool(self.fichier))
+            bas.addWidget(b)
+        disposition.addLayout(bas)
+
+
 class Analyse(QThread):
     fini = pyqtSignal(list, list)
 
@@ -285,6 +455,8 @@ class FenetreDemarrage(QDialog):
         self.arbre.setRootIsDecorated(False)
         self.arbre.setHeaderLabels(t(langue, "colonnes").split("|"))
         self.arbre.setSortingEnabled(True)
+        self.arbre.itemDoubleClicked.connect(lambda *_: self.voir_details())
+        self.arbre.itemSelectionChanged.connect(self.selection_changee)
         layout.addWidget(self.arbre)
         bas = QHBoxLayout()
         self.boutons = []
@@ -294,6 +466,10 @@ class FenetreDemarrage(QDialog):
             b.clicked.connect(action)
             bas.addWidget(b)
             self.boutons.append(b)
+        self.bouton_details = QPushButton(t(langue, "details"))
+        self.bouton_details.clicked.connect(self.voir_details)
+        self.bouton_details.setEnabled(False)
+        bas.insertWidget(0, self.bouton_details)
         layout.addLayout(bas)
         self.analyse = Analyse()
         self.analyse.fini.connect(self.remplir)
@@ -328,6 +504,18 @@ class FenetreDemarrage(QDialog):
                           if erreurs else t(self.langue, "aide_fenetre"))
         for b in self.boutons[:3]:
             b.setEnabled(True)
+
+    def element_selectionne(self):
+        choix = self.arbre.selectedItems()
+        return next((e for ligne, e in self.lignes if choix and ligne is choix[0]), None)
+
+    def selection_changee(self):
+        self.bouton_details.setEnabled(self.element_selectionne() is not None)
+
+    def voir_details(self):
+        e = self.element_selectionne()
+        if e:
+            FenetreDetails(self, self.langue, e).exec_()
 
     def filtrer(self):
         for ligne, e in self.lignes:

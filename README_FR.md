@@ -78,6 +78,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 - Décochez un élément, puis cliquez sur **Appliquer**. Le changement se vérifie après redémarrage.
 - **Annuler mes changements** rétablit l'état d'origine.
+- **Détails** (ou double-clic) : description, éditeur, signature numérique, emplacement de la déclaration et fichier lancé. **Ouvrir le dossier** montre ce fichier sans l'exécuter ; **Rechercher sur le Web** envoie seulement le nom de l'élément et du fichier.
 - Le signe ⚠️ indique un logiciel de sécurité ou un pilote probable. Un élément sans ce signe peut aussi être important.
 - La détection ne couvre pas tout (pilotes, extensions de l'Explorateur). L'outil Autoruns de Microsoft Sysinternals est plus complet.
 

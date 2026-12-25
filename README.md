@@ -78,6 +78,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 
 * Untick an item, then click **Apply**. Restart to check the change.
 * **Undo my changes** restores the original state.
+* **Details** (or double-click): description, publisher, digital signature, where the item is declared and the file it launches. **Open folder** shows that file without running it; **Search the web** sends only the item name and file name.
 * The ⚠️ sign indicates likely security software or a driver. An item without this sign may also be important.
 * Detection does not cover everything (drivers, Explorer extensions). Microsoft Sysinternals Autoruns is more complete.
 
