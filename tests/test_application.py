@@ -254,6 +254,9 @@ class ArretEtErreurWinget(unittest.TestCase):
 
 
 class TableauDeBord(unittest.TestCase):
+    def test_resultat_de_mise_a_jour_sur_sa_tuile(self):
+        self.assertEqual(tableau.TUILES["upgrade"], "updates")
+
     def test_jamais_vert_sans_analyse(self):
         self.assertIsNone(tableau.role_couleur(None))
         self.assertEqual(tableau.valeur("fr", None), "Non vérifié")
@@ -273,6 +276,32 @@ class TableauDeBord(unittest.TestCase):
             with mock.patch.object(coeur, "_powershell", return_value=(code, sortie)):
                 coeur.device_problems()
             self.assertEqual(coeur.etat, attendu, sortie)
+
+
+class JournalEpure(unittest.TestCase):
+    def test_sfc_sain_sans_texte_brut(self):
+        journal = []
+        coeur = core.CoreMaintenance(log=journal.append, langue="fr")
+        brut = "Début de l'analyse du système."
+        with mock.patch.object(coeur, "_executer", return_value=(0, brut)), \
+                mock.patch.object(core, "lire_depuis", return_value=(Sfc.SAIN, False)):
+            _, message = coeur.run_sfc()
+        self.assertEqual(message, langues.t("fr", "sfc_ok"))
+        self.assertIn(brut, coeur.rapport)  # conservé dans le journal enregistré
+
+    def test_echec_winget_explique_sans_texte_brut(self):
+        journal = []
+        coeur = core.CoreMaintenance(log=journal.append, langue="en")
+        coeur.selection = {"namazso.PawnIO"}
+        brut = "Utilisez la méthode fournie par l’éditeur pour mettre à niveau ce package."
+        liste = TableauxWinget.FRANCAIS
+        with mock.patch.object(coeur, "_winget",
+                               side_effect=[(0, liste), (1, [brut]), (0, liste)]):
+            coeur.update_all()
+        texte = "\n".join(journal)
+        self.assertIn(langues.t("en", "conseil_editeur"), texte)
+        self.assertNotIn(brut, texte)
+        self.assertIn(brut, coeur.rapport)
 
 
 class EspaceDisque(unittest.TestCase):
@@ -392,7 +421,7 @@ class Traductions(unittest.TestCase):
                 "maj_verifier", "conseil_redemarrer", "conseil_fermer", "conseil_en_cours",
                 "conseil_disque", "space_refus", "space_partiel", "past_disques", "past_libre",
                 "past_erreurs", "past_pilotes", "past_ok", "past_verifier", "past_non",
-                "past_aide", "past_periode", "maj_sans_selection"]
+                "past_aide", "past_periode", "maj_sans_selection", "dns_ok", "conseil_editeur"]
         cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
         for cle in cles:
             attendus = champs(langues.TEXTES[cle][0])

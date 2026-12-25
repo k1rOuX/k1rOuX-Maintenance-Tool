@@ -158,6 +158,7 @@ CONSEILS = (
     (r"technologie d.installation|install(ation|er)? technology", "conseil_technologie"),
     (r"hachage[^\n]*ne correspond pas|hash does not match", "conseil_hachage"),
     (r"(code de sortie|exit code)\s*:\s*183\b", "conseil_183"),
+    (r"méthode fournie par l.éditeur|method provided by the publisher", "conseil_editeur"),
 )
 
 
@@ -207,10 +208,8 @@ class CoreMaintenance(Diagnostic):
     def _taille(self, octets):
         return taille_lisible(octets, self.langue)
 
-    def _executer(self, commande, encodage="oem", entree=None, afficher=True, limite=2000):
+    def _executer(self, commande, encodage="oem", entree=None, limite=2000):
         """Lance une commande, suit sa progression, retourne (code, sortie)."""
-        if afficher:
-            self.log(t(self.langue, "commande", c=subprocess.list2cmdline(commande)))
         decodeur = codecs.getincrementaldecoder(encodage)(errors="replace")
         sortie = ""
         # Pas de timeout : interrompre DISM ou SFC en pleine réparation est risqué.
@@ -330,7 +329,7 @@ class CoreMaintenance(Diagnostic):
 
     def flush_dns(self):
         code, sortie = self._executer(["ipconfig", "/flushdns"])
-        return code == 0, sortie
+        return code == 0, t(self.langue, "dns_ok") if code == 0 else sortie
 
     def check_disks(self):
         script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
@@ -338,7 +337,7 @@ Get-PhysicalDisk | ForEach-Object { $c = $null
 try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
 '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $_.FriendlyName,$_.MediaType,[math]::Round($_.Size/1GB),$_.HealthStatus,$c.Temperature,$c.Wear,$c.PowerOnHours,$_.DeviceId,$_.LogicalSectorSize }"""
         code, sortie = self._executer(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], "utf-8-sig", afficher=False)
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], "utf-8-sig")
         disques = [l.split("|") for l in sortie.splitlines() if l.count("|") == 8]
         if code != 0 or not disques:
             return False, t(self.langue, "disque_inconnu") + "\n" + sortie
@@ -416,7 +415,7 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
 """
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            "utf-8-sig", afficher=False, limite=8000)
+            "utf-8-sig", limite=8000)
         donnees = {}
         for ligne in sortie.splitlines():
             cle, sep, valeur = ligne.partition("|")
@@ -458,7 +457,7 @@ try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile @d -ErrorAction 
 catch { "dns|www.microsoft.com|0|-1" }"""
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            "utf-8-sig", afficher=False)
+            "utf-8-sig")
         mesures = {p[0]: p[1:] for p in (l.split("|") for l in sortie.splitlines())
                    if len(p) == 4}
         if "net" not in mesures or "dns" not in mesures:
@@ -549,8 +548,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
     def _winget(self, *options):
         code, sortie = self._executer(
             ["winget", "upgrade", *options, "--accept-source-agreements"],
-            "utf-8", limite=20000,
-            afficher="--all" in options)
+            "utf-8", limite=20000)
         # retire les animations de progression de winget
         lignes = [l for l in sortie.splitlines()
                   if len(l) > 1 and "█" not in l and "▒" not in l]
@@ -637,10 +635,11 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 raison = sortie[-1] if sortie else f"code {code & 0xFFFFFFFF:#010x}"
                 texte = "\n".join(sortie)
                 cle_code = CONSEILS_CODES.get(resultat)
-                conseil = "\n💡 " + t(self.langue, cle_code) if cle_code else next(
-                    ("\n💡 " + t(self.langue, cle) for motif, cle in CONSEILS
-                     if re.search(motif, texte, re.IGNORECASE)), "")
-                self.log(f"❌ {nom}  ({duree})\n{raison}{conseil}")
+                cle = cle_code or next((c for motif, c in CONSEILS
+                                        if re.search(motif, texte, re.IGNORECASE)), None)
+                # le texte de winget reste dans le journal enregistré
+                detail = "💡 " + t(self.langue, cle) if cle else raison
+                self.log(f"❌ {nom}  ({duree})\n{detail}")
 
         self.rapport = "\n".join(journal)
         probables = self._disparus(identifiants_echecs)
@@ -675,8 +674,8 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             if code not in (0, 3010):  # 3010 = réussi, redémarrage requis
                 return False, t(self.langue, "echec", nom=f"DISM {etape}", code=code) + "\n" + sortie
             self.log(t(self.langue, "termine", nom=f"DISM {etape}", code=code))
-        suite = t(self.langue, "redemarrage") + "\n" if code == 3010 else ""
-        return True, suite + sortie
+        self.rapport = "===== DISM /RestoreHealth =====\n" + sortie
+        return True, t(self.langue, "redemarrage") if code == 3010 else ""
 
     def clean_components(self):
         """Nettoie WinSxS ; /ResetBase seulement si l'utilisateur l'a explicitement coché."""
@@ -686,7 +685,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         disque = os.environ.get("SystemDrive", "C:") + os.sep
         avant = shutil.disk_usage(disque).free
         self.progress(0)
-        code, sortie = self._executer(commande, afficher=False)
+        code, sortie = self._executer(commande)
         if code not in (0, 3010):
             return False, t(self.langue, "echec", nom="DISM", code=code) + "\n" + sortie
         gain = max(0, shutil.disk_usage(disque).free - avant)
@@ -708,6 +707,9 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             cle = "sfc_inconnu"
         self.partiel = cle == "sfc_inconnu"  # affiché ⚠️, jamais « tout va bien »
         ok = cle in ("sfc_ok", "sfc_repare")
+        self.rapport = f"===== SFC (code {code}) =====\n{sortie}"
+        if ok:
+            return ok, t(self.langue, cle)
         return ok, "\n".join([t(self.langue, cle),
                               t(self.langue, "termine", nom="SFC", code=code), sortie])
 
@@ -716,7 +718,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                   "Checkpoint-Computer -Description 'Maintenance Windows' "
                   "-RestorePointType MODIFY_SETTINGS")
         code, sortie = self._executer(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], afficher=False)
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
         if code != 0:
             return False, t(self.langue, "point_non", code=code) + "\n" + sortie
         # Windows n'en crée qu'un par 24 h par défaut et affiche alors un avertissement

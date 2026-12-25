@@ -649,3 +649,14 @@ for ligne in TABLE_18.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.29.2 : journal sans texte brut
+TABLE_19 = r"""
+dns_ok~Cache DNS vidé.~DNS cache flushed.~DNS-Cache geleert.~Кэш DNS очищен.~DNS 缓存已清除。~DNSキャッシュを消去しました。~تم مسح ذاكرة DNS المؤقتة.~Caché DNS vaciada.~Cache DNS limpo.~Cache DNS svuotata.~Wyczyszczono pamięć podręczną DNS.~DNS 캐시를 비웠습니다.
+conseil_editeur~Winget ne peut pas le mettre à jour : utilisez l'outil de mise à jour de l'éditeur.~Winget cannot update it: use the publisher's own updater.~Winget kann es nicht aktualisieren: Nutzen Sie den Updater des Herstellers.~Winget не может его обновить: используйте средство обновления издателя.~Winget 无法更新此软件：请使用发布者提供的更新方式。~Wingetでは更新できません。発行元の更新ツールを使ってください。~لا يستطيع Winget تحديثه: استخدم أداة التحديث الخاصة بالناشر.~Winget no puede actualizarlo: use el actualizador del editor.~O Winget não consegue atualizá-lo: use o atualizador do fabricante.~Winget non può aggiornarlo: usa lo strumento di aggiornamento dell'editore.~Winget nie może go zaktualizować: użyj aktualizatora wydawcy.~Winget으로는 업데이트할 수 없습니다. 게시자의 업데이트 도구를 사용하세요.
+"""
+for ligne in TABLE_19.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

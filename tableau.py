@@ -6,6 +6,8 @@ from langues import t
 CASES = ("disks", "space", "events", "drivers")
 TITRES = {"disks": "past_disques", "space": "past_libre",
           "events": "past_erreurs", "drivers": "past_pilotes"}
+# actions sans tuile : leur résultat s'affiche sur celle de l'analyse d'origine
+TUILES = {"purge": "clean", "upgrade": "updates"}
 SAIN = 0  # vert ; l'absence d'état (None) reste grise : rien n'est supposé
 
 

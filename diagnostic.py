@@ -71,7 +71,7 @@ class Diagnostic:
         return self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command",
              "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n" + script],
-            "utf-8-sig", afficher=False, limite=100_000)
+            "utf-8-sig", limite=100_000)
 
     # ---------- erreurs récentes ----------
 
@@ -196,7 +196,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
     def _processus(self):
         """Liste des processus en cours, ou None si elle n'a pas pu être lue."""
         code, sortie = self._executer(["tasklist", "/FO", "CSV", "/NH"],
-                                      afficher=False, limite=1_000_000)
+                                       limite=1_000_000)
         return sortie.lower() if code == 0 else None
 
     def _blocage(self, cle, processus=None):
@@ -264,7 +264,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                                + lignes)
 
     def _service(self, *arguments):
-        return self._executer(list(arguments), afficher=False)
+        return self._executer(list(arguments))
 
     def purge_caches(self):
         """Vide les catégories cochées (self.selection)."""

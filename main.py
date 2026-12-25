@@ -479,7 +479,7 @@ class Worker(QThread):
             core.rapport = ""
         date = f"{datetime.now():%d/%m %H:%M}"
         if cle != "preview":  # un aperçu ne nettoie rien
-            nom_date = "clean" if cle == "purge" else cle
+            nom_date = tableau.TUILES.get(cle, cle)
             preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
         if cle in MAINTENANCE and succes is not False:
             preferences().setValue("maintenance", datetime.now().isoformat())
@@ -1085,8 +1085,6 @@ class MainWindow(QMainWindow):
             role = "erreur"
         elif premiere.startswith("⚠️"):
             role = "alerte"
-        elif premiere.startswith(t(self.langue, "commande", c="")):
-            role = "commande"
         self.ecrire(heure + premiere, role)
         for ligne in details.strip().splitlines():
             if ligne.startswith(("▸", "⬆")):
