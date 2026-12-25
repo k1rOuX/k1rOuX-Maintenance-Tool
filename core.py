@@ -187,7 +187,8 @@ def taille_fichier(chemin):
 def identite_fichier(chemin):
     """Numéro du fichier sur le disque, qui change quand le journal est remplacé."""
     try:
-        return os.stat(chemin).st_ino
+        with open(chemin, "rb") as fichier:
+            return os.fstat(fichier.fileno()).st_ino
     except OSError:
         return 0
 

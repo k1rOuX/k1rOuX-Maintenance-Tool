@@ -491,12 +491,14 @@ class SecondAvis(unittest.TestCase):
     def test_journal_remplace_par_un_plus_grand(self):
         with tempfile.TemporaryDirectory() as dossier:
             chemin = os.path.join(dossier, "CBS.log")
-            with open(chemin, "w") as f:
-                f.write("ancien\n")
+            with open(chemin, "wb") as f:
+                f.write(b"ancien\n")
             debut, identite = core.taille_fichier(chemin), core.identite_fichier(chemin)
+            # le même journal ne doit jamais passer pour remplacé
+            self.assertEqual(core.lire_depuis(chemin, debut, identite), ("", False))
             os.rename(chemin, chemin + ".1")
-            with open(chemin, "w") as f:
-                f.write("nouveau journal plus long\n")
+            with open(chemin, "wb") as f:
+                f.write(b"nouveau journal plus long\n")
             self.assertEqual(core.lire_depuis(chemin, debut, identite),
                              ("nouveau journal plus long\n", True))
 
