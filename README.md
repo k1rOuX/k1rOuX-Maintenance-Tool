@@ -1,4 +1,4 @@
-## k1rOuX Maintenance Tool
+# k1rOuX Maintenance Tool
 
 [![Version](https://img.shields.io/github/v/release/k1rOuX/k1rOuX-Maintenance-Tool?label=version)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/k1rOuX/k1rOuX-Maintenance-Tool)](LICENSE)
@@ -9,19 +9,19 @@
 
 A maintenance application for Windows, written in Python with PyQt5. Author: k1rOuX.
 
-#### Screenshots
+## Screenshots
 
 ![Main window and About box](captures/apropos.png)
 
 ![Settings menu with 12 languages](captures/langues.png)
 
-#### Download
+## Download
 
 Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-256 checksum is in `SHA256.txt`.
 
 **SmartScreen warning:** the `.exe` is not signed yet, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**. Only download it from this repository.
 
-#### Requirements
+## Requirements
 
 * Windows 10 or 11 (the title bar colour requires Windows 11)
 * Administrator rights (requested at startup)
@@ -29,98 +29,100 @@ Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-2
 
 ## Features
 
-#### Full maintenance
+### Full maintenance
 
 The **Full maintenance** button runs the steps ticked in ⚙️ → *Full maintenance steps*, in the order below.
 
 |Step|Purpose|
 |---|---|
 |Disk health|Shows the status of the physical disks|
-|Orphaned entries|Lists registry entries pointing to a program that no longer exists|
 |Restore point|Requests a restore point (System Protection must be enabled; Windows limits how often one is created)|
 |Temp cleanup|Deletes temporary files not modified in the last 24 hours|
 |Empty recycle bin|Permanent deletion, after confirmation|
 |Flush DNS cache|`ipconfig /flushdns`|
 |CHKDSK|Scans `C:` without restarting (`chkdsk C: /scan`)|
-|Windows components|Removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall. Not part of full maintenance|
 |DISM|Checks the Windows image and repairs it only if needed|
 |SFC|Checks system files|
+
+Windows components and orphaned entries are not part of it: see *Tools*.
 
 Each step can also be run on its own. **Stop after current step** does not interrupt the operation in progress.
 
 **DISM and SFC** are mainly useful for corrupted files or strange bugs. They can take a long time. Do not interrupt them: the application blocks closing and automatic sleep while they run. It cannot prevent a forced shutdown or a power cut.
 
-SFC results are read from Windows' log (`CBS.log`), so they are understood whatever the language of Windows: healthy, repaired, not repaired, or unrecognised.
+SFC results are read from Windows' log (`CBS.log`), so they are understood whatever the language of Windows: healthy, repaired, not repaired, waiting for a restart, check impossible, or unrecognised.
+
+DISM scans the image first and only runs the repair (`RestoreHealth`) if corruption is detected or the scan result is not recognised. Common errors are explained along with their code; the raw DISM and SFC output is included in the saved log.
 
 If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first.
 
-#### Tools
+### Tools
 
 * **Network test**: checks the gateway, internet and DNS.
 * **System information**: Windows version, hardware, memory, network and security.
 * **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
 * **Check for updates**: lists `winget` updates, then lets you choose which ones to install.
 * **Startup programs**: lists and disables items launched with Windows.
+* **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
 
-#### Deleting files
+### Deleting files
 
 * Nothing is ticked by default, and confirmation is required.
 * The recycle bin is selected by default. If you untick it, deletion is **permanent**.
 * System folders are not offered. A large file may still be a document or application data: only tick what you recognise.
 
-#### Startup programs
+### Startup programs
 
 * Untick an item, then click **Apply**. Restart to check the change.
 * **Undo my changes** restores the original state.
 * The ⚠️ sign indicates likely security software or a driver. An item without this sign may also be important.
 * Detection does not cover everything (drivers, Explorer extensions). Microsoft Sysinternals Autoruns is more complete.
 
-### Diagnostics and cleanup
+## Diagnostics and cleanup
 
+* **Disk health**: read directly from the drive using the NVMe health log, or for SATA the standard ATA device statistics then SMART attributes. Shows temperature, SSD wear, power-on hours, data written, power cycles, unsafe shutdowns and bad sectors (media errors on NVMe). A value the drive does not provide is omitted or shown as "—"; USB enclosures and RAID modes often hide them.
 * **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days.
 * **Driver problems**: devices reported as faulty or disabled.
 * **Pending restart**: flagged at startup and before DISM or SFC.
 * **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files.
 
-### Report, scheduled maintenance and help
+## Report, scheduled maintenance and help
 
-* **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session.
-* **Disk health**: also shows temperature, SSD wear, power-on hours, power cycles and unsafe shutdowns when the disk provides them.
+* **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session, and opens it.
 * **Cancel scan**: interrupts the disk space analysis.
 * **Scheduled monthly maintenance** (⚙️): temp cleanup and CHKDSK on the 1st of each month at 12:00, if the PC is on and you are signed in. The `.exe` must be in `C:\Program Files`. Disable it before moving or deleting the file.
 * **About** (⚙️): version, README and error log.
 
-`erreurs.log` and `maintenance_auto.log` are stored in `%LOCALAPPDATA%\k1rOuX\`.
+## Comfort
 
-### Comfort
-
-* **Dashboard**: four tiles above the log (disks, free space, Windows errors, drivers), coloured by severity and grey until checked. Click a tile to check again.
+* **Dashboard**: four tiles above the log (disks, free space, Windows errors, drivers), coloured by severity. Free space is read immediately; the other three stay grey until checked. Click a tile to run its check.
 * **Check at startup**: disk health, Windows errors and drivers are checked when the app opens (read-only). Can be turned off in ⚙️.
 * **Custom theme** (⚙️ → Theme → Custom…): pick 12 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
-* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window. Not part of full maintenance.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
-* **Disk health**: read directly from the drive using the NVMe health log, or for SATA the standard ATA device statistics then SMART attributes. Values a drive does not provide are left blank; USB enclosures and RAID modes often hide them.
-* **Status bar**: free space, date of last maintenance (highlighted after 30 days) and pending restart.
+* **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.
 * **Taskbar**: shows the progress of the operation.
-* **HTML report**: opens once saved.
 * **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size.
 * **Side panel**: click a group title to collapse it.
-* **Settings export / import** (⚙️): theme and custom colors, ticked steps, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
+* **Settings export / import** (⚙️): theme and custom colors, ticked steps, notifications, check at startup, log text size, collapsed groups, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
 * **Severity levels**: detected problems are marked 🔴 critical, 🟠 to watch or 🔵 information, with advice.
-* **End alerts**: only for DISM, SFC, updates and operations longer than 60 s. Can be turned off in ⚙️.
+* **End alerts**: only for DISM, SFC, Windows components, updates and operations longer than 60 s. Can be turned off in ⚙️.
 
-### Settings (⚙️)
+## Settings (⚙️)
 
 * **Full maintenance steps**: at the top of the menu.
 * **Language**: French, English, German, Russian, Chinese, Japanese, Arabic, Spanish, Portuguese, Italian, Polish, Korean. On first launch, the Windows language is used, otherwise English.
 * **Theme**: Light, Dark, Brass, Phosphor, Ocean, Violet night, Sepia or CX tribute (matching the logo). On first launch: CX tribute if Windows is in dark mode, Light otherwise.
 * **Notifications**: on or off.
+* **Check at startup**, **new version check** and **monthly maintenance**: on or off.
+* **Export / import settings** and **About**.
 
 Messages returned by Windows tools remain in the system language.
 
 ## Where settings are stored
 
-#### Windows Registry
+### Windows Registry
 
 ```
 HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
@@ -132,6 +134,12 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 |`theme`|`clair` (light), `sombre` (dark), `laiton` (brass), `phosphore` (phosphor), `ocean`, `violet`, `sepia` or `cx`|
 |`notifications`|`oui` (yes) or `non` (no)|
 |`analyse_demarrage`|`oui` (yes) or `non` (no)|
+|`maj_auto`|New version check: `oui` (yes) or `non` (no)|
+|`maj_vue`|Last new version announced|
+|`maintenance`|Date of the last maintenance|
+|`taille_journal`|Log text size|
+|`replie\`|Collapsed groups of the side panel|
+|`perso\`|Custom theme colors|
 |`etape\`|Steps ticked for full maintenance|
 |`dernier\`|Date and result of the last run of each operation|
 |`maj_exclues`|Software unticked in updates|
@@ -139,8 +147,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 
 A value only appears once it has been saved.
 
-Files
----
+### Files
 
 Folder `%LOCALAPPDATA%\k1rOuX\`:
 
@@ -148,15 +155,19 @@ Folder `%LOCALAPPDATA%\k1rOuX\`:
 |---|---|
 |`demarrage_original.json`|Original state of the startup programs you changed. **Do not delete it** if you want to be able to undo.|
 |`coche_*.png`|Checkbox tick images for each theme, recreated by the application|
+|`erreurs.log`|Application errors|
+|`maintenance_auto.log`|Result of the last scheduled maintenance|
+|`sauvegardes_registre\`|Backups made before deleting orphaned entries|
 
-The log is only saved if you click **Save log**, to a location of your choice. It may contain the PC name, local IP address, MAC addresses and file paths: review it before sharing.
+The log is only saved if you click **Save log**, to a location of your choice. It may contain the PC name, local IP address, MAC addresses, file paths and command output: review it before sharing.
 
-Reset
----
+### Reset
 
 Close the application, then delete the `MaintenanceTool` key with `regedit`. Settings are specific to each Windows account.
 
-### Code layout
+The checksums that verify registry backups are stored in `HKEY_LOCAL_MACHINE\Software\k1rOuX\MaintenanceTool\Sauvegardes`. Keep them if you want to be able to restore.
+
+## Code layout
 
 |File|Role|
 |---|---|
@@ -201,8 +212,5 @@ Team roles:
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
 
-## License
-
-GNU GPL v3, see [LICENSE](LICENSE).

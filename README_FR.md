@@ -36,21 +36,23 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 | Étape | Rôle |
 |---|---|
 | Santé des disques | Affiche l'état des disques physiques |
-| Entrées orphelines | Liste les entrées du registre visant un programme disparu |
 | Point de restauration | Demande un point de restauration (protection du système activée ; Windows en limite la fréquence) |
 | Nettoyage temporaire | Supprime les fichiers temporaires non modifiés depuis 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
 | CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
-| Composants Windows | Supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées. Hors maintenance complète |
 | DISM | Vérifie l'image Windows et ne la répare que si nécessaire |
 | SFC | Vérifie les fichiers système |
+
+Les composants Windows et les entrées orphelines n'en font pas partie : voir *Outils*.
 
 Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.
 
 **DISM et SFC** sont surtout utiles en cas de fichiers corrompus ou de bugs étranges. Ils peuvent durer longtemps. Ne les interrompez pas : l'application bloque sa fermeture et la mise en veille automatique pendant leur exécution. Elle ne peut pas empêcher un arrêt forcé ni une coupure de courant.
 
-Le résultat de SFC est lu dans le journal de Windows (`CBS.log`), donc compris quelle que soit la langue de Windows : sain, réparé, non réparé ou non reconnu.
+Le résultat de SFC est lu dans le journal de Windows (`CBS.log`), donc compris quelle que soit la langue de Windows : sain, réparé, non réparé, en attente de redémarrage, vérification impossible ou non reconnu.
+
+DISM analyse d'abord l'image et ne lance la réparation (`RestoreHealth`) que si une corruption est détectée ou si le résultat de l'analyse n'est pas reconnu. Les erreurs courantes sont expliquées avec leur code ; la sortie brute de DISM et de SFC figure dans le journal enregistré.
 
 Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données.
 
@@ -61,6 +63,8 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
 - **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer.
 - **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
+- **Composants Windows** : supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées.
+- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.
 
 ### Suppression de fichiers
 
@@ -77,6 +81,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 ## Diagnostic et nettoyage
 
+- **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Affiche la température, l'usure des SSD, les heures d'utilisation, le volume écrit, les démarrages, les arrêts brutaux et les secteurs défectueux (erreurs de support en NVMe). Une valeur non fournie est omise ou remplacée par « — » ; les boîtiers USB et les modes RAID les masquent souvent.
 - **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours.
 - **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
@@ -84,30 +89,25 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 ## Rapport, maintenance planifiée et aide
 
-- **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session.
-- **Santé des disques** : affiche aussi la température, l'usure des SSD et les heures d'utilisation, le nombre de démarrages et les arrêts brutaux quand le disque les fournit.
+- **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session, et l'ouvre.
 - **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
 - **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, si le PC est allumé et votre session ouverte. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
 - **À propos** (⚙️) : version, README et journal d'erreurs.
 
-Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`.
-
 ## Confort
 
-- **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité et grises tant que rien n'est vérifié. Un clic relance l'analyse.
+- **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité. L'espace libre est lu immédiatement ; les trois autres restent grises tant que rien n'est vérifié. Un clic lance ou relance l'analyse.
 - **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture (lecture seule). Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 12 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
-- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre. Ne fait pas partie de la maintenance complète.
+- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
-- **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Une valeur non fournie reste vide ; les boîtiers USB et les modes RAID les masquent souvent.
-- **Bandeau d'état** : espace libre, date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
+- **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.
-- **Rapport HTML** : s'ouvre après son enregistrement.
 - **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
 - **Panneau latéral** : cliquez sur un titre de groupe pour le replier.
-- **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
+- **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, groupes repliés, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
-- **Alertes de fin** : seulement pour DISM, SFC, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
+- **Alertes de fin** : seulement pour DISM, SFC, les composants Windows, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
 
 ## Réglages (⚙️)
 
@@ -115,6 +115,8 @@ Fichiers `erreurs.log` et `maintenance_auto.log` : dans `%LOCALAPPDATA%\k1rOuX\`
 - **Langue** : français, anglais, allemand, russe, chinois, japonais, arabe, espagnol, portugais, italien, polonais, coréen. Au premier lancement, la langue de Windows est utilisée, sinon l'anglais.
 - **Thème** : Clair, Sombre, Laiton, Phosphore, Océan, Nuit violette, Sépia ou CX tribute (assorti au logo). Au premier lancement : CX tribute si Windows est en mode sombre, Clair sinon.
 - **Notifications** : activées ou non.
+- **Analyse au démarrage**, **recherche de nouvelles versions** et **maintenance mensuelle** : activées ou non.
+- **Exporter / importer les réglages** et **À propos**.
 
 Les messages renvoyés par les outils Windows restent dans la langue du système.
 
@@ -132,6 +134,12 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 | `theme` | `clair`, `sombre`, `laiton`, `phosphore`, `ocean`, `violet`, `sepia` ou `cx` |
 | `notifications` | `oui` ou `non` |
 | `analyse_demarrage` | `oui` ou `non` |
+| `maj_auto` | Recherche de nouvelles versions : `oui` ou `non` |
+| `maj_vue` | Dernière nouvelle version annoncée |
+| `maintenance` | Date de la dernière maintenance |
+| `taille_journal` | Taille du texte du journal |
+| `replie\` | Groupes repliés du panneau latéral |
+| `perso\` | Couleurs du thème personnalisé |
 | `etape\` | Étapes cochées de la maintenance complète |
 | `dernier\` | Date et résultat de la dernière exécution de chaque opération |
 | `maj_exclues` | Logiciels décochés dans les mises à jour |
@@ -147,12 +155,17 @@ Dossier `%LOCALAPPDATA%\k1rOuX\` :
 |---|---|
 | `demarrage_original.json` | État d'origine des programmes au démarrage modifiés. **Ne le supprimez pas** si vous voulez pouvoir annuler. |
 | `coche_*.png` | Images des cases cochées selon le thème, recréées par l'application |
+| `erreurs.log` | Erreurs de l'application |
+| `maintenance_auto.log` | Résultat de la dernière maintenance planifiée |
+| `sauvegardes_registre\` | Sauvegardes faites avant de supprimer des entrées orphelines |
 
-Le journal n'est enregistré que si vous cliquez sur **Enregistrer le journal**, à l'emplacement de votre choix. Il peut contenir le nom du PC, les adresses IP locale et MAC, et des chemins de fichiers : relisez-le avant de le partager.
+Le journal n'est enregistré que si vous cliquez sur **Enregistrer le journal**, à l'emplacement de votre choix. Il peut contenir le nom du PC, les adresses IP locale et MAC, des chemins de fichiers et la sortie des commandes : relisez-le avant de le partager.
 
 ### Réinitialisation
 
 Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. Les paramètres sont propres à chaque compte Windows.
+
+Les empreintes qui vérifient les sauvegardes du registre sont dans `HKEY_LOCAL_MACHINE\Software\k1rOuX\MaintenanceTool\Sauvegardes`. Ne les supprimez pas si vous voulez pouvoir restaurer.
 
 ## Organisation du code
 
@@ -199,4 +212,4 @@ Rôles dans l'équipe :
 
 ## Confidentialité
 
-Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.
+Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. La réparation DISM, si elle est nécessaire, peut télécharger des fichiers depuis Windows Update. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.
