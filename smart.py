@@ -145,14 +145,16 @@ def decoder_smart(reponse, nom, secteur=512):
     # compteurs affichés même à zéro, mais seulement si le disque les fournit
     if 5 in attributs:
         valeurs["realloues"] = brut(5)
-    instables = [brut(n) for n in (187, 197, 198) if n in attributs]
+    instables = [brut(n) for n in (197, 198) if n in attributs]
     if instables:
         valeurs["instables"] = max(instables)
     signes = []
     if brut(5):
         signes.append(("signe_realloues", brut(5)))
-    if max(brut(187), brut(197), brut(198)):
-        signes.append(("signe_instables", max(brut(187), brut(197), brut(198))))
+    if max(brut(197), brut(198)):
+        signes.append(("signe_instables", max(brut(197), brut(198))))
+    if brut(187):  # total des erreurs non corrigées depuis la mise en service
+        signes.append(("signe_erreurs", brut(187)))
     valeurs["signes"] = signes
     # hors norme : numéro et unité varient ; règle appliquée seulement là où elle est connue
     if "samsung" in nom.lower() and 241 in attributs:

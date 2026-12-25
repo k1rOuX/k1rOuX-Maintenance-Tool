@@ -101,7 +101,6 @@ TEXTES = {
     'aide_bin': ('Vide définitivement la corbeille. Quelques secondes.', 'Permanently empties the recycle bin. A few seconds.'),
     'aide_dns': ('Vide le cache DNS. Quelques secondes.', 'Flushes the DNS cache. A few seconds.'),
     'aide_chkdsk': ('Analyse C: sans redémarrage. Quelques minutes.', 'Scans C: without restarting. A few minutes.'),
-    'aide_dism': ("Vérifie et répare l'image Windows. 10 à 30 min.", 'Checks and repairs the Windows image. 10-30 min.'),
     'aide_sfc': ('Vérifie les fichiers système. 5 à 20 min.', 'Checks system files. 5-20 min.'),
     'aide_info': ('Version de Windows, processeur, mémoire. Quelques secondes.', 'Windows version, processor, memory. A few seconds.'),
     'aide_space': ('Liste les plus gros dossiers et fichiers de C:. Plusieurs minutes.', 'Lists the largest folders and files on C:. Several minutes.'),

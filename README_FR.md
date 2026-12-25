@@ -27,6 +27,8 @@ Le dernier `.exe` se trouve sur la [page des versions](../../releases/latest). S
 - Droits administrateur (demandés au lancement)
 - `winget` pour les mises à jour de logiciels
 
+Si un compte standard saisit le mot de passe d'un autre compte administrateur au lancement, l'application agit sur ce dernier compte (fichiers temporaires, corbeille, programmes au démarrage, réglages).
+
 ## Fonctions
 
 ### Maintenance complète
@@ -36,7 +38,7 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 | Étape | Rôle |
 |---|---|
 | Santé des disques | Affiche l'état des disques physiques |
-| Point de restauration | Demande un point de restauration (protection du système activée ; Windows en limite la fréquence) |
+| Point de restauration | Crée un point de restauration (protection du système activée) et signale si Windows n'en a pas créé de nouveau |
 | Nettoyage temporaire | Supprime les fichiers temporaires non modifiés depuis 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
@@ -48,7 +50,7 @@ Les composants Windows et les entrées orphelines n'en font pas partie : voir *O
 
 Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.
 
-**DISM et SFC** sont surtout utiles en cas de fichiers corrompus ou de bugs étranges. Ils peuvent durer longtemps. Ne les interrompez pas : l'application bloque sa fermeture et la mise en veille automatique pendant leur exécution. Elle ne peut pas empêcher un arrêt forcé ni une coupure de courant.
+**DISM et SFC** sont surtout utiles en cas de fichiers corrompus ou de bugs étranges. Ils peuvent durer longtemps. Ne les interrompez pas : l'application bloque sa fermeture et la mise en veille automatique pendant leur exécution (la veille est aussi bloquée pendant les mises à jour de logiciels). Elle ne peut pas empêcher un arrêt forcé ni une coupure de courant.
 
 Le résultat de SFC est lu dans le journal de Windows (`CBS.log`), donc compris quelle que soit la langue de Windows : sain, réparé, non réparé, en attente de redémarrage, vérification impossible ou non reconnu.
 
@@ -98,7 +100,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 - **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité. L'espace libre est lu immédiatement ; les trois autres restent grises tant que rien n'est vérifié. Un clic lance ou relance l'analyse.
 - **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture (lecture seule). Désactivable dans ⚙️.
-- **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 12 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
+- **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 11 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
 - **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
 - **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.

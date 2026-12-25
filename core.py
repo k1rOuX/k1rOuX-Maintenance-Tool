@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import time
+import unicodedata
 
 from diagnostic import Annulation, Diagnostic
 from langues import t
@@ -22,6 +23,16 @@ import gravite
 
 POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
 REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
+# « Oui » attendu par chkdsk selon la langue principale de Windows (sinon Y)
+OUI_CHKDSK = {0x07: "J", 0x0A: "S", 0x0C: "O", 0x10: "S", 0x15: "T", 0x16: "S"}
+
+
+def reponse_chkdsk(*langues_windows):
+    """Lettres à envoyer : celle de la langue de Windows d'abord, puis Y et O."""
+    lettres = [OUI_CHKDSK.get(code & 0x3FF, "Y") for code in langues_windows] + ["Y", "O"]
+    return "".join(f"{lettre}\r\n" for lettre in dict.fromkeys(lettres)).encode("ascii")
+
+
 BARRE_DISM = re.compile(r"\[[= ]*\d+(?:[.,]\d+)?\s*%[= ]*\]")
 # Codes d'échec courants de DISM (HRESULT ou erreurs système) et leur explication
 ERREURS_DISM = {
@@ -86,19 +97,36 @@ def est_admin():
         return False
 
 
+def cases_affichage(ligne):
+    """Une case par colonne à l'écran : winget aligne sur la largeur affichée,
+    et un caractère chinois, japonais ou coréen en occupe deux."""
+    cases = []
+    for c in ligne:
+        if cases and unicodedata.category(c) in ("Mn", "Me", "Cf"):
+            cases[-1] += c  # accent combiné, etc. : aucune largeur
+            continue
+        cases.append(c)
+        if unicodedata.east_asian_width(c) in ("W", "F"):
+            cases.append("")
+    return cases
+
+
 def lire_tableau_winget(lignes):
     """Découpe selon la position des en-têtes, quelle que soit leur langue."""
     paquets, colonnes = [], []
     for i, ligne in enumerate(lignes):
         if ligne.startswith("----------") and i:
-            colonnes = [m.start() for m in re.finditer(r"\S+", lignes[i - 1])]
-        elif (len(colonnes) >= 4 and len(ligne) > colonnes[3]
-              and all(ligne[c - 1] == " " for c in colonnes[1:4])):
-            fin = colonnes[4] if len(colonnes) > 4 else len(ligne)
-            paquet = (ligne[:colonnes[1]].strip(),
-                      ligne[colonnes[1]:colonnes[2]].strip(),
-                      ligne[colonnes[2]:colonnes[3]].strip(),
-                      ligne[colonnes[3]:fin].strip())
+            entete = cases_affichage(lignes[i - 1])
+            colonnes = [j for j, c in enumerate(entete)
+                        if c.strip() and (j == 0 or entete[j - 1] == " ")]
+            continue
+        cases = cases_affichage(ligne)
+        if (len(colonnes) >= 4 and len(cases) > colonnes[3]
+                and all(cases[c - 1] == " " for c in colonnes[1:4])):
+            fin = colonnes[4] if len(colonnes) > 4 else len(cases)
+            paquet = tuple("".join(cases[a:b]).strip() for a, b in (
+                (0, colonnes[1]), (colonnes[1], colonnes[2]),
+                (colonnes[2], colonnes[3]), (colonnes[3], fin)))
             suivante = lignes[i + 1] if i + 1 < len(lignes) else ""
             if not suivante.startswith("----------"):  # ligne d'en-têtes
                 paquets.append(paquet)
@@ -343,9 +371,10 @@ class CoreMaintenance(Diagnostic):
         return code == 0, "\n".join(lignes)
 
     def planifier_chkdsk(self):
-        # La réponse attendue dépend de la langue de Windows (O ou Y)
-        francais = ctypes.windll.kernel32.GetSystemDefaultUILanguage() & 0x3FF == 0x0C
-        reponse = b"O\r\nY\r\n" if francais else b"Y\r\nO\r\n"
+        # La réponse attendue dépend de la langue de Windows
+        noyau = ctypes.windll.kernel32
+        reponse = reponse_chkdsk(noyau.GetUserDefaultUILanguage(),
+                                 noyau.GetSystemDefaultUILanguage())
         self._executer(["chkdsk", "C:", "/f", "/r"], "mbcs", reponse)
         ok = chkdsk_planifie()
         return ok, t(self.langue, "repair_ok" if ok else "repair_non")
@@ -580,10 +609,14 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 self.log(f"❌ {chemin}")
             self.progress(int(100 * i / len(chemins)))
         self.gros_fichiers = [f for f in proposes if f[1] not in faits]
-        self.partiel = bool(faits and erreurs)
+        restants = len(chemins) - len(faits) - len(erreurs)
+        # arrêt avant la fin : jamais présenté comme une réussite complète
+        self.partiel = bool(restants or (faits and erreurs))
         resume = t(self.langue, "corbeille_ok" if corbeille else "suppr_ok",
                    n=len(faits), taille=taille_lisible(octets, self.langue), ko=len(erreurs))
-        return not erreurs, resume
+        if restants:
+            resume += "\n" + t(self.langue, "suppr_arret", n=restants)
+        return not erreurs and not restants, resume
 
     def _winget(self, *options):
         code, sortie = self._executer(
@@ -595,7 +628,10 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         return code, lignes
 
     def check_updates(self):
-        code, lignes = self._winget()
+        try:
+            code, lignes = self._winget()
+        except FileNotFoundError:
+            return False, t(self.langue, "winget_absent")
         inconnues = versions_inconnues(lignes)
         note = [t(self.langue, "maj_inconnues", n=inconnues)] if inconnues else []
         self.maj_disponibles = any(l.startswith("----------") for l in lignes)
@@ -615,7 +651,10 @@ catch { "dns|www.microsoft.com|0|-1" }"""
 
     def update_all(self):
         """Un logiciel à la fois : avancement visible et arrêt possible entre deux."""
-        code, lignes = self._winget()
+        try:
+            code, lignes = self._winget()
+        except FileNotFoundError:
+            return False, t(self.langue, "winget_absent")
         # premier tableau seulement : le second liste les paquets exclus de --all
         traits = [i for i, l in enumerate(lignes) if l.startswith("----------")]
         if len(traits) > 1:
@@ -790,15 +829,25 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         return ok, "\n".join(lignes)
 
     def create_restore_point(self):
+        # numéro du dernier point avant et après : Windows peut ne rien créer sans échouer
         script = ("$ErrorActionPreference='Stop'; "
-                  "Checkpoint-Computer -Description 'Maintenance Windows' "
-                  "-RestorePointType MODIFY_SETTINGS")
+                  "function N { try { [string](@(Get-ComputerRestorePoint) | "
+                  "Select-Object -Last 1).SequenceNumber } catch { '?' } }; "
+                  "$a = N; Checkpoint-Computer -Description 'Maintenance Windows' "
+                  "-RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue; "
+                  '"POINT|$a|$(N)"')
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
         if code != 0:
             return False, t(self.langue, "point_non", code=code) + "\n" + sortie
-        # Windows n'en crée qu'un par 24 h par défaut et affiche alors un avertissement
-        return True, t(self.langue, "point_ok") + "\n" + sortie
+        numeros = re.search(r"^POINT\|([^|\n]*)\|([^|\n]*)$", sortie, re.MULTILINE)
+        if not numeros or "?" in numeros.groups():  # liste illisible : rien n'est affirmé
+            return True, t(self.langue, "point_ok")
+        avant, apres = numeros.groups()
+        if apres and apres != avant:
+            return True, t(self.langue, "point_cree")
+        self.partiel = True
+        return False, t(self.langue, "point_existant")
 
 
 # clé : méthode, dans l'ordre de la maintenance complète

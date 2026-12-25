@@ -149,16 +149,16 @@ class Pastille(QPushButton):
 
 
 COULEURS_JOURNAL = {
-    theme: dict(zip(("titre", "ok", "erreur", "commande", "alerte"), couleurs))
+    theme: dict(zip(("titre", "ok", "erreur", "alerte"), couleurs))
     for theme, couleurs in {
-        "clair": ("#0d47a1", "#2e7d32", "#b71c1c", "#5f6368", "#8a4b00"),
-        "sombre": ("#64b5f6", "#81c784", "#ef9a9a", "#a0a0a0", "#ffb74d"),
-        "laiton": ("#e0b15a", "#a9c77d", "#f09a86", "#a8987c", "#f2c14e"),
-        "phosphore": ("#4dff88", "#8ee6a4", "#ff9d8a", "#76a886", "#e6e36a"),
-        "ocean": ("#5fd0e6", "#86d9a8", "#ff9f9f", "#8aa3bb", "#ffc46b"),
-        "violet": ("#bd9bff", "#8fdca0", "#ff9ab0", "#9f98ba", "#ffc97a"),
-        "sepia": ("#7a3b10", "#3f6b1f", "#9e2a1e", "#6b5b47", "#855300"),
-        "cx": ("#5cc4ee", "#8fe6a8", "#ff9ab0", "#9aa0c8", "#ffc97a"),
+        "clair": ("#0d47a1", "#2e7d32", "#b71c1c", "#8a4b00"),
+        "sombre": ("#64b5f6", "#81c784", "#ef9a9a", "#ffb74d"),
+        "laiton": ("#e0b15a", "#a9c77d", "#f09a86", "#f2c14e"),
+        "phosphore": ("#4dff88", "#8ee6a4", "#ff9d8a", "#e6e36a"),
+        "ocean": ("#5fd0e6", "#86d9a8", "#ff9f9f", "#ffc46b"),
+        "violet": ("#bd9bff", "#8fdca0", "#ff9ab0", "#ffc97a"),
+        "sepia": ("#7a3b10", "#3f6b1f", "#9e2a1e", "#855300"),
+        "cx": ("#5cc4ee", "#8fe6a8", "#ff9ab0", "#ffc97a"),
     }.items()
 }
 
@@ -177,6 +177,7 @@ LECTURES = {"info", "disks", "net", "events", "drivers"}  # sans modification : 
 LONGUES = {"dism", "sfc", "upgrade", "winsxs"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
+SANS_VEILLE = CRITIQUES | {"upgrade"}  # la mise en veille couperait l'opération
 METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
             "preview": "measure_cleanup", "purge": "purge_caches"}
 
@@ -523,12 +524,14 @@ class Worker(QThread):
             self.progress.emit(0)
             if cle in CRITIQUES:
                 self.critique.emit(True)
+            if cle in SANS_VEILLE:
                 self.bloquer_veille(True)
             try:
                 succes, message = self.executer(cle, core)
             finally:
-                if cle in CRITIQUES:
+                if cle in SANS_VEILLE:
                     self.bloquer_veille(False)
+                if cle in CRITIQUES:
                     self.critique.emit(False)
             self.conclure(cle, libelle, core, succes, message, resultats)
             if core.categories is not None:
@@ -1147,6 +1150,8 @@ class MainWindow(QMainWindow):
         self.worker.bilan.connect(self.afficher_bilan)
         self.worker.finished.connect(lambda: self.activer(True))
         self.activer(False)
+        # des lectures lancées ensemble ne peuvent pas être arrêtées entre deux
+        self.annuler.setVisible(not (len(cles) > 1 and LECTURES.issuperset(cles)))
         self.worker.start()
 
     def confirmer(self, cle, avis=""):

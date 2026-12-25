@@ -27,6 +27,8 @@ Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-2
 * Administrator rights (requested at startup)
 * `winget` for software updates
 
+If a standard account enters the password of another administrator account at launch, the app acts on that account (temporary files, recycle bin, startup programs, settings).
+
 ## Features
 
 ### Full maintenance
@@ -36,7 +38,7 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 |Step|Purpose|
 |---|---|
 |Disk health|Shows the status of the physical disks|
-|Restore point|Requests a restore point (System Protection must be enabled; Windows limits how often one is created)|
+|Restore point|Creates a restore point (System Protection must be enabled) and tells you if Windows did not create a new one|
 |Temp cleanup|Deletes temporary files not modified in the last 24 hours|
 |Empty recycle bin|Permanent deletion, after confirmation|
 |Flush DNS cache|`ipconfig /flushdns`|
@@ -48,7 +50,7 @@ Windows components and orphaned entries are not part of it: see *Tools*.
 
 Each step can also be run on its own. **Stop after current step** does not interrupt the operation in progress.
 
-**DISM and SFC** are mainly useful for corrupted files or strange bugs. They can take a long time. Do not interrupt them: the application blocks closing and automatic sleep while they run. It cannot prevent a forced shutdown or a power cut.
+**DISM and SFC** are mainly useful for corrupted files or strange bugs. They can take a long time. Do not interrupt them: the application blocks closing and automatic sleep while they run (sleep is also blocked during software updates). It cannot prevent a forced shutdown or a power cut.
 
 SFC results are read from Windows' log (`CBS.log`), so they are understood whatever the language of Windows: healthy, repaired, not repaired, waiting for a restart, check impossible, or unrecognised.
 
@@ -98,7 +100,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 
 * **Dashboard**: four tiles above the log (disks, free space, Windows errors, drivers), coloured by severity. Free space is read immediately; the other three stay grey until checked. Click a tile to run its check.
 * **Check at startup**: disk health, Windows errors and drivers are checked when the app opens (read-only). Can be turned off in ⚙️.
-* **Custom theme** (⚙️ → Theme → Custom…): pick 12 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
+* **Custom theme** (⚙️ → Theme → Custom…): pick 11 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
 * **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
 * **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.

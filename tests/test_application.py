@@ -424,6 +424,68 @@ class Dism(unittest.TestCase):
         self.assertEqual(core.etat_magasin(core.BARRE_DISM.sub("", ligne).strip()), "sain")
 
 
+class Version131(unittest.TestCase):
+    def coeur(self):
+        return core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
+
+    def test_winget_noms_larges(self):
+        def ligne(*valeurs):
+            return "".join(v + " " * (n - len(core.cases_affichage(v)))
+                           for v, n in zip(valeurs, (24, 24, 14, 14, 8))).rstrip()
+
+        attendus = [("7-Zip", "7zip.7zip", "23.01", "24.00"),
+                    ("微信", "Tencent.WeChat", "3.9.0", "4.0.0")]
+        for entete in (("Nom", "ID", "Version", "Disponible", "Source"),
+                       ("名前", "ID", "バージョン", "利用可能", "ソース")):
+            lignes = [ligne(*entete), "-" * 84] + [ligne(*p, "winget") for p in attendus]
+            self.assertEqual(core.lire_tableau_winget(lignes), attendus, entete)
+
+    def test_reponse_chkdsk(self):
+        self.assertEqual(core.reponse_chkdsk(0x040C, 0x040C), b"O\r\nY\r\n")
+        self.assertEqual(core.reponse_chkdsk(0x0407, 0x0409), b"J\r\nY\r\nO\r\n")
+
+    def test_suppression_arretee(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemins = [os.path.join(dossier, n) for n in "ab"]
+            for chemin in chemins:
+                open(chemin, "w").close()
+            coeur = self.coeur()
+            arrets = iter([False, True])
+            coeur.arret = lambda: next(arrets)
+            coeur.selection = (chemins, False, [(0, c) for c in chemins])
+            with mock.patch.object(core, "supprimable", return_value=True):
+                succes, message = coeur.delete_files()
+        self.assertFalse(succes)
+        self.assertTrue(coeur.partiel)
+        self.assertIn("non traité", message)
+
+    def test_point_de_restauration(self):
+        for sortie, cle, succes in (("POINT|4|5", "point_cree", True),
+                                    ("POINT||1", "point_cree", True),
+                                    ("POINT|5|5", "point_existant", False),
+                                    ("POINT||", "point_existant", False),
+                                    ("POINT|?|?", "point_ok", True)):
+            coeur = self.coeur()
+            with mock.patch.object(coeur, "_executer", return_value=(0, sortie)):
+                self.assertEqual(coeur.create_restore_point(),
+                                 (succes, langues.t("fr", cle)), sortie)
+
+    def test_winget_absent(self):
+        for methode in ("check_updates", "update_all"):
+            coeur = self.coeur()
+            with mock.patch.object(coeur, "_executer", side_effect=FileNotFoundError):
+                self.assertEqual(getattr(coeur, methode)(),
+                                 (False, langues.t("fr", "winget_absent")))
+
+    def test_erreurs_passees_distinctes_des_secteurs_instables(self):
+        reponse = bytearray(16 + 512)
+        reponse[16 + 2] = 187
+        reponse[16 + 2 + 5] = 3  # valeur brute
+        valeurs = smart.decoder_smart(bytes(reponse), "disque")
+        self.assertNotIn("instables", valeurs)
+        self.assertEqual(valeurs["signes"], [("signe_erreurs", 3)])
+
+
 class Composants(unittest.TestCase):
     def commande(self, selection):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")

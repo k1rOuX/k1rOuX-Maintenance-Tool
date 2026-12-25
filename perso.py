@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
 from langues import t
 
 INTERFACE = ("fond", "zone", "texte", "discret", "bord", "accent", "barre")
-JOURNAL = ("titre", "ok", "erreur", "commande", "alerte")
+JOURNAL = ("titre", "ok", "erreur", "alerte")
 CHAMPS = INTERFACE + JOURNAL
 
 
