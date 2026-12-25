@@ -685,3 +685,15 @@ for ligne in TABLE_20.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.30 : secteurs défectueux dans la santé des disques
+TABLE_21 = r"""
+disque_secteurs~      Secteurs défectueux : {n}  •  Secteurs instables : {i}~      Bad sectors: {n}  •  Unstable sectors: {i}~      Defekte Sektoren: {n}  •  Instabile Sektoren: {i}~      Повреждённые секторы: {n}  •  Нестабильные секторы: {i}~      坏扇区：{n}  •  不稳定扇区：{i}~      不良セクタ: {n}  •  不安定なセクタ: {i}~      القطاعات التالفة: {n}  •  القطاعات غير المستقرة: {i}~      Sectores defectuosos: {n}  •  Sectores inestables: {i}~      Setores defeituosos: {n}  •  Setores instáveis: {i}~      Settori danneggiati: {n}  •  Settori instabili: {i}~      Uszkodzone sektory: {n}  •  Niestabilne sektory: {i}~      불량 섹터: {n}  •  불안정 섹터: {i}
+disque_media~      Erreurs de support (secteurs défectueux en NVMe) : {n}~      Media errors (NVMe bad sectors): {n}~      Medienfehler (defekte Sektoren bei NVMe): {n}~      Ошибки носителя (повреждённые секторы NVMe): {n}~      介质错误（NVMe 坏扇区）：{n}~      メディアエラー（NVMe の不良セクタ）: {n}~      أخطاء الوسائط (القطاعات التالفة في NVMe): {n}~      Errores de soporte (sectores defectuosos en NVMe): {n}~      Erros de mídia (setores defeituosos em NVMe): {n}~      Errori del supporto (settori danneggiati NVMe): {n}~      Błędy nośnika (uszkodzone sektory NVMe): {n}~      미디어 오류(NVMe 불량 섹터): {n}
+"""
+for ligne in TABLE_21.strip("\n").splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

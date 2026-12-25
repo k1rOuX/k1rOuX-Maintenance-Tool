@@ -103,6 +103,7 @@ def decoder_nvme(reponse):
     if page[0] & ~0x02:
         signes.append(("signe_critique", page[0]))
     valeurs["signes"] = signes
+    valeurs["media"] = erreurs  # le NVMe compte des erreurs de support, pas des secteurs
     if 233 < kelvin < 423:  # hors de -40 à 150 °C : donnée absente
         valeurs["temp"] = kelvin - 273
     return valeurs
@@ -141,6 +142,12 @@ def decoder_smart(reponse, nom, secteur=512):
         if numero in attributs:
             valeurs["brutaux"] = brut(numero)
             break
+    # compteurs affichés même à zéro, mais seulement si le disque les fournit
+    if 5 in attributs:
+        valeurs["realloues"] = brut(5)
+    instables = [brut(n) for n in (187, 197, 198) if n in attributs]
+    if instables:
+        valeurs["instables"] = max(instables)
     signes = []
     if brut(5):
         signes.append(("signe_realloues", brut(5)))

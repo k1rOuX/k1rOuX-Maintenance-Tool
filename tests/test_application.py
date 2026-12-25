@@ -358,6 +358,14 @@ class Disques(unittest.TestCase):
         struct.pack_into("<II", reponse, 24, 40, 512)
         valeurs = smart.decoder_nvme(bytes(reponse) + bytes(page))
         self.assertEqual((valeurs["demarrages"], valeurs["brutaux"]), (12, 3))
+        self.assertEqual(valeurs["media"], 0)
+
+    def test_secteurs_sata_affiches_meme_a_zero(self):
+        reponse = bytearray(16 + 512)
+        reponse[16 + 2] = 5  # attribut « secteurs réalloués », valeur brute nulle
+        valeurs = smart.decoder_smart(bytes(reponse), "disque")
+        self.assertEqual(valeurs["realloues"], 0)
+        self.assertNotIn("instables", valeurs)
 
 
 class CodesArret(unittest.TestCase):

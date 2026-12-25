@@ -414,6 +414,11 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
                 lignes.append(t(self.langue, "disque_demarrages",
                                 n="—" if demarrages is None else demarrages,
                                 brutaux="—" if brutaux is None else brutaux))
+            if "media" in direct:
+                lignes.append(t(self.langue, "disque_media", n=direct["media"]))
+            elif "realloues" in direct or "instables" in direct:
+                lignes.append(t(self.langue, "disque_secteurs",
+                                n=direct.get("realloues", "—"), i=direct.get("instables", "—")))
             for cle, n in signes:
                 niveau = gravite.SIGNES.get(cle, gravite.SURVEILLER)
                 niveaux.append(niveau)
