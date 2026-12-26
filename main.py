@@ -624,7 +624,10 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"k1rOuX Maintenance Tool v{VERSION}")
         self.setMinimumSize(1000, 500)
         ecran = QApplication.primaryScreen().availableGeometry()
-        self.resize(min(1200, int(ecran.width() * 0.9)), min(820, int(ecran.height() * 0.9)))
+        # à la première ouverture : taille choisie par l'auteur, au centre de l'écran
+        self.resize(min(1050, int(ecran.width() * 0.9)), min(750, int(ecran.height() * 0.9)))
+        self.move(ecran.x() + (ecran.width() - self.width()) // 2,
+                  ecran.y() + (ecran.height() - self.height()) // 2)
         geometrie = preferences().value("geometrie")
         if geometrie:
             self.restoreGeometry(geometrie)
@@ -787,7 +790,7 @@ class MainWindow(QMainWindow):
         self.masquage_tray.timeout.connect(self.tray.hide)
         self.taches = self.bouton_taches = None
         self.creer_menu()
-        taille = int(preferences().value("taille_journal", 11))
+        taille = int(preferences().value("taille_journal", 10))
         self.journal.setFont(QFont("Consolas", max(8, min(taille, 24))))
         self.journal.viewport().installEventFilter(self)  # Ctrl + molette
         self.traduire()
@@ -914,7 +917,7 @@ class MainWindow(QMainWindow):
             for cle in cles:
                 self.tuiles[cle].setVisible(lu(f"replie/{groupe}", "non") != "oui")
         police = self.journal.font()
-        police.setPointSize(max(8, min(int(lu("taille_journal", 11)), 24)))
+        police.setPointSize(max(8, min(int(lu("taille_journal", 10)), 24)))
         self.journal.setFont(police)
         perso.charger(preferences(), THEMES, COULEURS_JOURNAL)
         theme = lu("theme", "clair")
