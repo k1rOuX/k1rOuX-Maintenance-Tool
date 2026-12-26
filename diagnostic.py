@@ -18,6 +18,49 @@ NAVIGATEURS = {  # clé : (processus, nom affiché)
 }
 
 
+def details_disques(langue, disques, presents):
+    """Niveau le plus élevé et lignes d'explication, disque par disque.
+    presents vaut None si la liste des disques branchés n'a pas pu être lue."""
+    groupes = []
+    for (genre, repere), evenements in disques.items():
+        absent = False
+        if genre == "volume":
+            cible = (t(langue, "disque_volume", lettre=repere) if repere
+                     else t(langue, "disque_volume_inconnu"))
+        elif not repere:
+            cible = t(langue, "disque_inconnu")
+        elif presents is None:
+            cible = t(langue, "disque_numero", n=repere)
+        elif repere in presents:
+            cible = t(langue, "disque_present", n=repere, nom=presents[repere])
+        else:
+            absent = True
+            cible = t(langue, "disque_absent", n=repere)
+
+        # secteur illisible ou système abîmé : grave, même disque retiré
+        if 7 in evenements:
+            niveau, conseil = gravite.CRITIQUE, "disque_conseil_secteur"
+        elif 55 in evenements:
+            niveau, conseil = gravite.CRITIQUE, "disque_conseil_fichiers"
+        elif absent:
+            niveau, conseil = gravite.INFO, "disque_conseil_absent"
+        elif 154 in evenements or not repere:
+            niveau, conseil = gravite.SURVEILLER, "disque_conseil_materiel"
+        else:
+            niveau, conseil = gravite.SURVEILLER, "disque_conseil_surveiller"
+
+        liste = " ; ".join(
+            t(langue, "disque_fois", texte=t(langue, f"disque_ev{numero}"), n=n)
+            for numero, n in sorted(evenements.items()))
+        lignes = ["      ↳ " + t(langue, "disque_detail", cible=cible, details=liste),
+                  "         " + t(langue, conseil)]
+        groupes.append((niveau, repere, lignes))
+
+    groupes.sort(key=lambda g: (-g[0], g[1]))  # le plus grave d'abord
+    return (max(g[0] for g in groupes),
+            [ligne for g in groupes for ligne in g[2]])
+
+
 class Annulation(Exception):
     pass
 
@@ -78,9 +121,18 @@ class Diagnostic:
     def windows_errors(self):
         script = r"""try {
 Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddDays(-7); Id=1,7,11,17,18,19,41,47,51,55,153,154,1001,4101} -ErrorAction Stop |
-ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Kernel-Power') { $c="$($_.Properties[0].Value)" }
-'{0}|{1}|{2:yyyy-MM-dd HH:mm}|{3}' -f $_.ProviderName,$_.Id,$_.TimeCreated,$c }
+ForEach-Object { $e=$_; $c=''
+if ($e.ProviderName -match 'WER-SystemErrorReporting|Kernel-Power') { $c="$($e.Properties[0].Value)" }
+elseif ($e.ProviderName -eq 'disk') { $d=$true
+  $p=($e.Properties | ForEach-Object { "$($_.Value)" }) -join ' '
+  if ($p -match 'Harddisk(\d+)') { $c=$Matches[1] } elseif ($e.Message -match '(?:Harddisk|Disk |Disque )(\d+)') { $c=$Matches[1] } }
+elseif ($e.ProviderName -match 'Ntfs') {
+  $p=($e.Properties | ForEach-Object { "$($_.Value)" }) -join ' '
+  if ("$p $($e.Message)" -match '(?<![A-Za-z])([A-Za-z]:)(?![\w\\])') { $c=$Matches[1] } }
+'{0}|{1}|{2:yyyy-MM-dd HH:mm}|{3}' -f $e.ProviderName,$e.Id,$e.TimeCreated,$c }
 } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $_; exit 1 } }
+if ($d) { try { Get-CimInstance Win32_DiskDrive -ErrorAction Stop |
+ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
 'fin'"""
         code, sortie = self._powershell(script)
         lignes = sortie.splitlines()
@@ -88,9 +140,13 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
             return False, sortie
         trouves = {}  # catégorie : [nombre, dernière date]
         codes = {}  # code d'arrêt : catégorie
-        disque_grave = False  # secteur illisible ou système de fichiers abîmé
+        disques = {}  # (genre, numéro ou lettre) : {événement : nombre}
+        presents = {}  # numéro : modèle des disques branchés en ce moment
         for ligne in lignes:
             parties = ligne.split("|")
+            if len(parties) == 3 and parties[0] == "D":
+                presents[parties[1]] = parties[2].strip()
+                continue
             if len(parties) != 4:
                 continue
             source, numero, date, valeur = parties
@@ -102,7 +158,9 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
             elif ((source == "disk" and numero in (7, 11, 51, 153, 154))
                   or (source in ("Ntfs", "Microsoft-Windows-Ntfs") and numero == 55)):
                 cat = "disque"
-                disque_grave = disque_grave or numero in (7, 55)
+                cible = ("volume" if numero == 55 else "disque", valeur.strip().upper())
+                evenements = disques.setdefault(cible, {})
+                evenements[numero] = evenements.get(numero, 0) + 1
             elif source == "Microsoft-Windows-WHEA-Logger":
                 cat = "materiel"
             elif source == "Display" and numero == 4101:
@@ -127,17 +185,22 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
         for cat in ("bsod", "arret", "disque", "materiel", "affichage"):
             if cat in trouves:
                 n, date = trouves[cat]
-                niveau = (gravite.CRITIQUE if cat == "disque" and disque_grave
-                          else gravite.SURVEILLER)
+                detail = []
+                niveau = gravite.SURVEILLER
+                if cat == "disque":
+                    niveau, detail = details_disques(
+                        self.langue, disques, presents if "DISQUES" in lignes else None)
                 niveaux.append(niveau)
                 message.append(gravite.marque(niveau, t(self.langue, "evt_" + cat, n=n, date=date)))
                 for code in [c for c, origine in codes.items() if origine == cat][:5]:
                     nom, piste = codes_arret.decrire(code)
                     message.append(f"      ↳ {nom} — {t(self.langue, piste)}")
+                message += detail
         if any(origine in ("bsod", "arret") for origine in codes.values()):
             # une seule fois : un réglage instable fausse toutes les pistes ci-dessus
             message.append("💡 " + t(self.langue, "conseil_overclocking"))
-        message += gravite.conseil(self.langue, niveaux)
+        # une simple information (disque retiré) n'appelle pas de conseil général
+        message += gravite.conseil(self.langue, [n for n in niveaux if n > gravite.INFO])
         self.etat = (max(niveaux), sum(n for n, _ in trouves.values()))
         return False, "\n".join([t(self.langue, "evt_resume")] + message)
 

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from string import Formatter
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -13,6 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import codes_arret
 import core
 import demarrage
+import diagnostic
+import gravite
 import extras
 import langues
 import maj
@@ -671,6 +674,40 @@ class CodesArret(unittest.TestCase):
                          ("0x13A KERNEL_MODE_HEAP_CORRUPTION", "piste_pilote"))
         code = codes_arret.extraire(1001, "0xc000021a (0x1, 0x2)")
         self.assertEqual(codes_arret.decrire(code)[0], "0xC000021A WINLOGON_FATAL_ERROR")
+
+
+class ErreursDeDisque(unittest.TestCase):
+    def analyser(self, *lignes):
+        faux = SimpleNamespace(langue="fr", partiel=False, etat=None,
+                               _powershell=lambda script: (0, "\n".join(lignes + ("fin",))))
+        with mock.patch.object(diagnostic, "redemarrage_en_attente", lambda: False):
+            _, texte = diagnostic.Diagnostic.windows_errors(faux)
+        return faux.etat, texte
+
+    def test_cle_retiree_simple_information(self):
+        ligne = "disk|11|2026-12-26 02:02|2"
+        etat, texte = self.analyser(ligne, ligne, ligne, "D|0|SSD A", "DISQUES")
+        self.assertEqual(etat, (gravite.INFO, 3))
+        self.assertIn("Disque 2, absent actuellement", texte)
+        self.assertIn("3 fois", texte)
+        self.assertNotIn("💡", texte)
+
+    def test_disque_present(self):
+        etat, texte = self.analyser("disk|153|2026-12-25 18:40|1", "D|1|SSD B", "DISQUES")
+        self.assertEqual(etat, (gravite.SURVEILLER, 1))
+        self.assertIn("Disque 1, actuellement SSD B", texte)
+
+    def test_liste_illisible_rien_n_est_dit_absent(self):
+        etat, texte = self.analyser("disk|11|2026-12-25 18:40|1")
+        self.assertEqual(etat[0], gravite.SURVEILLER)
+        self.assertNotIn("absent", texte)
+
+    def test_secteur_et_volume_restent_critiques(self):
+        etat, texte = self.analyser("disk|7|2026-12-23 21:05|2",
+                                    "Ntfs|55|2026-12-22 14:30|D:", "DISQUES")
+        self.assertEqual(etat, (gravite.CRITIQUE, 2))
+        self.assertIn("Volume D:", texte)
+        self.assertIn("sans attendre", texte)
 
 
 class Composants(unittest.TestCase):
