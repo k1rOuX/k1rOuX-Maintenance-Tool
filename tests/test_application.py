@@ -281,6 +281,15 @@ class TableauDeBord(unittest.TestCase):
         self.assertEqual([tableau.niveau_espace(p) for p in (36, 14, 4)], [0, 2, 3])
         self.assertEqual(tableau.CASES, ("disks", "space", "events", "drivers"))
 
+    def test_information_seule_en_bleu_partout(self):
+        etat = (gravite.INFO, 3)
+        self.assertEqual(tableau.icone(None, etat), "🔵")
+        self.assertEqual(tableau.valeur("fr", etat), "3 pour information")
+        self.assertEqual(tableau.icone(None, (gravite.SURVEILLER, 1)), "⚠️")
+        self.assertEqual(tableau.icone(None, None), "⚠️")
+        self.assertEqual(tableau.icone(False, etat), "❌")
+        self.assertEqual(tableau.icone(True, (0, 0)), "✅")
+
     def test_etat_des_pilotes(self):
         coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
         for sortie, code, attendu in (("fin", 0, (0, 0)), ("Carte|28\nfin", 0, (2, 1)),

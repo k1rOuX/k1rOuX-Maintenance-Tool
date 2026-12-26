@@ -25,9 +25,18 @@ def role_couleur(etat):
             gravite.CRITIQUE: "erreur"}[etat[0]]
 
 
+def icone(succes, etat):
+    """Pictogramme d'un résultat ; succes vaut None si le résultat est à nuancer."""
+    if succes is None and etat and etat[0] == gravite.INFO:
+        return gravite.ICONES[gravite.INFO]  # rien que des informations
+    return {True: "✅", None: "⚠️", False: "❌"}[succes]
+
+
 def valeur(langue, etat):
     """etat : (niveau, nombre de problèmes) ou None."""
     if etat is None:
         return t(langue, "past_non")
     niveau, n = etat
+    if niveau == gravite.INFO:
+        return t(langue, "past_info", n=n)
     return t(langue, "past_verifier", n=n) if niveau else t(langue, "past_ok")

@@ -779,6 +779,7 @@ for ligne in TABLE_26.strip().splitlines():
 
 # version 1.35
 TABLE_27 = r"""
+past_info~{n} pour information~{n} for information~{n} zur Info~Для сведения: {n}~{n} 项仅供参考~参考情報：{n}~للعلم: {n}~{n} a título informativo~{n} para informação~{n} a titolo informativo~{n} do wiadomości~참고 {n}건
 disque_detail~{cible} : {details}~{cible}: {details}~{cible}: {details}~{cible}: {details}~{cible}：{details}~{cible}：{details}~{cible}: {details}~{cible}: {details}~{cible}: {details}~{cible}: {details}~{cible}: {details}~{cible}: {details}
 disque_fois~{texte}, {n} fois~{texte}, {n} time(s)~{texte}, {n}-mal~{texte}, раз: {n}~{texte}，{n} 次~{texte}、{n} 回~{texte}، عدد المرات: {n}~{texte}, {n} vez/veces~{texte}, {n} vez(es)~{texte}, {n} volta/e~{texte}, liczba: {n}~{texte}, {n}회
 disque_present~Disque {n}, actuellement {nom}~Disk {n}, currently {nom}~Datenträger {n}, derzeit {nom}~Диск {n}, сейчас {nom}~磁盘 {n}，当前为 {nom}~ディスク {n}、現在は {nom}~القرص {n}، حاليًا {nom}~Disco {n}, actualmente {nom}~Disco {n}, atualmente {nom}~Disco {n}, attualmente {nom}~Dysk {n}, obecnie {nom}~디스크 {n}, 현재 {nom}

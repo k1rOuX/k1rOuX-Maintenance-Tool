@@ -468,9 +468,9 @@ class Worker(QThread):
         return succes, f"{message}\n{duree}"
 
     def conclure(self, cle, libelle, core, succes, message, resultats):
-        icone = {True: "✅", None: "⚠️", False: "❌"}[succes]
+        icone = tableau.icone(succes, core.etat)
         self.log.emit(f"{icone} {libelle}\n{message}")
-        resultats.append((libelle, succes))
+        resultats.append((libelle, succes, icone))
         self.detail.emit(cle, libelle, icone, message)
         if cle in tableau.CASES:  # None en cas d'échec : la case redevient grise
             self.pastille.emit(cle, core.etat)
@@ -1105,6 +1105,8 @@ class MainWindow(QMainWindow):
             role = "erreur"
         elif premiere.startswith("⚠️"):
             role = "alerte"
+        elif premiere.startswith("🔵"):
+            role = "titre"  # le bleu de la tuile
         self.ecrire(heure + premiere, role)
         for ligne in details.strip().splitlines():
             if ligne.startswith(("▸", "⬆")):
@@ -1454,7 +1456,7 @@ class MainWindow(QMainWindow):
 
     def afficher_bilan(self, resultats):
         self.statut.setText(t(self.langue, "pret"))
-        texte = "\n".join(f"{ {True: '✅', None: '⚠️', False: '❌'}[ok] } {nom}" for nom, ok in resultats)
+        texte = "\n".join(f"{icone} {nom}" for nom, _, icone in resultats)
         if self.worker.erreurs is not None:
             self.reparer.setVisible(self.worker.erreurs)
         if self.worker.maj is not None:
@@ -1463,7 +1465,7 @@ class MainWindow(QMainWindow):
         if self.worker.fichiers is not None:
             self.fichiers = self.worker.fichiers
             self.nettoyer.setVisible(bool(self.fichiers))
-        if "repair" in self.worker.cles and all(ok for _, ok in resultats):
+        if "repair" in self.worker.cles and all(ok for _, ok, _ in resultats):
             self.reparer.hide()
         if self.worker.cles == ["preview"]:
             if self.worker.categories:  # None si l'analyse a été annulée
