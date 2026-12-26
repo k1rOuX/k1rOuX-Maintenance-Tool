@@ -28,7 +28,7 @@ except ImportError:
     QWinTaskbarButton = None
 
 from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, nom_affiche,
-                  taille_lisible)
+                  taille_lisible, protection_desactivee)
 import erreurs
 import extras
 import reglages
@@ -57,7 +57,7 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
 GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
-           ("grp_reparation", ("disks", "restore", "chkdsk", "dism", "sfc")),
+           ("grp_reparation", ("disks", "chkdsk", "dism", "sfc")),
            ("grp_diag", ("info", "net", "events", "drivers")),
     ("grp_outils", ("space", "updates", "startup", "orphans")))
 ICONES = {"events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
@@ -495,6 +495,7 @@ class Worker(QThread):
         self.erreurs = None
         self.maj = None
         self.selection, self.paquets = selection, []
+        self.activer_protection = False
         self.fichiers = None
         self.categories = None
 
@@ -567,6 +568,7 @@ class Worker(QThread):
                                langue=self.langue)
         core.arret = self.isInterruptionRequested
         core.selection = self.selection
+        core.activer_protection = self.activer_protection
         core.suivi = self.maj_etat.emit
         for cle in self.cles:
             if self.isInterruptionRequested():
@@ -643,8 +645,7 @@ class MainWindow(QMainWindow):
         haut = QHBoxLayout()
         complet = QPushButton()
         complet.setObjectName("principal")
-        complet.clicked.connect(lambda: self.lancer(
-            [c for c, a in self.actions_etapes.items() if a.isChecked()]))
+        complet.clicked.connect(self.maintenance_complete)
         haut.addWidget(complet, 1)
         self.reglages = QPushButton("⚙️")
         haut.addWidget(self.reglages)
@@ -656,6 +657,11 @@ class MainWindow(QMainWindow):
         liste.setSpacing(6)
         self.boutons, self.tuiles, self.titres = [complet], {}, {}
         self.groupes = {}
+        # hors de la liste : toujours visible, c'est le premier geste conseillé
+        point = self.tuiles["restore"] = Tuile()
+        point.clicked.connect(lambda: self.lancer(["restore"]))
+        colonne.addWidget(point)
+        self.boutons.append(point)
         for groupe, cles in GROUPES:
             titre = self.titres[groupe] = QPushButton()
             titre.setObjectName("groupe")
@@ -677,10 +683,11 @@ class MainWindow(QMainWindow):
                 liste.addWidget(tuile)
                 self.boutons.append(tuile)
         liste.addStretch()
+        # les sections sont refermées à chaque ouverture de l'application
         for groupe, cles in GROUPES:
-            replie = preferences().value(f"replie/{groupe}", "non") == "oui"
+            preferences().setValue(f"replie/{groupe}", "oui")
             for cle in cles:
-                self.tuiles[cle].setVisible(not replie)
+                self.tuiles[cle].setVisible(False)
         defilement = QScrollArea()
         defilement.setWidgetResizable(True)
         defilement.setFrameShape(QScrollArea.NoFrame)
@@ -1186,6 +1193,12 @@ class MainWindow(QMainWindow):
             # espaces insécables : le retrait reste visible dans le journal
             self.ecrire("\u00a0" * 6 + ligne, role)
 
+    def maintenance_complete(self):
+        cles = [c for c, a in self.actions_etapes.items() if a.isChecked()]
+        if "disks" in self.resultats:  # déjà lus depuis l'ouverture
+            cles = [c for c in cles if c != "disks"]
+        self.lancer(cles)
+
     def lancer(self, cles):
         if self.worker and self.worker.isRunning():
             return
@@ -1214,10 +1227,14 @@ class MainWindow(QMainWindow):
             selection = self.choisir_composants()
             if not selection:
                 return
+        activer = "restore" in cles and protection_desactivee()
+        if activer and not self.confirmer("activer_protection"):
+            activer, cles = False, [c for c in cles if c != "restore"]
         if not cles:
             return
         self.debut = time.monotonic()
         self.worker = Worker(cles, self.langue, selection)
+        self.worker.activer_protection = activer
         self.worker.log.connect(self.ajouter_log)
         self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(

@@ -352,6 +352,18 @@ class TableauDeBord(unittest.TestCase):
         outil._winget = lambda *options: (0, tableau(connu, ("App B", "b.b", "Unknown", "3")))
         self.assertEqual(outil._noms_inconnus(tableau(connu)), ["App B"])
 
+    def test_protection_activee_seulement_sur_accord(self):
+        for accord in (False, True):
+            outil = core.CoreMaintenance.__new__(core.CoreMaintenance)
+            outil.langue, outil.activer_protection = "fr", accord
+            commandes = []
+            outil._executer = lambda c: commandes.append(c[-1]) or (0, "POINT||1")
+            self.assertTrue(outil.create_restore_point()[0])
+            self.assertEqual("Enable-ComputerRestore" in commandes[0], accord)
+
+    def test_point_de_restauration_en_tete(self):
+        self.assertEqual(list(core.OPERATIONS)[0], "restore")
+
     def test_total_des_tailles(self):
         mo = 1024 ** 2
         self.assertIn("3.0 Mo", tailles.resume([mo, 2 * mo], "fr"))

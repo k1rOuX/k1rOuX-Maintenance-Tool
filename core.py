@@ -94,6 +94,18 @@ def chkdsk_planifie():
                for l in lignes)
 
 
+def protection_desactivee():
+    """Vrai seulement si le registre dit la protection du système coupée.
+    Dans le doute (valeur absente ou illisible), rien n'est demandé."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore") as cle:
+            return winreg.QueryValueEx(cle, "RPSessionInterval")[0] == 0
+    except (ImportError, OSError):
+        return False
+
+
 def est_admin():
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
@@ -912,9 +924,13 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             lignes.append(t(self.langue, "dism_code", code=code & 0xFFFFFFFF))
         return ok, "\n".join(lignes)
 
+    activer_protection = False  # accepté par l'utilisateur avant le lancement
+
     def create_restore_point(self):
         # numéro du dernier point avant et après : Windows peut ne rien créer sans échouer
-        script = ("$ErrorActionPreference='Stop'; "
+        activation = ("Enable-ComputerRestore -Drive ($env:SystemDrive + '\\'); "
+                      if self.activer_protection else "")
+        script = ("$ErrorActionPreference='Stop'; " + activation +
                   "function N { try { [string](@(Get-ComputerRestorePoint) | "
                   "Select-Object -Last 1).SequenceNumber } catch { '?' } }; "
                   "$a = N; Checkpoint-Computer -Description 'Maintenance Windows' "
@@ -936,8 +952,8 @@ catch { "dns|www.microsoft.com|0|-1" }"""
 
 # clé : méthode, dans l'ordre de la maintenance complète
 OPERATIONS = {
-    "disks": "check_disks",
     "restore": "create_restore_point",
+    "disks": "check_disks",
     "clean": "clean_temp",
     "bin": "empty_bin",
     "dns": "flush_dns",

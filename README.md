@@ -37,8 +37,8 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 
 |Step|Purpose|
 |---|---|
-|Disk health|Shows the status of the physical disks|
-|Restore point|Creates a restore point (System Protection must be enabled) and tells you if Windows did not create a new one|
+|Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on|
+|Disk health|Shows the status of the physical disks; skipped if they were already read since the app opened|
 |Temp cleanup|Deletes temporary files not modified in the last 24 hours|
 |Empty recycle bin|Permanent deletion, after confirmation|
 |Flush DNS cache|`ipconfig /flushdns`|
@@ -108,8 +108,8 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.
 * **Taskbar**: shows the progress of the operation.
 * **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size.
-* **Side panel**: click a group title to collapse it.
-* **Settings export / import** (⚙️): theme and custom colors, ticked steps, notifications, check at startup, log text size, collapsed groups, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
+* **Side panel**: groups are closed when the app opens; click a title to open or close one. The **Restore point** button always stays visible below *Full maintenance*.
+* **Settings export / import** (⚙️): theme and custom colors, ticked steps, notifications, check at startup, log text size, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
 * **Severity levels**: detected problems are marked 🔴 critical, 🟠 to watch or 🔵 information, with advice.
 * **End alerts**: only for DISM, SFC, Windows components, updates and operations longer than 60 s. Can be turned off in ⚙️.
 

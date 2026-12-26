@@ -37,8 +37,8 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 
 | Étape | Rôle |
 |---|---|
-| Santé des disques | Affiche l'état des disques physiques |
-| Point de restauration | Crée un point de restauration (protection du système activée) et signale si Windows n'en a pas créé de nouveau |
+| Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer |
+| Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont déjà été lus depuis l'ouverture |
 | Nettoyage temporaire | Supprime les fichiers temporaires non modifiés depuis 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
@@ -108,8 +108,8 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.
 - **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
-- **Panneau latéral** : cliquez sur un titre de groupe pour le replier.
-- **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, groupes repliés, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
+- **Panneau latéral** : les groupes sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Maintenance complète*.
+- **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
 - **Alertes de fin** : seulement pour DISM, SFC, les composants Windows, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
 

@@ -847,3 +847,16 @@ for ligne in TABLE_30.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+
+# 1.38 : activation de la protection du système
+TABLE_31 = """
+activer_protection~La protection du système est désactivée : aucun point de restauration ne peut être créé. L'activer sur le disque de Windows et créer le point ? Windows y réservera de l'espace.~System protection is off, so no restore point can be created. Turn it on for the Windows drive and create the point? Windows will reserve some disk space.~Der Computerschutz ist deaktiviert, daher kann kein Wiederherstellungspunkt erstellt werden. Für das Windows-Laufwerk aktivieren und den Punkt erstellen? Windows reserviert dafür Speicherplatz.~Защита системы отключена, поэтому создать точку восстановления нельзя. Включить её для диска Windows и создать точку? Windows зарезервирует место на диске.~系统保护已关闭，无法创建还原点。要为 Windows 所在磁盘开启保护并创建还原点吗？Windows 将预留部分磁盘空间。~システムの保護が無効なため、復元ポイントを作成できません。Windows ドライブで有効にして作成しますか？ディスク領域の一部が確保されます。~حماية النظام معطلة، لذا لا يمكن إنشاء نقطة استعادة. هل تريد تفعيلها على قرص Windows وإنشاء النقطة؟ سيحجز Windows جزءًا من مساحة القرص.~La protección del sistema está desactivada, por lo que no se puede crear un punto de restauración. ¿Activarla en la unidad de Windows y crear el punto? Windows reservará espacio en disco.~A proteção do sistema está desativada, por isso não é possível criar um ponto de restauro. Ativá-la na unidade do Windows e criar o ponto? O Windows reservará espaço em disco.~La protezione sistema è disattivata, quindi non è possibile creare un punto di ripristino. Attivarla sull'unità di Windows e creare il punto? Windows riserverà spazio su disco.~Ochrona systemu jest wyłączona, więc nie można utworzyć punktu przywracania. Włączyć ją dla dysku z Windows i utworzyć punkt? Windows zarezerwuje miejsce na dysku.~시스템 보호가 꺼져 있어 복원 지점을 만들 수 없습니다. Windows 드라이브에서 켜고 복원 지점을 만드시겠습니까? 디스크 공간 일부가 예약됩니다.
+"""
+
+for ligne in TABLE_31.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
