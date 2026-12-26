@@ -18,6 +18,31 @@ NAVIGATEURS = {  # clé : (processus, nom affiché)
 }
 
 
+def dossiers_temp():
+    """(dossiers temporaires à nettoyer, dossiers refusés car redirigés).
+
+    Une jonction à la place d'un dossier Temp ferait effacer, avec les droits
+    administrateur, les fichiers d'un tout autre dossier."""
+    local = os.environ.get("LOCALAPPDATA", "")
+    racine = os.environ.get("SystemRoot", "")
+    candidats = (os.environ.get("TEMP", ""), os.path.join(local, "Temp") if local else "",
+                 os.path.join(racine, "Temp") if racine else "")
+    surs, rediriges = {}, {}
+    for d in candidats:
+        if not d or not os.path.isdir(d):
+            continue
+        try:
+            # sans le séparateur final, qui ferait suivre la jonction
+            lien = est_lien(os.lstat(os.path.normpath(d)))
+        except OSError:
+            continue
+        if lien:
+            rediriges[os.path.normcase(os.path.normpath(d))] = d
+        else:  # TEMP et LOCALAPPDATA\Temp désignent souvent le même dossier
+            surs[os.path.normcase(os.path.realpath(d))] = d
+    return list(surs.values()), list(rediriges.values())
+
+
 def details_disques(langue, disques, presents):
     """Niveau le plus élevé et lignes d'explication, disque par disque.
     presents vaut None si la liste des disques branchés n'a pas pu être lue."""
@@ -242,11 +267,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         """{catégorie: (dossiers, âge minimal en heures)}"""
         local = os.environ.get("LOCALAPPDATA", "")
         racine = os.environ.get("SystemRoot", "")
-        temp = [os.environ.get("TEMP", ""), os.path.join(local, "Temp") if local else "",
-                os.path.join(racine, "Temp") if racine else ""]
-        temp = list({os.path.normcase(os.path.realpath(d)): d
-                     for d in temp if d and os.path.isdir(d)}.values())
-        dossiers = {"temp": (temp, 24),
+        dossiers = {"temp": (dossiers_temp()[0], 24),
                     "wu": (sous_dossiers(racine, "SoftwareDistribution", "Download"), 0)}
         for cle, editeur in (("edge", ("Microsoft", "Edge")), ("chrome", ("Google", "Chrome"))):
             profils = os.path.join(local, *editeur, "User Data")
@@ -332,7 +353,11 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         self.categories = resultat
         total = sum(o for _, o, _ in resultat)
         if non_lus:
+            self.partiel = True
             lignes.insert(0, t(self.langue, "apercu_incomplet", n=len(non_lus)))
+        for d in dossiers_temp()[1]:
+            self.partiel = True
+            lignes.insert(0, "🟠 " + t(self.langue, "temp_redirige", d=d))
         return True, "\n".join([t(self.langue, "apercu_total", taille=self._taille(total))]
                                + lignes)
 
@@ -343,6 +368,10 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         """Vide les catégories cochées (self.selection)."""
         dossiers = self._dossiers_nettoyage()
         lignes, total, ignores = [], 0, 0
+        if "temp" in (self.selection or ()):
+            for d in dossiers_temp()[1]:
+                self.partiel = True
+                lignes.append("🟠 " + t(self.langue, "temp_redirige", d=d))
         for i, (cle, (chemins, age)) in enumerate(dossiers.items(), 1):
             if cle not in (self.selection or ()):
                 continue
@@ -352,19 +381,24 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
             nom = t(self.langue, "cat_" + cle)
             blocage = self._blocage(cle)  # l'état a pu changer depuis l'aperçu
             relancer = []
-            if not blocage and cle == "wu":
-                for service in ("wuauserv", "bits"):
-                    code, etat = self._service("sc", "query", service)
-                    if code == 0 and "STOPPED" in etat:
-                        continue
-                    # en cas de doute (état inconnu ou transitoire), le cache n'est pas touché
-                    if (code == 0 and "RUNNING" in etat
-                            and self._service("net", "stop", service, "/y")[0] == 0):
-                        relancer.append(service)
-                    else:
-                        blocage = "bloque_service"
-                        break
             try:
+                if not blocage and cle == "wu":
+                    try:
+                        for service in ("wuauserv", "bits"):
+                            code, etat = self._service("sc", "query", service)
+                            if code == 0 and "STOPPED" in etat:
+                                continue
+                            # en cas de doute (état inconnu ou transitoire), rien n'est touché
+                            if code == 0 and "RUNNING" in etat:
+                                # noté avant l'arrêt : une exception en route ne l'oublie pas
+                                relancer.append(service)
+                                if self._service("net", "stop", service, "/y")[0] == 0:
+                                    continue
+                                relancer.remove(service)
+                            blocage = "bloque_service"
+                            break
+                    except OSError:
+                        blocage = "bloque_service"
                 if blocage:
                     self.partiel = True
                     lignes.append(f"⚠️ {nom} — {t(self.langue, blocage)}")
@@ -379,8 +413,12 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
             finally:
                 for service in relancer:
                     # « net start » échoue aussi si Windows l'a déjà relancé : on vérifie
-                    if (self._service("net", "start", service)[0] != 0
-                            and "RUNNING" not in self._service("sc", "query", service)[1]):
+                    try:
+                        relance = (self._service("net", "start", service)[0] == 0
+                                   or "RUNNING" in self._service("sc", "query", service)[1])
+                    except OSError:  # l'autre service doit quand même être tenté
+                        relance = False
+                    if not relance:
                         self.partiel = True
                         lignes.append("⚠️ " + t(self.langue, "service_arrete", s=service))
                 self.progress(int(100 * i / len(dossiers)))

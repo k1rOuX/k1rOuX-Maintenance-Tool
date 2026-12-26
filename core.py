@@ -15,7 +15,7 @@ import sys
 import time
 import unicodedata
 
-from diagnostic import Annulation, Diagnostic
+from diagnostic import Annulation, Diagnostic, dossiers_temp
 from langues import t
 from parcours import parcourir
 import smart
@@ -322,28 +322,22 @@ class CoreMaintenance(Diagnostic):
 
     def clean_temp(self, age_min_heures=24):
         """Supprime les fichiers temporaires non modifiés depuis 24 h."""
-        dossiers = [os.environ.get("TEMP", "")]
-        if os.environ.get("LOCALAPPDATA"):
-            dossiers.append(os.path.join(os.environ["LOCALAPPDATA"], "Temp"))
-        if os.environ.get("SystemRoot"):
-            dossiers.append(os.path.join(os.environ["SystemRoot"], "Temp"))
-
-        # TEMP et LOCALAPPDATA\Temp désignent souvent le même dossier
-        uniques = {os.path.normcase(os.path.realpath(d)): d
-                   for d in dossiers if d and os.path.isdir(d)}
+        uniques, rediriges = dossiers_temp()
+        refus = ["🟠 " + t(self.langue, "temp_redirige", d=d) for d in rediriges]
+        self.partiel = bool(refus)
         limite = time.time() - age_min_heures * 3600
         compte = {"supprimes": 0, "ignores": 0, "octets": 0}
 
-        for i, dossier in enumerate(uniques.values(), 1):
+        for i, dossier in enumerate(uniques, 1):
             self.log(t(self.langue, "nettoyage", d=dossier))
             self._vider(dossier, limite, compte)
             self.progress(int(100 * i / len(uniques)))
 
         if not uniques:
-            return False, t(self.langue, "aucun_dossier")
-        return True, t(self.langue, "supprimes",
-                       s=compte["supprimes"], i=compte["ignores"]) + "\n" + t(
-            self.langue, "libere", taille=taille_lisible(compte["octets"], self.langue))
+            return False, "\n".join(refus) or t(self.langue, "aucun_dossier")
+        return True, "\n".join(refus + [
+            t(self.langue, "supprimes", s=compte["supprimes"], i=compte["ignores"]),
+            t(self.langue, "libere", taille=taille_lisible(compte["octets"], self.langue))])
 
     def _vider(self, dossier, limite, compte):
         try:

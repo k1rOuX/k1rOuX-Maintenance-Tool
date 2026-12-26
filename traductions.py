@@ -806,3 +806,14 @@ for ligne in TABLE_27.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.36
+TABLE_28 = r"""
+temp_redirige~Dossier temporaire redirigé par une jonction, non nettoyé : {d}~Temporary folder redirected by a junction, not cleaned: {d}~Temp-Ordner über eine Verknüpfung umgeleitet, nicht bereinigt: {d}~Временная папка перенаправлена точкой соединения, не очищена: {d}~临时文件夹已通过接合点重定向，未清理：{d}~一時フォルダーはジャンクションで転送されているため削除しませんでした: {d}~المجلد المؤقت معاد توجيهه عبر وصلة، لم يُنظَّف: {d}~Carpeta temporal redirigida mediante una unión, no se ha limpiado: {d}~Pasta temporária redirecionada por uma junção, não limpa: {d}~Cartella temporanea reindirizzata tramite giunzione, non pulita: {d}~Folder tymczasowy przekierowany przez złącze, nie wyczyszczono: {d}~임시 폴더가 정션으로 리디렉션되어 정리하지 않았습니다: {d}
+"""
+for ligne in TABLE_28.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

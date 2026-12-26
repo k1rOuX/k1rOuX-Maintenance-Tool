@@ -181,14 +181,23 @@ def sauvegarder(elements):
     entrees = [{**e, "contenu": lire_cle(e["ruche"], e["chemin"], e["valeur"])} for e in elements]
     os.makedirs(DOSSIER, exist_ok=True)
     base = os.path.join(DOSSIER, f"registre_{datetime.now():%Y-%m-%d_%H%M%S_%f}")
-    with open(base + ".reg", "w", encoding="utf-16", newline="") as f:
-        f.write(texte_reg(entrees))
-    octets = json.dumps([{**e, "contenu": pour_json(e["contenu"])} for e in entrees]).encode()
-    with open(base + ".json", "wb") as f:
-        f.write(octets)
-    with cle("HKLM", EMPREINTES, True) as k:
-        winreg.SetValueEx(k, os.path.basename(base), 0, winreg.REG_SZ,
-                          hashlib.sha256(octets).hexdigest())
+    try:
+        with open(base + ".reg", "w", encoding="utf-16", newline="") as f:
+            f.write(texte_reg(entrees))
+        octets = json.dumps([{**e, "contenu": pour_json(e["contenu"])} for e in entrees]).encode()
+        with open(base + ".json", "wb") as f:
+            f.write(octets)
+        with cle("HKLM", EMPREINTES, True) as k:
+            winreg.SetValueEx(k, os.path.basename(base), 0, winreg.REG_SZ,
+                              hashlib.sha256(octets).hexdigest())
+    except Exception:
+        # sans son empreinte, elle serait « la dernière » tout en étant refusée
+        for extension in (".reg", ".json"):
+            try:
+                os.remove(base + extension)
+            except OSError:
+                pass
+        raise
     return base + ".reg"
 
 

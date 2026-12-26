@@ -54,7 +54,7 @@ Each step can also be run on its own. **Stop after current step** does not inter
 
 SFC results are read from Windows' log (`CBS.log`), so they are understood whatever the language of Windows: healthy, repaired, not repaired, waiting for a restart, check impossible, or unrecognised.
 
-DISM scans the image first and only runs the repair (`RestoreHealth`) if corruption is detected or the scan result is not recognised. Common errors are explained along with their code; the raw DISM and SFC output is included in the saved log.
+DISM scans the image first and only runs the repair (`RestoreHealth`) if corruption is detected or the scan result is not recognised. Common errors are explained along with their code; the useful DISM and SFC output (last 2,000 characters per command) is included in the saved log.
 
 If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first.
 
@@ -88,7 +88,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days. Common stop codes are named with a likely lead, which points a direction without proving the cause; if you overclock, go back to stock settings first. Disk errors are detailed disk by disk with matching advice; those from a disk that is no longer present (removed USB drive) are shown as information, unless they are bad blocks or file system damage.
 * **Driver problems**: devices reported as faulty or disabled.
 * **Pending restart**: flagged at startup and before DISM or SFC.
-* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files.
+* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. A temporary folder replaced by a junction is not cleaned, and the app says so.
 
 ## Report, scheduled maintenance and help
 

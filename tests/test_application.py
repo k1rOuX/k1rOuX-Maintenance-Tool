@@ -396,7 +396,7 @@ class Disques(unittest.TestCase):
         self.assertNotIn("instables", valeurs)
 
 
-class CodesArret(unittest.TestCase):
+class LectureDesCodes(unittest.TestCase):
     def test_lecture(self):
         self.assertEqual(codes_arret.extraire(1001, "0x00000116 (0x1, 0x2)"), 0x116)
         self.assertEqual(codes_arret.extraire(41, "292"), 0x124)
@@ -544,7 +544,7 @@ class SecondAvis(unittest.TestCase):
                                side_effect=extras.subprocess.TimeoutExpired("schtasks", 4)):
             self.assertFalse(extras.schtasks("/Query", delai=4))
 
-    def test_verification_plus_courte_que_la_fermeture(self):
+    def test_interrogation_du_planificateur_bornee(self):
         with mock.patch.object(extras.sys, "platform", "win32"), \
                 mock.patch.object(extras, "schtasks", return_value=False) as appel:
             extras.planifie()
@@ -732,6 +732,15 @@ class ErreursDeDisque(unittest.TestCase):
         self.assertEqual(etat, (gravite.CRITIQUE, 2))
         self.assertIn("Volume D:", texte)
         self.assertIn("sans attendre", texte)
+
+
+class NomsDeTests(unittest.TestCase):
+    def test_aucun_groupe_n_en_masque_un_autre(self):
+        for fichier in ("test_application.py", "test_suppressions.py"):
+            chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), fichier)
+            with open(chemin, encoding="utf-8") as f:
+                noms = [l.split("(")[0] for l in f if l.startswith("class ")]
+            self.assertEqual(len(noms), len(set(noms)), fichier)
 
 
 class Composants(unittest.TestCase):

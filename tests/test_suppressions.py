@@ -164,6 +164,59 @@ class Services(Base):
         self.assertTrue(self.coeur.partiel)
 
 
+class ExceptionsDesServices(Base):
+    def purger(self, panne):
+        appels = []
+
+        def commande(*arguments):
+            appels.append(arguments[:3])
+            if arguments[:3] == panne:
+                raise OSError("panne")
+            return 0, "RUNNING"
+
+        self.coeur.partiel = False
+        self.coeur.selection = ["wu"]
+        with mock.patch.object(self.coeur, "_dossiers_nettoyage", return_value={"wu": ([], 0)}), \
+                mock.patch.object(self.coeur, "_blocage", return_value=""), \
+                mock.patch.object(self.coeur, "_service", side_effect=commande):
+            self.coeur.purge_caches()
+        self.assertTrue(self.coeur.partiel or panne is None)
+        return appels
+
+    def test_panne_sur_le_second_service(self):
+        for panne in (("sc", "query", "bits"), ("net", "stop", "bits")):
+            self.assertIn(("net", "start", "wuauserv"), self.purger(panne), panne)
+
+    def test_panne_de_relance_n_empeche_pas_l_autre(self):
+        appels = self.purger(("net", "start", "wuauserv"))
+        self.assertIn(("net", "start", "bits"), appels)
+
+
+class DossierTempRedirige(Base):
+    def test_cible_intacte_et_signalee(self):
+        dehors = creer(self.dossier, "documents", "important.txt", ancien=True)
+        temp = os.path.join(self.dossier, "temp")
+        lier(os.path.dirname(dehors), temp)
+        with mock.patch.dict(os.environ, {"TEMP": temp + os.sep}, clear=True):
+            succes, message = self.coeur.clean_temp()
+        self.assertFalse(succes)
+        self.assertTrue(self.coeur.partiel)
+        self.assertIn("jonction", message)
+        self.assertTrue(os.path.exists(dehors))
+
+
+class SauvegardeIncomplete(Base):
+    def test_aucun_fichier_laisse(self):
+        with mock.patch.object(orphelins, "DOSSIER", self.dossier), \
+                mock.patch.object(orphelins, "lire_cle", return_value={}), \
+                mock.patch.object(orphelins, "texte_reg", return_value=""), \
+                mock.patch.object(orphelins, "pour_json", return_value={}), \
+                mock.patch.object(orphelins, "cle", side_effect=OSError):
+            with self.assertRaises(OSError):
+                orphelins.sauvegarder([entree("a")])
+        self.assertEqual(os.listdir(self.dossier), [])
+
+
 class Apercu(Base):
     def mesurer(self, dossiers, scandir):
         with mock.patch.object(self.coeur, "_dossiers_nettoyage",
@@ -179,6 +232,7 @@ class Apercu(Base):
 
         succes, message = self.mesurer([self.dossier], refus)
         self.assertTrue(succes)
+        self.assertTrue(self.coeur.partiel)
         self.assertIn("incomplète : 1", message)
 
     def test_dossier_absent_non_signale(self):

@@ -54,7 +54,7 @@ Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cour
 
 Le résultat de SFC est lu dans le journal de Windows (`CBS.log`), donc compris quelle que soit la langue de Windows : sain, réparé, non réparé, en attente de redémarrage, vérification impossible ou non reconnu.
 
-DISM analyse d'abord l'image et ne lance la réparation (`RestoreHealth`) que si une corruption est détectée ou si le résultat de l'analyse n'est pas reconnu. Les erreurs courantes sont expliquées avec leur code ; la sortie brute de DISM et de SFC figure dans le journal enregistré.
+DISM analyse d'abord l'image et ne lance la réparation (`RestoreHealth`) que si une corruption est détectée ou si le résultat de l'analyse n'est pas reconnu. Les erreurs courantes sont expliquées avec leur code ; la sortie utile de DISM et de SFC (2 000 derniers caractères par commande) figure dans le journal enregistré.
 
 Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données.
 
@@ -88,7 +88,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours. Les codes d'écran bleu courants sont nommés avec une piste probable, qui oriente sans prouver la cause ; en cas d'overclocking, revenez d'abord aux réglages d'origine. Les erreurs de disque sont détaillées disque par disque avec un conseil adapté ; celles d'un disque absent (clé USB retirée) sont signalées comme information, sauf secteur défectueux ou système de fichiers endommagé.
 - **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
-- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires.
+- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Un dossier temporaire remplacé par une jonction n'est pas nettoyé, et l'application le signale.
 
 ## Rapport, maintenance planifiée et aide
 
