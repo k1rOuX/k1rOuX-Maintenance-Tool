@@ -288,11 +288,16 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
             relancer = []
             if not blocage and cle == "wu":
                 for service in ("wuauserv", "bits"):
-                    if "RUNNING" in self._service("sc", "query", service)[1]:
-                        if self._service("net", "stop", service, "/y")[0] == 0:
-                            relancer.append(service)
-                        else:
-                            blocage = "bloque_service"
+                    code, etat = self._service("sc", "query", service)
+                    if code == 0 and "STOPPED" in etat:
+                        continue
+                    # en cas de doute (état inconnu ou transitoire), le cache n'est pas touché
+                    if (code == 0 and "RUNNING" in etat
+                            and self._service("net", "stop", service, "/y")[0] == 0):
+                        relancer.append(service)
+                    else:
+                        blocage = "bloque_service"
+                        break
             try:
                 if blocage:
                     self.partiel = True

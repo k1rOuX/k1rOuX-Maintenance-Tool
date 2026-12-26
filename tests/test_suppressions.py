@@ -124,6 +124,25 @@ class Services(Base):
             message = self.coeur.purge_caches()[1]
         return message, etats, relances
 
+    def test_etat_inconnu_ne_touche_pas_au_cache(self):
+        cache = creer(self.dossier, "wu", "maj.cab", ancien=True)
+        dossiers = {"wu": ([os.path.dirname(cache)], 0)}
+        for service in ("wuauserv", "bits"):
+            for reponse in ((1060, "RUNNING"), (0, "STATE : 3 STOP_PENDING"), (0, "")):
+                def commande(programme, verbe, nom, *_):
+                    if programme != "sc":
+                        return 0, ""
+                    return reponse if nom == service else (0, "STOPPED")
+
+                self.coeur.partiel = False
+                self.coeur.selection = ["wu"]
+                with mock.patch.object(self.coeur, "_dossiers_nettoyage", return_value=dossiers), \
+                        mock.patch.object(self.coeur, "_blocage", return_value=""), \
+                        mock.patch.object(self.coeur, "_service", side_effect=commande):
+                    self.coeur.purge_caches()
+                self.assertTrue(os.path.exists(cache), (service, reponse))
+                self.assertTrue(self.coeur.partiel)
+
     def test_tout_est_relance(self):
         _, etats, relances = self.purger()
         self.assertEqual(relances, ["wuauserv", "bits"])

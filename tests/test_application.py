@@ -593,6 +593,13 @@ class DetailsDemarrage(unittest.TestCase):
         self.assertEqual(trouves["KeyPreGenTask"]["editeur"], "Microsoft Corporation")
         self.assertEqual(trouves["FACEBOOK.317"]["editeur"], "Meta")
 
+    def test_powershell_bloque(self):
+        expire = demarrage.subprocess.TimeoutExpired("powershell", 60)
+        with mock.patch.object(demarrage.subprocess, "run", side_effect=expire):
+            with self.assertRaises(OSError):
+                demarrage.powershell("Get-Date")
+            self.assertEqual(demarrage.interroger("Get-Date"), {})
+
     def test_informations_absentes(self):
         element = {"type": "service", "nom": "Inconnu", "fichier": "", "editeur": "",
                    "actif": False}

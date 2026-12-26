@@ -94,12 +94,16 @@ def element(type_, nom, commande, actif, **extra):
     return e
 
 
-def powershell(script, **variables):
-    r = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-         "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script],
-        capture_output=True, env={**os.environ, **variables},
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+def powershell(script, delai=60, **variables):
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+             + script],
+            capture_output=True, env={**os.environ, **variables}, timeout=delai,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:  # traité comme les autres échecs de lecture
+        raise OSError(f"PowerShell : timeout ({delai} s)") from None
     if r.returncode:
         raise OSError(r.stderr.decode("utf-8", "replace")[:300])
     return r.stdout.decode("utf-8-sig", "replace")
@@ -348,7 +352,7 @@ LECTURE_SIGNATURE = ("$s=Get-AuthenticodeSignature -LiteralPath $env:F; ConvertT
 
 def interroger(script, **variables):
     try:
-        return json.loads(powershell(script, **variables) or "{}")
+        return json.loads(powershell(script, delai=20, **variables) or "{}")
     except (OSError, ValueError):  # une information manquante n'empêche pas les autres
         return {}
 
