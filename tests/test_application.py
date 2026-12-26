@@ -709,25 +709,24 @@ class Lisezmoi(unittest.TestCase):
 
 
 class Traductions(unittest.TestCase):
-    def test_nouveaux_textes_dans_toutes_les_langues(self):
+    """Porte sur toutes les clés : un nouveau texte est contrôlé sans rien ajouter ici."""
+
+    def test_toutes_les_cles_dans_toutes_les_langues(self):
+        for code, textes in langues.AUTRES.items():
+            self.assertEqual(set(langues.TEXTES) - set(textes), set(), f"manquantes : {code}")
+            self.assertEqual(set(textes) - set(langues.TEXTES), set(), f"orphelines : {code}")
+
+    def test_textes_non_vides_et_memes_champs(self):
         def champs(texte):
             return {c for _, c, _, _ in Formatter().parse(texte) if c}
 
-        cles = ["op_winsxs", "aide_winsxs", "avis_winsxs", "resetbase", "avis_resetbase",
-                "confirmer_resetbase", "winsxs_gain", "exporter", "importer",
-                "export_ok", "import_confirmer", "import_ok", "import_erreur",
-                "grav_2", "grav_3", "sfc_ok", "sfc_repare", "sfc_non_repare", "sfc_attente",
-                "sfc_impossible", "sfc_inconnu", "maj_illisible", "maj_inconnues",
-                "maj_verifier", "conseil_redemarrer", "conseil_fermer", "conseil_en_cours",
-                "conseil_disque", "space_refus", "space_partiel", "past_disques", "past_libre",
-                "past_erreurs", "past_pilotes", "past_ok", "past_verifier", "past_non",
-                "past_aide", "past_periode", "maj_sans_selection", "dns_ok", "conseil_editeur"]
-        cles += [codes_arret.decrire(c)[1] for c in list(codes_arret.CODES) + [0xFFFF]]
-        for cle in cles:
-            attendus = champs(langues.TEXTES[cle][0])
-            for code, textes in langues.AUTRES.items():
-                self.assertIn(cle, textes, code)
-                self.assertEqual(champs(textes[cle]), attendus, f"{cle} {code}")
+        for cle, (fr, en) in langues.TEXTES.items():
+            versions = {"fr": fr, "en": en}
+            versions.update({code: textes[cle] for code, textes in langues.AUTRES.items()
+                             if cle in textes})
+            for code, texte in versions.items():
+                self.assertTrue(texte.strip(), f"vide : {cle} {code}")
+                self.assertEqual(champs(texte), champs(fr), f"{cle} {code}")
 
 
 if __name__ == "__main__":
