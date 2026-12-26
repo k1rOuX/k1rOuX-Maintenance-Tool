@@ -21,6 +21,7 @@ import langues
 import maj
 import orphelins
 import parcours
+import perso
 import reglages
 import smart
 import tableau
@@ -296,6 +297,13 @@ class TableauDeBord(unittest.TestCase):
                 ligne = "         " + langues.t(langue, cle)
                 self.assertEqual(tableau.role_conseil(langue, ligne), "conseil_" + role)
         self.assertEqual(tableau.role_conseil("fr", "      ↳ Disque 2"), "")
+
+    def test_bleu_information_lisible_sur_tous_les_fonds(self):
+        self.assertEqual(tableau.role_couleur((gravite.INFO, 3)), "info")
+        # surfaces des thèmes, puis des fonds personnalisés difficiles
+        for fond in ("#ffffff", "#2b2b2b", "#2c231a", "#0d1a11", "#1976d2", "#808080"):
+            couleur = perso.couleur_info(fond)
+            self.assertGreaterEqual(perso.contraste(couleur, fond), 3, fond)
 
     def test_etat_des_pilotes(self):
         coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")

@@ -166,6 +166,13 @@ COULEURS_JOURNAL = {
 COULEURS_JOURNAL["perso"] = COULEURS_JOURNAL["sombre"]
 
 
+def palette_journal(theme):
+    """Couleurs du thème, plus le bleu réservé aux informations."""
+    fond = THEMES.get(theme, THEMES["clair"])[1]
+    return {**COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"]),
+            "info": perso.couleur_info(fond)}
+
+
 def chemin_ressource(nom):
     # _MEIPASS : dossier temporaire de l'exécutable PyInstaller
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -1013,7 +1020,7 @@ class MainWindow(QMainWindow):
 
     def actualiser_pastilles(self):
         theme = preferences().value("theme", "clair")
-        couleurs = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])
+        couleurs = palette_journal(theme)
         gris = THEMES.get(theme, THEMES["clair"])[3]
         for cle, case in self.pastilles.items():
             etat = self.etats.get(cle)
@@ -1078,10 +1085,10 @@ class MainWindow(QMainWindow):
 
     def afficher(self, texte, role, retrait):
         theme = preferences().value("theme", "clair")
-        palette = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])
+        palette = palette_journal(theme)
         # « conseil_x » : la couleur de x, sans le gras
         style = f"color:{palette[role.replace('conseil_', '')]};" if role else ""
-        if role in ("titre", "ok", "erreur"):
+        if role in ("titre", "info", "ok", "erreur"):
             style += " font-weight:bold;"
         if retrait:
             style += " margin-left:24px;"
@@ -1107,7 +1114,7 @@ class MainWindow(QMainWindow):
         elif premiere.startswith("⚠️"):
             role = "alerte"
         elif premiere.startswith("🔵"):
-            role = "titre"  # le bleu de la tuile
+            role = "info"  # le bleu de la tuile
         self.ecrire(heure + premiere, role)
         for ligne in details.strip().splitlines():
             conseil = tableau.role_conseil(self.langue, ligne)

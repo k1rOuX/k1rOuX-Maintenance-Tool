@@ -27,6 +27,16 @@ def contraste(a, b):
     return (clair + 0.05) / (sombre + 0.05)
 
 
+def couleur_info(fond):
+    """Bleu des informations, le même sens quel que soit l'accent du thème."""
+    bleus = ("#64b5f6", "#0d47a1")  # pour fond sombre, pour fond clair
+    meilleur = max(bleus, key=lambda c: contraste(c, fond))
+    if contraste(meilleur, fond) >= 3:
+        return meilleur
+    # fond personnalisé moyen ou bleu : nuances extrêmes
+    return max(("#e3f2fd", "#06245c"), key=lambda c: contraste(c, fond))
+
+
 def texte_sur(fond):
     """Blanc, sauf sur une couleur trop claire pour qu'il reste lisible."""
     return "#ffffff" if contraste(fond, "#ffffff") >= 3 else "#000000"

@@ -21,7 +21,7 @@ def role_couleur(etat):
     """Rôle de couleur du journal ; None pour une case non vérifiée."""
     if etat is None:
         return None
-    return {SAIN: "ok", gravite.INFO: "titre", gravite.SURVEILLER: "alerte",
+    return {SAIN: "ok", gravite.INFO: "info", gravite.SURVEILLER: "alerte",
             gravite.CRITIQUE: "erreur"}[etat[0]]
 
 
@@ -33,7 +33,7 @@ def icone(succes, etat):
 
 
 # conseil sous une erreur de disque : couleur du niveau correspondant
-CONSEILS = {"disque_conseil_absent": "titre", "disque_conseil_surveiller": "alerte",
+CONSEILS = {"disque_conseil_absent": "info", "disque_conseil_surveiller": "alerte",
             "disque_conseil_materiel": "alerte", "disque_conseil_secteur": "erreur",
             "disque_conseil_fichiers": "erreur"}
 
