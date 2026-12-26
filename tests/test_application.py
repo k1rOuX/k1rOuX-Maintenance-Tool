@@ -329,6 +329,18 @@ class TableauDeBord(unittest.TestCase):
             with mock.patch.object(tailles, "urlopen", return_value=reponse):
                 self.assertEqual(tailles.taille_distante("https://e.org/a.exe"), attendu)
 
+    def test_second_essai_pour_une_taille(self):
+        for reponses, essais, attendu in (([None, 500], 2, 500), ([700], 1, 700),
+                                          ([None, None], 2, None)):
+            recherche = tailles.Recherche()
+            recherche.arret = mock.MagicMock()
+            recherche.arret.wait.return_value = recherche.arret.is_set.return_value = False
+            with mock.patch.object(tailles, "chercher", side_effect=reponses) as appel, \
+                    mock.patch.object(recherche, "trouvee", create=True) as signal:
+                recherche._un("A.App", "1.0")
+            self.assertEqual(appel.call_count, essais)
+            signal.emit.assert_called_once_with("A.App", attendu)
+
     def test_total_des_tailles(self):
         mo = 1024 ** 2
         self.assertIn("3.0 Mo", tailles.resume([mo, 2 * mo], "fr"))

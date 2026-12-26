@@ -100,6 +100,9 @@ class Recherche(QObject):
         if self.arret.is_set():  # fenêtre fermée : inutile de continuer
             return
         octets = chercher(identifiant, version)
+        # un second essai, après une courte pause : un serveur peut rater une réponse
+        if octets is None and not self.arret.wait(2):
+            octets = chercher(identifiant, version)
         try:
             if not self.arret.is_set():
                 self.trouvee.emit(identifiant, octets)
