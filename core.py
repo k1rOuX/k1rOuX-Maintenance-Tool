@@ -659,6 +659,21 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                   if len(l) > 1 and "█" not in l and "▒" not in l]
         return code, lignes
 
+    def _noms_inconnus(self, lignes_connues):
+        """Logiciels que winget ne liste qu'avec --include-unknown : ceux dont la
+        version est indéterminée. Liste vide si on ne peut pas le savoir."""
+        try:
+            _, lignes = self._winget("--include-unknown")
+        except OSError:
+            return []
+        connus = {p[1] for p in lire_tableau_winget(lignes_connues)}
+        # premier tableau seulement : un second liste les paquets à cibler un par un
+        traits = [i for i, l in enumerate(lignes) if l.startswith("----------")]
+        if len(traits) > 1:
+            lignes = lignes[:traits[1] - 1]
+        return [nom for nom, ident, *_ in lire_tableau_winget(lignes)
+                if ident not in connus]
+
     def check_updates(self):
         try:
             code, lignes = self._winget()
@@ -666,6 +681,9 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             return False, t(self.langue, "winget_absent")
         inconnues = versions_inconnues(lignes)
         note = [t(self.langue, "maj_inconnues", n=inconnues)] if inconnues else []
+        noms = self._noms_inconnus(lignes) if inconnues else []
+        if noms:  # une seule ligne, et pas plus de six noms
+            note.append("   " + ", ".join(noms[:6]) + (", …" if len(noms) > 6 else ""))
         self.maj_disponibles = any(l.startswith("----------") for l in lignes)
         if not self.maj_disponibles:
             if code != 0:

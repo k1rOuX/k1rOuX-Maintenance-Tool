@@ -341,6 +341,17 @@ class TableauDeBord(unittest.TestCase):
             self.assertEqual(appel.call_count, essais)
             signal.emit.assert_called_once_with("A.App", attendu)
 
+    def test_noms_des_versions_indeterminees(self):
+        def tableau(*paquets):
+            modele = "{:<12}{:<12}{:<10}{:<10}"
+            return [modele.format("Nom", "ID", "Version", "Disponible"), "-" * 44,
+                    *(modele.format(*p) for p in paquets)]
+
+        connu = ("App A", "a.a", "1.0", "2.0")
+        outil = core.CoreMaintenance.__new__(core.CoreMaintenance)
+        outil._winget = lambda *options: (0, tableau(connu, ("App B", "b.b", "Unknown", "3")))
+        self.assertEqual(outil._noms_inconnus(tableau(connu)), ["App B"])
+
     def test_total_des_tailles(self):
         mo = 1024 ** 2
         self.assertIn("3.0 Mo", tailles.resume([mo, 2 * mo], "fr"))
