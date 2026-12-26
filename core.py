@@ -22,6 +22,9 @@ import smart
 import gravite
 
 POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
+# téléchargement winget : « 9.00 MB / 83.2 MB », sans pourcentage
+OCTETS = re.compile(r"(\d+(?:[.,]\d+)?)\s*([KMG]?B)\s*/\s*(\d+(?:[.,]\d+)?)\s*([KMG]?B)")
+UNITES = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3}
 REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
 # « Oui » attendu par chkdsk selon la langue principale de Windows (sinon Y)
 OUI_CHKDSK = {0x07: "J", 0x0A: "S", 0x0C: "O", 0x10: "S", 0x15: "T", 0x16: "S"}
@@ -280,6 +283,8 @@ class CoreMaintenance(Diagnostic):
     def _taille(self, octets):
         return taille_lisible(octets, self.langue)
 
+    suivi_octets = False  # activé pendant l'installation d'un logiciel par winget
+
     def _executer(self, commande, encodage="oem", entree=None, limite=2000):
         """Lance une commande, suit sa progression, retourne (code, sortie)."""
         decodeur = codecs.getincrementaldecoder(encodage)(errors="replace")
@@ -303,6 +308,13 @@ class CoreMaintenance(Diagnostic):
                 valeurs = POURCENT.findall(sortie[-200:])
                 if valeurs:
                     self.progress(min(int(valeurs[-1]), 100))
+                tailles = OCTETS.findall(sortie[-200:]) if self.suivi_octets else None
+                if tailles:
+                    lu, u1, total, u2 = tailles[-1]
+                    lu = float(lu.replace(",", ".")) * UNITES[u1]
+                    total = float(total.replace(",", ".")) * UNITES[u2]
+                    if total:  # téléchargé : l'installation ne donne plus de mesure
+                        self.progress(int(100 * lu / total) if lu < total else -1)
         # DISM peut écrire son verdict à la suite de sa barre : on n'enlève que la barre
         lignes = [BARRE_DISM.sub("", l).strip() for l in re.split(r"[\r\n]+", sortie)]
         utiles = [l for l in lignes if l and not POURCENT.search(l)]
@@ -697,14 +709,17 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 self.log("⚠️ " + t(self.langue, "maj_tronque", nom=nom))
                 avancer(int((i + 1) * 100 / total))  # la barre compte aussi ce paquet
                 continue
-            self.progress = lambda p, i=i: avancer(int((i + p / 100) * 100 / total))
+            # -1 : durée inconnue, la barre s'anime au lieu de rester immobile
+            self.progress = lambda p, i=i: avancer(p if p < 0 else int((i + p / 100) * 100 / total))
+            avancer(-1)
+            self.suivi_octets = True
             debut = time.monotonic()
             try:
                 code, sortie = self._winget("--id", ident, "--exact", "--silent",
                                             "--accept-package-agreements",
                                             "--disable-interactivity")
             finally:  # même après une erreur, la barre retrouve son rappel d'origine
-                self.progress = avancer
+                self.progress, self.suivi_octets = avancer, False
             avancer(int((i + 1) * 100 / total))
             duree = "{}:{:02d}".format(*divmod(int(time.monotonic() - debut), 60))
             journal.append(f"===== {nom} (code {code & 0xFFFFFFFF:#010x}) =====\n" + "\n".join(sortie))

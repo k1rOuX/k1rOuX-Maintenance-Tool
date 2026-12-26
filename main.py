@@ -1144,7 +1144,7 @@ class MainWindow(QMainWindow):
         self.worker.critique.connect(self.proteger)
         self.worker.rapport.connect(self.rapports.append)
         self.worker.etape.connect(self.ajouter_titre)
-        self.worker.progress.connect(self.barre.setValue)
+        self.worker.progress.connect(self.avancement)
         self.worker.etape.connect(self.demarrer_chrono)
         self.worker.attente.connect(self.demarrer_chrono)
         self.worker.bilan.connect(self.afficher_bilan)
@@ -1400,6 +1400,16 @@ class MainWindow(QMainWindow):
             if not extras.planifier(actif):
                 QMessageBox.warning(self, self.windowTitle(), t(self.langue, "planif_erreur"))
         self.action_planif.setChecked(extras.planifie())  # état réel de Windows
+
+    def avancement(self, valeur):
+        """Une valeur négative signale une étape de durée inconnue."""
+        maximum = 0 if valeur < 0 else 100  # plage 0-0 : barre animée
+        if self.barre.maximum() != maximum:
+            self.barre.setRange(0, maximum)
+            if self.taches:
+                self.taches.setRange(0, maximum)
+        if valeur >= 0:
+            self.barre.setValue(valeur)
 
     def activer(self, libre):
         self.bouton_rapport.setEnabled(libre)

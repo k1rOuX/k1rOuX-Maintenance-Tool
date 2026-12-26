@@ -610,6 +610,25 @@ class DetailsDemarrage(unittest.TestCase):
         self.assertIn("Introuvable", demarrage.texte_details(element, infos, "fr"))
 
 
+class Progression(unittest.TestCase):
+    def test_tailles_de_telechargement(self):
+        valeurs = []
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=valeurs.append, langue="fr")
+        blocs = [b"  1024 KB /  4.00 MB\r", b"  2.00 MB / 4.00 MB\r",
+                 b"  4.00 MB / 4.00 MB\r", b""]
+        with mock.patch.object(core.subprocess, "Popen") as popen:
+            processus = popen.return_value.__enter__.return_value
+            processus.stdout.read1.side_effect = list(blocs)
+            coeur.suivi_octets = True
+            coeur._executer(["winget"], "utf-8")
+            self.assertEqual(valeurs, [25, 50, -1])
+            del valeurs[:]
+            processus.stdout.read1.side_effect = list(blocs)
+            coeur.suivi_octets = False  # les autres commandes ne sont pas concernées
+            coeur._executer(["autre"], "utf-8")
+            self.assertEqual(valeurs, [])
+
+
 class Composants(unittest.TestCase):
     def commande(self, selection):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
