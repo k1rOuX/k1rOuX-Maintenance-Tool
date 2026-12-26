@@ -25,6 +25,7 @@ import perso
 import reglages
 import smart
 import suivi_maj
+import tailles
 import tableau
 
 
@@ -305,6 +306,38 @@ class TableauDeBord(unittest.TestCase):
         for fond in ("#ffffff", "#2b2b2b", "#2c231a", "#0d1a11", "#1976d2", "#808080"):
             couleur = perso.couleur_info(fond)
             self.assertGreaterEqual(perso.contraste(couleur, fond), 3, fond)
+
+    def test_adresse_de_l_installateur(self):
+        sortie = ("Trouvé App [A.App]\nPage d'accueil : https://exemple.org\n"
+                  "Documentation :\n  Aide : https://exemple.org/aide\n"
+                  "Programme d'installation :\n"
+                  "  URL du programme : https://exemple.org/app.msi\n"
+                  "  SHA256 : " + "a1" * 32 + "\n")
+        self.assertEqual(tailles.adresse_installateur(sortie),
+                         "https://exemple.org/app.msi")
+        # application du Store : pas d'empreinte, donc pas d'installateur à mesurer
+        self.assertIsNone(tailles.adresse_installateur(
+            "Documentation:\n  Help: https://exemple.org/aide\n"))
+
+    def test_taille_annoncee_par_le_serveur(self):
+        for entetes, attendu in (
+                ({"Content-Length": "376331000"}, 376331000),
+                ({"Content-Length": "5000", "Content-Type": "text/html"}, None),
+                ({}, None)):
+            reponse = mock.MagicMock()
+            reponse.__enter__.return_value.headers = entetes
+            with mock.patch.object(tailles, "urlopen", return_value=reponse):
+                self.assertEqual(tailles.taille_distante("https://e.org/a.exe"), attendu)
+
+    def test_total_des_tailles(self):
+        mo = 1024 ** 2
+        self.assertIn("3.0 Mo", tailles.resume([mo, 2 * mo], "fr"))
+        self.assertIn(langues.t("fr", "poids_calcul"), tailles.resume([mo, ""], "fr"))
+        self.assertIn(langues.t("fr", "poids_non_compris", n=1), tailles.resume([mo, None], "fr"))
+
+    def test_bouton_grise_reste_dans_le_theme(self):
+        self.assertEqual(perso.melange("#000000", "#ffffff", 0.5), "#808080")
+        self.assertEqual(perso.melange("#7b2cb5", "#7b2cb5"), "#7b2cb5")
 
     def test_etat_des_pilotes(self):
         coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
@@ -782,6 +815,22 @@ class SuiviDesMisesAJour(unittest.TestCase):
             coeur.update_all()
         self.assertEqual([e[0] for e in recus], ["debut", "paquet", "fin", "termine"])
         surveillance.return_value.arreter.assert_called_once()
+
+
+class NomsDesLogiciels(unittest.TestCase):
+    def test_version_installee_retiree_du_nom(self):
+        for nom, version, attendu in (
+                ("LibreOffice 26.8.1.1", "26.8.1.1", "LibreOffice"),
+                ("Miniforge3 26.3.2-3 (Python 3.13.13 64-bit)", "26.3.2-3",
+                 "Miniforge3 (Python 3.13.13 64-bit)"),
+                ("Outil (v2.1)", "2.1", "Outil"),
+                ("Pilote - 14.42", "14.42", "Pilote"),
+                # une autre version, ou un nombre plus long, reste en place
+                ("Python 3.13", "3.1", "Python 3.13"),
+                ("7-Zip 24.08 (x64)", "23.01", "7-Zip 24.08 (x64)"),
+                ("2.0", "2.0", "2.0"),
+                ("PawnIO", "Unknown", "PawnIO")):
+            self.assertEqual(core.nom_affiche(nom, version), attendu, nom)
 
 
 class Composants(unittest.TestCase):

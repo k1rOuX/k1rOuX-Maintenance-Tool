@@ -115,6 +115,20 @@ def cases_affichage(ligne):
     return cases
 
 
+def nom_affiche(nom, version):
+    """winget met souvent la version installée dans le nom : elle ferait croire,
+    pendant et après la mise à jour, qu'il s'agit de la version obtenue."""
+    if not re.search(r"\d", version):
+        return nom
+    court = re.sub(rf"(?<![\w.\-])(?:version\s+|v)?{re.escape(version)}(?![\w.\-])",
+                   "", nom, flags=re.IGNORECASE)
+    if court == nom:
+        return nom
+    court = re.sub(r"\(\s*\)", "", court)              # parenthèses vidées
+    court = re.sub(r"\s{2,}", " ", court).strip(" -–,")  # séparateurs restés seuls
+    return court or nom
+
+
 def lire_tableau_winget(lignes):
     """Découpe selon la position des en-têtes, quelle que soit leur langue."""
     paquets, colonnes = [], []
@@ -663,8 +677,11 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         if not paquets:  # format inattendu : on montre la sortie brute
             return True, "\n".join([t(self.langue, "maj_illisible")] + lignes)
         resume = [t(self.langue, "maj_nombre", n=len(paquets))]
-        resume += [f"•  {nom[:38]:<38}  {ancienne}  →  {nouvelle}"
-                   for nom, _, ancienne, nouvelle in paquets]
+        for nom, _, ancienne, nouvelle in paquets:
+            nom = nom_affiche(nom, ancienne)
+            if len(nom) > 46:  # la coupure doit se voir
+                nom = nom[:45] + "…"
+            resume.append(f"•  {nom:<46}  {ancienne}  →  {nouvelle}")
         return True, "\n".join(resume + note + [t(self.langue, "rapport")])
 
     def update_all(self):
@@ -704,6 +721,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             for i, (nom, ident, ancienne, nouvelle) in enumerate(paquets):
                 if self.arret():
                     break
+                nom = nom_affiche(nom, ancienne)
                 self.log(t(self.langue, "maj_paquet", i=i + 1, n=total, nom=nom,
                            a=ancienne, b=nouvelle))
                 if surveillance:

@@ -831,3 +831,19 @@ for ligne in TABLE_29.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+
+# 1.37 : taille des téléchargements dans le choix des mises à jour
+TABLE_30 = """
+poids_inconnu~taille inconnue~unknown size~Größe unbekannt~размер неизвестен~大小未知~サイズ不明~الحجم غير معروف~tamaño desconocido~tamanho desconhecido~dimensione sconosciuta~rozmiar nieznany~크기 알 수 없음
+poids_total~À télécharger pour les logiciels cochés : {taille}~To download for checked apps: {taille}~Download für ausgewählte Programme: {taille}~Загрузка для отмеченных программ: {taille}~已勾选软件的下载量：{taille}~選択したアプリのダウンロード量: {taille}~حجم التنزيل للبرامج المحددة: {taille}~Descarga de los programas marcados: {taille}~A transferir para os programas marcados: {taille}~Da scaricare per i programmi selezionati: {taille}~Do pobrania dla zaznaczonych programów: {taille}~선택한 앱의 다운로드 크기: {taille}
+poids_calcul~(recherche des tailles…)~(checking sizes…)~(Größen werden ermittelt…)~(определение размеров…)~（正在查询大小…）~（サイズを確認中…）~(جارٍ التحقق من الأحجام…)~(consultando tamaños…)~(a verificar tamanhos…)~(verifica dimensioni…)~(sprawdzanie rozmiarów…)~(크기 확인 중…)
+poids_non_compris~(sans compter {n} de taille inconnue)~(not counting {n} of unknown size)~(ohne {n} mit unbekannter Größe)~(без учёта программ неизвестного размера: {n})~（不含 {n} 个大小未知的软件）~（サイズ不明の {n} 件を除く）~(باستثناء {n} بحجم غير معروف)~(sin contar {n} de tamaño desconocido)~(sem contar {n} de tamanho desconhecido)~(esclusi {n} di dimensione sconosciuta)~(bez {n} o nieznanym rozmiarze)~(크기를 알 수 없는 {n}개 제외)
+"""
+
+for ligne in TABLE_30.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

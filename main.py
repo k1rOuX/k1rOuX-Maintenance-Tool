@@ -27,7 +27,8 @@ try:  # progression dans la barre des tâches, absente de certaines installation
 except ImportError:
     QWinTaskbarButton = None
 
-from core import OPERATIONS, OUTILS, CoreMaintenance, est_admin, taille_lisible
+from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, nom_affiche,
+                  taille_lisible)
 import erreurs
 import extras
 import reglages
@@ -35,6 +36,7 @@ import perso
 from diagnostic import redemarrage_en_attente
 import tableau
 import suivi_maj
+import tailles
 from barre_segmentee import BarreSegments
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
@@ -364,7 +366,9 @@ def appliquer_theme(theme):
         f"QPushButton#principal {{ background:{accent}; color:{perso.texte_sur(accent)};"
         " border:none; }"
         f"QPushButton#principal:hover {{ background:{QColor(accent).darker(115).name()}; }}"
-        "QPushButton#principal:disabled { background:#78909c; }"
+        # grisé dans la couleur du thème, sans teinte étrangère
+        f"QPushButton#principal:disabled {{ background:{perso.melange(accent, fond)};"
+        f" color:{perso.texte_sur(perso.melange(accent, fond))}; }}"
         f"QPushButton#nouveaute {{ background:{annonce}; color:{perso.texte_sur(annonce)};"
         " border:none; font-weight:bold; padding:10px; }"
         f"QPushButton#nouveaute:hover {{ background:{QColor(annonce).darker(112).name()}; }}"
@@ -1240,7 +1244,7 @@ class MainWindow(QMainWindow):
         """Retourne les identifiants cochés, ou None si annulé."""
         dialogue = QDialog(self)
         dialogue.setWindowTitle(t(self.langue, "op_upgrade"))
-        dialogue.resize(700, 550)
+        dialogue.resize(780, 550)
         disposition = QVBoxLayout(dialogue)
         avis = QLabel(t(self.langue, "confirmer_upgrade"))
         avis.setWordWrap(True)
@@ -1248,12 +1252,39 @@ class MainWindow(QMainWindow):
         liste = QListWidget()
         exclus = set(str(preferences().value("maj_exclues", "")).split("|"))
         for nom, ident, ancienne, nouvelle in self.paquets:
+            nom = nom_affiche(nom, ancienne)
             item = QListWidgetItem(f"{nom}    {ancienne}  →  {nouvelle}", liste)
             item.setData(Qt.UserRole, ident)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Unchecked if ident in exclus else Qt.Checked)
         disposition.addWidget(liste)
         items = [liste.item(i) for i in range(liste.count())]
+        # tailles : la fenêtre s'ouvre aussitôt, elles arrivent au fur et à mesure
+        libelles = [item.text() for item in items]
+        octets_par_ident = {}
+        total = QLabel()
+        total.setWordWrap(True)
+        disposition.addWidget(total)
+
+        def afficher_total():
+            coches = [i.data(Qt.UserRole) for i in items if i.checkState() == Qt.Checked]
+            total.setText(tailles.resume(
+                [octets_par_ident.get(c, "") for c in coches], self.langue))
+
+        def recevoir(ident, octets):
+            octets_par_ident[ident] = octets
+            for item, libelle in zip(items, libelles):
+                if item.data(Qt.UserRole) == ident:
+                    item.setText(f"{libelle}    ·    " + (
+                        taille_lisible(octets, self.langue) if octets
+                        else t(self.langue, "poids_inconnu")))
+            afficher_total()
+
+        liste.itemChanged.connect(lambda _: afficher_total())
+        afficher_total()
+        recherche = tailles.Recherche()
+        recherche.trouvee.connect(recevoir)
+        recherche.lancer([(ident, nouvelle) for _, ident, _, nouvelle in self.paquets])
         ligne = QHBoxLayout()
         for cle, etat in (("tout_cocher", Qt.Checked), ("tout_decocher", Qt.Unchecked)):
             bouton = QPushButton(t(self.langue, cle))
@@ -1268,7 +1299,9 @@ class MainWindow(QMainWindow):
         boutons.rejected.connect(dialogue.reject)
         ligne.addWidget(boutons)
         disposition.addLayout(ligne)
-        if dialogue.exec_() != QDialog.Accepted:
+        reponse = dialogue.exec_()
+        recherche.arret.set()
+        if reponse != QDialog.Accepted:
             return None
         coches = {i.data(Qt.UserRole) for i in items if i.checkState() == Qt.Checked}
         # mémorise les exclusions, y compris celles de logiciels absents cette fois

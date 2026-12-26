@@ -63,7 +63,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Network test**: checks the gateway, internet and DNS.
 * **System information**: Windows version, hardware, memory, network and security.
 * **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
-* **Check for updates**: lists `winget` updates, then lets you choose which ones to install. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
+* **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
 * **Startup programs**: lists and disables items launched with Windows.
 * **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
 * **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
@@ -216,5 +216,5 @@ Team roles:
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. When the update selection window opens, the app asks the publishers' servers for the size of each installer, without downloading it. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
 

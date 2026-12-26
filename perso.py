@@ -37,6 +37,13 @@ def couleur_info(fond):
     return max(("#e3f2fd", "#06245c"), key=lambda c: contraste(c, fond))
 
 
+def melange(couleur, fond, part=0.45):
+    """La couleur atténuée vers le fond : part de la couleur d'origine conservée."""
+    return "#" + "".join(
+        f"{round(int(couleur[i:i + 2], 16) * part + int(fond[i:i + 2], 16) * (1 - part)):02x}"
+        for i in (1, 3, 5))
+
+
 def texte_sur(fond):
     """Blanc, sauf sur une couleur trop claire pour qu'il reste lisible."""
     return "#ffffff" if contraste(fond, "#ffffff") >= 3 else "#000000"
