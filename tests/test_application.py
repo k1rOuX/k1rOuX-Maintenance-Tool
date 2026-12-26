@@ -290,6 +290,13 @@ class TableauDeBord(unittest.TestCase):
         self.assertEqual(tableau.icone(False, etat), "❌")
         self.assertEqual(tableau.icone(True, (0, 0)), "✅")
 
+    def test_conseil_colore_selon_son_niveau(self):
+        for langue in ("fr", "en", "ja"):
+            for cle, role in tableau.CONSEILS.items():
+                ligne = "         " + langues.t(langue, cle)
+                self.assertEqual(tableau.role_conseil(langue, ligne), "conseil_" + role)
+        self.assertEqual(tableau.role_conseil("fr", "      ↳ Disque 2"), "")
+
     def test_etat_des_pilotes(self):
         coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
         for sortie, code, attendu in (("fin", 0, (0, 0)), ("Carte|28\nfin", 0, (2, 1)),

@@ -1079,7 +1079,8 @@ class MainWindow(QMainWindow):
     def afficher(self, texte, role, retrait):
         theme = preferences().value("theme", "clair")
         palette = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])
-        style = f"color:{palette[role]};" if role else ""
+        # « conseil_x » : la couleur de x, sans le gras
+        style = f"color:{palette[role.replace('conseil_', '')]};" if role else ""
         if role in ("titre", "ok", "erreur"):
             style += " font-weight:bold;"
         if retrait:
@@ -1109,7 +1110,10 @@ class MainWindow(QMainWindow):
             role = "titre"  # le bleu de la tuile
         self.ecrire(heure + premiere, role)
         for ligne in details.strip().splitlines():
-            if ligne.startswith(("▸", "⬆")):
+            conseil = tableau.role_conseil(self.langue, ligne)
+            if conseil:
+                role = conseil
+            elif ligne.startswith(("▸", "⬆")):
                 role = "titre"
             elif ligne.startswith("💡"):
                 role = "alerte"

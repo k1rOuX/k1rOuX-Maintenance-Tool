@@ -32,6 +32,20 @@ def icone(succes, etat):
     return {True: "✅", None: "⚠️", False: "❌"}[succes]
 
 
+# conseil sous une erreur de disque : couleur du niveau correspondant
+CONSEILS = {"disque_conseil_absent": "titre", "disque_conseil_surveiller": "alerte",
+            "disque_conseil_materiel": "alerte", "disque_conseil_secteur": "erreur",
+            "disque_conseil_fichiers": "erreur"}
+
+
+def role_conseil(langue, ligne):
+    """Rôle d'une ligne de conseil du journal (sans gras), ou chaîne vide."""
+    for cle, role in CONSEILS.items():
+        if ligne.strip() == t(langue, cle):
+            return "conseil_" + role
+    return ""
+
+
 def valeur(langue, etat):
     """etat : (niveau, nombre de problèmes) ou None."""
     if etat is None:
