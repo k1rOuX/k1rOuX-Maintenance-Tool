@@ -629,6 +629,24 @@ class Progression(unittest.TestCase):
             self.assertEqual(valeurs, [])
 
 
+class ProgressionDesMisesAJour(unittest.TestCase):
+    def mettre_a_jour(self, *noms):
+        valeurs = []
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=valeurs.append, langue="fr")
+        tableau = ["Nom        Id          Version  Disponible Source", "-" * 48]
+        tableau += [f"{n:<11}{n + '.id':<12}1.0      2.0        winget" for n in noms]
+        with mock.patch.object(coeur, "_winget",
+                               side_effect=[(0, tableau)] + [(0, [])] * len(noms)):
+            coeur.update_all()
+        return valeurs
+
+    def test_un_seul_logiciel_barre_animee(self):
+        self.assertEqual(self.mettre_a_jour("a"), [-1, 100])
+
+    def test_plusieurs_logiciels_part_terminee(self):
+        self.assertEqual(self.mettre_a_jour("a", "b"), [0, 50, 50, 100])
+
+
 class Composants(unittest.TestCase):
     def commande(self, selection):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")

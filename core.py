@@ -709,9 +709,16 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 self.log("⚠️ " + t(self.langue, "maj_tronque", nom=nom))
                 avancer(int((i + 1) * 100 / total))  # la barre compte aussi ce paquet
                 continue
-            # -1 : durée inconnue, la barre s'anime au lieu de rester immobile
-            self.progress = lambda p, i=i: avancer(p if p < 0 else int((i + p / 100) * 100 / total))
-            avancer(-1)
+            # plusieurs logiciels : la barre montre la part terminée. Un seul : elle
+            # s'anime (-1) faute de mesure, au lieu de rester à 0 %
+            def suivre(p, i=i):
+                if p >= 0:
+                    avancer(int((i + p / 100) * 100 / total))
+                elif total == 1:
+                    avancer(-1)
+
+            self.progress = suivre
+            avancer(-1 if total == 1 else int(i * 100 / total))
             self.suivi_octets = True
             debut = time.monotonic()
             try:
