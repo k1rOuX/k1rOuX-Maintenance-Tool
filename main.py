@@ -712,14 +712,32 @@ class MainWindow(QMainWindow):
 
         self.minuterie = QTimer(self)
         self.minuterie.timeout.connect(self.actualiser_statut)
+        # visible le temps d'une notification seulement ; un clic ramène la fenêtre
         self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
-        self.tray.show()
+        self.tray.setToolTip("k1rOuX Maintenance Tool")
+        self.tray.activated.connect(self.revenir)
+        self.tray.messageClicked.connect(self.revenir)
+        self.masquage_tray = QTimer(self)
+        self.masquage_tray.setSingleShot(True)
+        self.masquage_tray.timeout.connect(self.tray.hide)
         self.taches = self.bouton_taches = None
         self.creer_menu()
         taille = int(preferences().value("taille_journal", 11))
         self.journal.setFont(QFont("Consolas", max(8, min(taille, 24))))
         self.journal.viewport().installEventFilter(self)  # Ctrl + molette
         self.traduire()
+
+    def signaler(self, titre, texte):
+        self.tray.show()  # Windows exige l'icône pour afficher la notification
+        self.tray.showMessage(titre, texte)
+        self.masquage_tray.start(15000)
+
+    def revenir(self, *_):
+        """Ramène la fenêtre au premier plan, sans changer sa taille."""
+        self.setWindowState((self.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def creer_menu(self):
         menu = QMenu(self)
@@ -867,7 +885,7 @@ class MainWindow(QMainWindow):
         texte = t(self.langue, "maj_dispo", v=version)
         self.maj_appli.setText("⬇  " + texte)
         self.maj_appli.show()
-        self.tray.showMessage("k1rOuX Maintenance Tool", texte)
+        self.signaler("k1rOuX Maintenance Tool", texte)
         # fenêtre d'annonce une seule fois par version, sans en recouvrir une autre
         if preferences().value("maj_vue", "") == version or QApplication.activeModalWidget():
             return
@@ -1461,7 +1479,7 @@ class MainWindow(QMainWindow):
                   or time.monotonic() - self.debut > 60)
         if not (longue and self.action_notif.isChecked()):
             return  # le journal suffit
-        self.tray.showMessage(t(self.langue, "bilan"), texte)
+        self.signaler(t(self.langue, "bilan"), texte)
         QMessageBox.information(self, t(self.langue, "bilan"),
                                 texte or t(self.langue, "aucune"))
 
@@ -1491,6 +1509,7 @@ class MainWindow(QMainWindow):
         else:
             preferences().setValue("geometrie", self.saveGeometry())
             self.verification.wait()  # sans limite : schtasks est déjà borné par son délai
+            self.tray.hide()  # pas d'icône fantôme après la fermeture
             event.accept()
 
 

@@ -103,6 +103,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture (lecture seule). Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 11 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
 - **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.
+- **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. L'icône n'apparaît dans la zone de notification que pendant 15 secondes ; un clic sur elle ou sur la notification ramène la fenêtre au premier plan.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
 - **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.

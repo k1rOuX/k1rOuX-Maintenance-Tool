@@ -103,6 +103,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Check at startup**: disk health, Windows errors and drivers are checked when the app opens (read-only). Can be turned off in ⚙️.
 * **Custom theme** (⚙️ → Theme → Custom…): pick 11 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
 * **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
+* **Windows notifications**: when a long operation ends (can be turned off in ⚙️) and when a new version is available. The notification area icon only appears for 15 seconds; clicking it or the notification brings the window back to the front.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
 * **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.
 * **Taskbar**: shows the progress of the operation.
