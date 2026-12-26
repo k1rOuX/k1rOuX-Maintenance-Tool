@@ -361,6 +361,12 @@ class TableauDeBord(unittest.TestCase):
             self.assertTrue(outil.create_restore_point()[0])
             self.assertEqual("Enable-ComputerRestore" in commandes[0], accord)
 
+    def test_lecteur_protege(self):
+        entree = "\\\\?\\Volume{96909168-4654-11ed}\\:Win11 (C%3A)"
+        self.assertTrue(core.lecteur_protege([entree], "C:"))
+        self.assertFalse(core.lecteur_protege([entree], "D:"))
+        self.assertFalse(core.lecteur_protege([], "C:"))
+
     def test_point_de_restauration_en_tete(self):
         self.assertEqual(list(core.OPERATIONS)[0], "restore")
 

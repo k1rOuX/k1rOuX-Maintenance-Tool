@@ -1229,7 +1229,8 @@ class MainWindow(QMainWindow):
                 return
         activer = "restore" in cles and protection_desactivee()
         if activer and not self.confirmer("activer_protection"):
-            activer, cles = False, [c for c in cles if c != "restore"]
+            # la détection peut se tromper : le point est tenté quand même, sans rien activer
+            activer = False
         if not cles:
             return
         self.debut = time.monotonic()

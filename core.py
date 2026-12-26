@@ -94,16 +94,27 @@ def chkdsk_planifie():
                for l in lignes)
 
 
+def lecteur_protege(volumes, lecteur):
+    """volumes : entrées « \\\\?\\Volume{…}\\:Nom (C%3A) » des lecteurs protégés."""
+    repere = f"({lecteur[0]}%3A)".upper()
+    return any(repere in v.upper() for v in volumes)
+
+
 def protection_desactivee():
-    """Vrai seulement si le registre dit la protection du système coupée.
-    Dans le doute (valeur absente ou illisible), rien n'est demandé."""
+    """Vrai si le disque de Windows manque à la liste des lecteurs protégés.
+    (RPSessionInterval ne convient pas : il vaut 0 même protection active.)
+    Si le registre est illisible, rien n'est demandé."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
-                            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore") as cle:
-            return winreg.QueryValueEx(cle, "RPSessionInterval")[0] == 0
+                            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SPP\Clients") as cle:
+            try:
+                volumes = winreg.QueryValueEx(cle, "{09F7EDC5-294E-4180-AF6A-FB0E6A0E9513}")[0]
+            except FileNotFoundError:  # aucun lecteur protégé : la valeur disparaît
+                volumes = []
     except (ImportError, OSError):
         return False
+    return not lecteur_protege(volumes, os.environ.get("SystemDrive", "C:"))
 
 
 def est_admin():
