@@ -625,7 +625,9 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 500)
         ecran = QApplication.primaryScreen().availableGeometry()
         # à la première ouverture : taille choisie par l'auteur, au centre de l'écran
-        self.resize(min(1050, int(ecran.width() * 0.9)), min(750, int(ecran.height() * 0.9)))
+        self.taille_depart = (min(1000, int(ecran.width() * 0.9)),
+                              min(640, int(ecran.height() * 0.9)))
+        self.resize(*self.taille_depart)
         self.move(ecran.x() + (ecran.width() - self.width()) // 2,
                   ecran.y() + (ecran.height() - self.height()) // 2)
         geometrie = preferences().value("geometrie")
@@ -1693,6 +1695,8 @@ def main():
     app.installEventFilter(titres)
     fenetre = MainWindow()
     fenetre.show()
+    if not preferences().value("geometrie"):  # première ouverture : taille réaffirmée
+        fenetre.resize(*fenetre.taille_depart)
     QTimer.singleShot(1200, fenetre.demander_maj)
     if fenetre.action_demarrage.isChecked():
         # après le premier affichage, pour ne pas retarder la fenêtre
