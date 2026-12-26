@@ -389,6 +389,7 @@ def appliquer_theme(theme):
         "QLabel { background:transparent; }"
         f"QLabel#titreJournal {{ color:{discret}; font-weight:bold; }}"
         f"QLabel#discret {{ color:{discret}; font-size:8pt; }}"
+        "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
         "QLabel#bandeau { padding:0 14px; }"
         f"QTextEdit, QProgressBar, QMenu, QTreeWidget, QListWidget, QHeaderView::section, QToolTip"
         f" {{ background:{zone}; color:{texte}; border:1px solid {bord}; }}"
@@ -751,6 +752,7 @@ class MainWindow(QMainWindow):
         ligne = QHBoxLayout()
         ligne.addWidget(Roue())
         self.statut = QLabel()
+        self.statut.setObjectName("statut")
         self.statut.setWordWrap(True)  # un long nom n'élargit pas la fenêtre
         ligne.addWidget(self.statut, 1)
         self.annuler = QPushButton()
