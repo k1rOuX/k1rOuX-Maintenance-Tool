@@ -20,6 +20,7 @@ from langues import t
 from parcours import parcourir
 import smart
 import gravite
+import suivi_maj
 
 POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
 # téléchargement winget : « 9.00 MB / 83.2 MB », sans pourcentage
@@ -283,6 +284,7 @@ class CoreMaintenance(Diagnostic):
     def _taille(self, octets):
         return taille_lisible(octets, self.langue)
 
+    suivi = None  # reçoit les événements de la barre segmentée
     suivi_octets = False  # activé pendant l'installation d'un logiciel par winget
 
     def _executer(self, commande, encodage="oem", entree=None, limite=2000):
@@ -693,58 +695,74 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         avancer, total = self.progress, len(paquets)
         reussis, echecs, journal, faits = 0, [], [], set()
         a_redemarrer, identifiants_echecs = [], {}
-        for i, (nom, ident, ancienne, nouvelle) in enumerate(paquets):
-            if self.arret():
-                break
-            self.log(t(self.langue, "maj_paquet", i=i + 1, n=total, nom=nom,
-                       a=ancienne, b=nouvelle))
-            if ident.endswith("…"):  # identifiant tronqué par winget : ne pas deviner
-                echecs.append(nom)
-                self.log("⚠️ " + t(self.langue, "maj_tronque", nom=nom))
-                avancer(int((i + 1) * 100 / total))  # la barre compte aussi ce paquet
-                continue
-            # plusieurs logiciels : la barre montre la part terminée. Un seul : elle
-            # s'anime (-1) faute de mesure, au lieu de rester à 0 %
-            def suivre(p, i=i):
-                if p >= 0:
-                    avancer(int((i + p / 100) * 100 / total))
-                elif total == 1:
-                    avancer(-1)
+        surveillance = None
+        if self.suivi:
+            self._suivre("debut", total)
+            surveillance = suivi_maj.Surveillance(self.suivi)
+            surveillance.demarrer()
+        try:
+            for i, (nom, ident, ancienne, nouvelle) in enumerate(paquets):
+                if self.arret():
+                    break
+                self.log(t(self.langue, "maj_paquet", i=i + 1, n=total, nom=nom,
+                           a=ancienne, b=nouvelle))
+                if surveillance:
+                    surveillance.nouveau()
+                self._suivre("paquet", i, nom)
+                if ident.endswith("…"):  # identifiant tronqué par winget : ne pas deviner
+                    echecs.append(nom)
+                    self.log("⚠️ " + t(self.langue, "maj_tronque", nom=nom))
+                    self._suivre("fin", i, False)
+                    avancer(int((i + 1) * 100 / total))  # la barre compte aussi ce paquet
+                    continue
+                # plusieurs logiciels : la barre montre la part terminée. Un seul : elle
+                # s'anime (-1) faute de mesure, au lieu de rester à 0 %
+                def suivre(p, i=i):
+                    if p >= 0:
+                        avancer(int((i + p / 100) * 100 / total))
+                    elif total == 1:
+                        avancer(-1)
 
-            self.progress = suivre
-            avancer(-1 if total == 1 else int(i * 100 / total))
-            self.suivi_octets = True
-            debut = time.monotonic()
-            try:
-                code, sortie = self._winget("--id", ident, "--exact", "--silent",
-                                            "--accept-package-agreements",
-                                            "--disable-interactivity")
-            finally:  # même après une erreur, la barre retrouve son rappel d'origine
-                self.progress, self.suivi_octets = avancer, False
-            avancer(int((i + 1) * 100 / total))
-            duree = "{}:{:02d}".format(*divmod(int(time.monotonic() - debut), 60))
-            journal.append(f"===== {nom} (code {code & 0xFFFFFFFF:#010x}) =====\n" + "\n".join(sortie))
-            resultat = code & 0xFFFFFFFF
-            if code == 0 or resultat in DEJA_INSTALLE:
-                reussis += 1
-                faits.add(ident)
-                self.log(f"✅ {nom}  ({duree})")
-            elif resultat in REDEMARRAGE_APRES:
-                reussis += 1
-                faits.add(ident)
-                a_redemarrer.append(nom)
-                self.log(f"✅ {nom}  ({duree})\n💡 " + t(self.langue, "redemarrage"))
-            else:
-                echecs.append(nom)
-                identifiants_echecs[ident] = nom
-                raison = sortie[-1] if sortie else f"code {code & 0xFFFFFFFF:#010x}"
-                texte = "\n".join(sortie)
-                cle_code = CONSEILS_CODES.get(resultat)
-                cle = cle_code or next((c for motif, c in CONSEILS
-                                        if re.search(motif, texte, re.IGNORECASE)), None)
-                # le texte de winget reste dans le journal enregistré
-                detail = "💡 " + t(self.langue, cle) if cle else raison
-                self.log(f"❌ {nom}  ({duree})\n{detail}")
+                self.progress = suivre
+                avancer(-1 if total == 1 else int(i * 100 / total))
+                self.suivi_octets = True
+                debut = time.monotonic()
+                try:
+                    code, sortie = self._winget("--id", ident, "--exact", "--silent",
+                                                "--accept-package-agreements",
+                                                "--disable-interactivity")
+                finally:  # même après une erreur, la barre retrouve son rappel d'origine
+                    self.progress, self.suivi_octets = avancer, False
+                avancer(int((i + 1) * 100 / total))
+                duree = "{}:{:02d}".format(*divmod(int(time.monotonic() - debut), 60))
+                journal.append(f"===== {nom} (code {code & 0xFFFFFFFF:#010x}) =====\n" + "\n".join(sortie))
+                resultat = code & 0xFFFFFFFF
+                self._suivre("fin", i, code == 0 or resultat in DEJA_INSTALLE
+                             or resultat in REDEMARRAGE_APRES)
+                if code == 0 or resultat in DEJA_INSTALLE:
+                    reussis += 1
+                    faits.add(ident)
+                    self.log(f"✅ {nom}  ({duree})")
+                elif resultat in REDEMARRAGE_APRES:
+                    reussis += 1
+                    faits.add(ident)
+                    a_redemarrer.append(nom)
+                    self.log(f"✅ {nom}  ({duree})\n💡 " + t(self.langue, "redemarrage"))
+                else:
+                    echecs.append(nom)
+                    identifiants_echecs[ident] = nom
+                    raison = sortie[-1] if sortie else f"code {code & 0xFFFFFFFF:#010x}"
+                    texte = "\n".join(sortie)
+                    cle_code = CONSEILS_CODES.get(resultat)
+                    cle = cle_code or next((c for motif, c in CONSEILS
+                                            if re.search(motif, texte, re.IGNORECASE)), None)
+                    # le texte de winget reste dans le journal enregistré
+                    detail = "💡 " + t(self.langue, cle) if cle else raison
+                    self.log(f"❌ {nom}  ({duree})\n{detail}")
+        finally:
+            if surveillance:
+                surveillance.arreter()
+            self._suivre("termine")
 
         self.rapport = "\n".join(journal)
         probables = self._disparus(identifiants_echecs)
@@ -759,6 +777,10 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         # arrêt avant la fin : jamais présenté comme une réussite complète
         self.partiel = bool(restants or (echecs and reussis))
         return not echecs and not restants, "\n".join(resume)
+
+    def _suivre(self, *evenement):
+        if self.suivi:
+            self.suivi(evenement)
 
     def _disparus(self, echecs):
         """Logiciels signalés en échec que winget ne propose pourtant plus."""

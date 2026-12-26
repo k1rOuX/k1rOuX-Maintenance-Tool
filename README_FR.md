@@ -63,7 +63,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS.
 - **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
 - **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
-- **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer.
+- **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer. Pendant l'installation, une case par logiciel montre l'avancement, avec la quantité téléchargée et la vitesse quand Windows les fournit.
 - **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
 - **Composants Windows** : supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées.
 - **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.

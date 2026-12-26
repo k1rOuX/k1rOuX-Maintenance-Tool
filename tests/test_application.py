@@ -24,6 +24,7 @@ import parcours
 import perso
 import reglages
 import smart
+import suivi_maj
 import tableau
 
 
@@ -741,6 +742,46 @@ class NomsDeTests(unittest.TestCase):
             with open(chemin, encoding="utf-8") as f:
                 noms = [l.split("(")[0] for l in f if l.startswith("class ")]
             self.assertEqual(len(noms), len(set(noms)), fichier)
+
+
+class SuiviDesMisesAJour(unittest.TestCase):
+    def test_debit_phases_et_nouveau_fichier(self):
+        mesure = suivi_maj.Mesure()
+        self.assertIsNone(mesure.lire("-", 0))
+        self.assertEqual(mesure.lire("a|0|1000", 1), ("telechargement", 0, 1000, 0))
+        self.assertEqual(mesure.lire("a|400|1000", 3), ("telechargement", 400, 1000, 200))
+        self.assertEqual(mesure.lire("b|50|100", 4), ("telechargement", 50, 100, 0))
+        self.assertEqual(mesure.lire("-", 5), ("installation",))
+        self.assertIsNone(mesure.lire("-", 6))
+        self.assertIsNone(mesure.lire("AVERTISSEMENT : rien", 7))
+
+    def test_cases_et_texte(self):
+        etat = suivi_maj.EtatMaj(3)
+        etat.appliquer(("paquet", 0, "VLC"))
+        self.assertIn("1 / 3 · VLC · en cours", etat.texte("fr", core.taille_lisible))
+        etat.appliquer(("telechargement", 1048576, 4194304, 1048576))
+        texte = etat.texte("fr", core.taille_lisible)
+        self.assertIn("1.0 Mo / 4.0 Mo (25 %) · 1.0 Mo/s", texte)
+        self.assertEqual(etat.fraction, 0.25)
+        etat.appliquer(("installation",))
+        self.assertIsNone(etat.fraction)
+        etat.appliquer(("fin", 0, False))
+        etat.appliquer(("telechargement", 1, 2, 0))  # mesure arrivée en retard
+        self.assertEqual(etat.phase, "installation")
+        self.assertEqual(etat.cases, [suivi_maj.ECHEC, suivi_maj.ATTENTE, suivi_maj.ATTENTE])
+
+    def test_evenements_d_une_mise_a_jour(self):
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None,
+                                     langue="fr")
+        recus = []
+        coeur.suivi = recus.append
+        tableau_winget = ["Nom    ID     Version Disponible Source", "-" * 40,
+                          "VLC    Video  1.0     2.0        winget"]
+        with mock.patch.object(coeur, "_winget", side_effect=[(0, tableau_winget), (0, [])]), \
+                mock.patch.object(suivi_maj, "Surveillance") as surveillance:
+            coeur.update_all()
+        self.assertEqual([e[0] for e in recus], ["debut", "paquet", "fin", "termine"])
+        surveillance.return_value.arreter.assert_called_once()
 
 
 class Composants(unittest.TestCase):

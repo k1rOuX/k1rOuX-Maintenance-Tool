@@ -63,7 +63,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Network test**: checks the gateway, internet and DNS.
 * **System information**: Windows version, hardware, memory, network and security.
 * **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
-* **Check for updates**: lists `winget` updates, then lets you choose which ones to install.
+* **Check for updates**: lists `winget` updates, then lets you choose which ones to install. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
 * **Startup programs**: lists and disables items launched with Windows.
 * **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
 * **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.

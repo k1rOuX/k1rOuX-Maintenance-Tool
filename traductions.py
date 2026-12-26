@@ -817,3 +817,17 @@ for ligne in TABLE_28.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.37
+TABLE_29 = r"""
+suivi_cours~en cours…~in progress…~läuft…~выполняется…~进行中…~実行中…~قيد التنفيذ…~en curso…~em curso…~in corso…~w toku…~진행 중…
+suivi_installation~installation…~installing…~Installation…~установка…~正在安装…~インストール中…~جارٍ التثبيت…~instalando…~a instalar…~installazione…~instalowanie…~설치 중…
+suivi_preparation~préparation du téléchargement ({total})~preparing download ({total})~Download wird vorbereitet ({total})~подготовка загрузки ({total})~正在准备下载（{total}）~ダウンロードの準備中（{total}）~جارٍ تحضير التنزيل ({total})~preparando la descarga ({total})~a preparar a transferência ({total})~preparazione del download ({total})~przygotowywanie pobierania ({total})~다운로드 준비 중 ({total})
+suivi_telechargement~téléchargement : {recu} / {total} ({pct} %)~downloading: {recu} / {total} ({pct}%)~Download: {recu} / {total} ({pct} %)~загрузка: {recu} / {total} ({pct} %)~正在下载：{recu} / {total}（{pct}%）~ダウンロード中: {recu} / {total}（{pct}%）~التنزيل: {recu} / {total} ({pct}%)~descargando: {recu} / {total} ({pct} %)~a transferir: {recu} / {total} ({pct} %)~download: {recu} / {total} ({pct}%)~pobieranie: {recu} / {total} ({pct}%)~다운로드 중: {recu} / {total} ({pct}%)
+"""
+for ligne in TABLE_29.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

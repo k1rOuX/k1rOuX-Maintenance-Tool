@@ -34,6 +34,8 @@ import reglages
 import perso
 from diagnostic import redemarrage_en_attente
 import tableau
+import suivi_maj
+from barre_segmentee import BarreSegments
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
@@ -443,6 +445,7 @@ class Worker(QThread):
     critique = pyqtSignal(bool)
     detail = pyqtSignal(str, str, str, str)
     pastille = pyqtSignal(str, object)
+    maj_etat = pyqtSignal(object)
 
     def __init__(self, cles, langue, selection=None):
         super().__init__()
@@ -523,6 +526,7 @@ class Worker(QThread):
                                langue=self.langue)
         core.arret = self.isInterruptionRequested
         core.selection = self.selection
+        core.suivi = self.maj_etat.emit
         for cle in self.cles:
             if self.isInterruptionRequested():
                 break
@@ -707,6 +711,7 @@ class MainWindow(QMainWindow):
         ligne = QHBoxLayout()
         ligne.addWidget(Roue())
         self.statut = QLabel()
+        self.statut.setWordWrap(True)  # un long nom n'élargit pas la fenêtre
         ligne.addWidget(self.statut, 1)
         self.annuler = QPushButton()
         self.annuler.clicked.connect(self.demander_arret)
@@ -714,6 +719,10 @@ class MainWindow(QMainWindow):
         suivi.addLayout(ligne)
         self.barre = QProgressBar()
         suivi.addWidget(self.barre)
+        self.segments = BarreSegments()  # à la place de la barre pendant les mises à jour
+        self.segments.hide()
+        suivi.addWidget(self.segments)
+        self.etat_maj = None
         self.progression.hide()
         principal.addWidget(self.progression)
 
@@ -1176,6 +1185,10 @@ class MainWindow(QMainWindow):
         self.worker.rapport.connect(self.rapports.append)
         self.worker.etape.connect(self.ajouter_titre)
         self.worker.progress.connect(self.avancement)
+        self.worker.maj_etat.connect(self.suivre_maj)
+        self.etat_maj = None
+        self.segments.hide()
+        self.barre.show()
         self.worker.etape.connect(self.demarrer_chrono)
         self.worker.attente.connect(self.demarrer_chrono)
         self.worker.bilan.connect(self.afficher_bilan)
@@ -1393,8 +1406,24 @@ class MainWindow(QMainWindow):
 
     def actualiser_statut(self):
         minutes, secondes = divmod(int(time.monotonic() - self.etape_debut), 60)
-        texte = t(self.langue, "en_cours", nom=self.etape_nom)
+        if self.etat_maj and self.etat_maj.nom:
+            texte = self.etat_maj.texte(self.langue, taille_lisible)
+        else:
+            texte = t(self.langue, "en_cours", nom=self.etape_nom)
         self.statut.setText(f"{texte}  ({minutes:02d}:{secondes:02d})")
+
+    def suivre_maj(self, evenement):
+        if evenement[0] == "debut":
+            self.etat_maj = suivi_maj.EtatMaj(evenement[1])
+            self.barre.hide()
+            self.segments.show()
+        elif self.etat_maj:
+            self.etat_maj.appliquer(evenement)
+        theme = preferences().value("theme", "clair")
+        couleurs = palette_journal(theme)
+        couleurs["attente"] = THEMES.get(theme, THEMES["clair"])[4]
+        self.segments.montrer(self.etat_maj, couleurs)
+        self.actualiser_statut()
 
     def demander_rapport(self):
         """Actualise système, disques et réseau, puis enregistre le rapport."""
