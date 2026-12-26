@@ -10,7 +10,7 @@ from urllib.parse import quote_plus
 
 from PyQt5.QtCore import Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import (QApplication, QCheckBox, QDialog, QHBoxLayout, QLabel,
+from PyQt5.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                              QMessageBox, QPushButton, QTextEdit, QTreeWidget,
                              QTreeWidgetItem, QVBoxLayout)
 try:
@@ -422,7 +422,7 @@ def montrer_dans_explorateur(chemin):
     subprocess.Popen(f'"{explorateur}" {option}"{chemin}"')
 
 
-def texte_details(e, infos, langue):
+def texte_details(e, infos, langue, en_cours=False):
     lignes = [("det_nom", e["nom"]), ("det_description", infos.get("description", "")),
               ("det_produit", infos.get("produit", "")), ("det_editeur", infos.get("editeur", ""))]
     if "signature" in infos:
@@ -435,41 +435,71 @@ def texte_details(e, infos, langue):
                ("det_composant", infos.get("composant", "")),
                ("det_commande", infos.get("commande", "")),
                ("det_bibliotheque", infos.get("bibliotheque", "")),
-               ("det_fichier", infos.get("fichier") or t(langue, "det_introuvable"))]
+               ("det_fichier", infos.get("fichier")
+                or t(langue, "recherche" if en_cours else "det_introuvable"))]
     return "\n\n".join(f"{t(langue, cle_texte)}\n{valeur}"
                        for cle_texte, valeur in lignes if valeur)
 
 
-class FenetreDetails(QDialog):
-    def __init__(self, parent, langue, e):
+class Lecture(QThread):
+    """Lit les détails d'un élément sans figer la fenêtre."""
+    fini = pyqtSignal()
+
+    def __init__(self, e, parent=None):
         super().__init__(parent)
+        self.element, self.resultat = e, None
+
+    def run(self):
+        try:
+            self.resultat = details(self.element)
+        except Exception:  # la fenêtre garde au moins les informations déjà connues
+            self.resultat = ({"editeur": self.element["editeur"]}, "")
+        self.fini.emit()
+
+
+class FenetreDetails(QDialog):
+    def __init__(self, parent, langue, e, lecture):
+        super().__init__(parent)
+        self.langue, self.element, self.lecture, self.fichier = langue, e, lecture, ""
         self.setWindowTitle(f"{t(langue, 'details')} — {e['nom']}")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         self.resize(720, 480)
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            infos, self.fichier = details(e)
-        finally:
-            QApplication.restoreOverrideCursor()
         disposition = QVBoxLayout(self)
-        zone = QTextEdit()
-        zone.setReadOnly(True)
-        zone.setPlainText(texte_details(e, infos, langue))
-        disposition.addWidget(zone)
-        # seuls le nom et le nom du fichier partent dans la recherche, jamais le chemin
-        recherche = " ".join(filter(None, (e["nom"], os.path.basename(self.fichier))))
+        self.zone = QTextEdit()
+        self.zone.setReadOnly(True)
+        disposition.addWidget(self.zone)
         bas = QHBoxLayout()
+        boutons = []
         for texte, action in (
                 ("ouvrir_dossier", lambda: montrer_dans_explorateur(self.fichier)),
-                ("chercher_web", lambda: QDesktopServices.openUrl(QUrl(
-                    "https://www.google.com/search?q=" + quote_plus(recherche)))),
+                ("chercher_web", self.chercher),
                 ("fermer", self.reject)):
             b = QPushButton(t(langue, texte))
             b.setAutoDefault(False)
             b.clicked.connect(action)
-            b.setEnabled(texte != "ouvrir_dossier" or bool(self.fichier))
             bas.addWidget(b)
+            boutons.append(b)
+        self.bouton_dossier = boutons[0]
+        self.bouton_dossier.setEnabled(False)
         disposition.addLayout(bas)
+        # ce que la liste sait déjà s'affiche tout de suite
+        connu = {"editeur": e["editeur"],
+                 "commande": "" if e["type"] == "store" else e["fichier"]}
+        self.zone.setPlainText(texte_details(e, connu, langue, en_cours=True))
+        lecture.fini.connect(self.completer)  # branché avant de tester : rien n'est manqué
+        self.completer()
+
+    def completer(self):
+        if self.lecture.resultat is None:
+            return
+        infos, self.fichier = self.lecture.resultat
+        self.zone.setPlainText(texte_details(self.element, infos, self.langue))
+        self.bouton_dossier.setEnabled(bool(self.fichier))
+
+    def chercher(self):
+        # seuls le nom et le nom du fichier partent dans la recherche, jamais le chemin
+        recherche = " ".join(filter(None, (self.element["nom"], os.path.basename(self.fichier))))
+        QDesktopServices.openUrl(QUrl("https://www.google.com/search?q=" + quote_plus(recherche)))
 
 
 class Analyse(QThread):
@@ -486,6 +516,8 @@ class FenetreDemarrage(QDialog):
     def __init__(self, parent, langue):
         super().__init__(parent)
         self.langue, self.elements, self.lignes = langue, [], []
+        # détails déjà lus (jusqu'à « Actualiser ») et toutes les lectures lancées
+        self.details_lus, self.lectures = {}, []
         self.setWindowTitle(t(langue, "op_startup"))
         self.resize(1000, 600)
         layout = QVBoxLayout(self)
@@ -525,6 +557,7 @@ class FenetreDemarrage(QDialog):
             b.setEnabled(False)
         self.arbre.clear()
         self.lignes = []
+        self.details_lus = {}
         self.analyse.start()
 
     def remplir(self, elements, erreurs):
@@ -558,8 +591,17 @@ class FenetreDemarrage(QDialog):
 
     def voir_details(self):
         e = self.element_selectionne()
-        if e:
-            FenetreDetails(self, self.langue, e).exec_()
+        if not e:
+            return
+        lecture = self.details_lus.get(e["id"])
+        nouvelle = lecture is None
+        if nouvelle:
+            lecture = self.details_lus[e["id"]] = Lecture(e, self)
+            self.lectures.append(lecture)
+        fenetre = FenetreDetails(self, self.langue, e, lecture)
+        if nouvelle:
+            lecture.start()
+        fenetre.exec_()
 
     def filtrer(self):
         for ligne, e in self.lignes:
@@ -593,5 +635,6 @@ class FenetreDemarrage(QDialog):
         self.analyser()
 
     def done(self, resultat):
-        self.analyse.wait()  # ne pas détruire un thread actif
+        for fil in [self.analyse] + self.lectures:
+            fil.wait()  # ne pas détruire un thread actif
         super().done(resultat)

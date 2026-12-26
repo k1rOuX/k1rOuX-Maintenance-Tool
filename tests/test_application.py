@@ -600,6 +600,18 @@ class DetailsDemarrage(unittest.TestCase):
                 demarrage.powershell("Get-Date")
             self.assertEqual(demarrage.interroger("Get-Date"), {})
 
+    def test_lecture_en_arriere_plan(self):
+        element = {"type": "service", "nom": "S", "fichier": "a.exe", "editeur": "E",
+                   "actif": True}
+        self.assertIn("Recherche", demarrage.texte_details(element, {}, "fr", en_cours=True))
+        lecture = demarrage.Lecture(element)
+        with mock.patch.object(demarrage, "details", return_value=({"x": 1}, "f")):
+            lecture.run()
+        self.assertEqual(lecture.resultat, ({"x": 1}, "f"))
+        with mock.patch.object(demarrage, "details", side_effect=ValueError):
+            lecture.run()
+        self.assertEqual(lecture.resultat, ({"editeur": "E"}, ""))
+
     def test_informations_absentes(self):
         element = {"type": "service", "nom": "Inconnu", "fichier": "", "editeur": "",
                    "actif": False}
