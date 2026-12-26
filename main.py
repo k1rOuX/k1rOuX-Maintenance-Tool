@@ -16,7 +16,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
@@ -66,17 +66,26 @@ ICONES = {"events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "
 
 
 class Roue(QWidget):
-    """Roue dentée aux couleurs du logo ; elle ne tourne que lorsqu'elle est visible."""
+    """Logo de l'application : la roue dentée tourne, le « k1 » reste fixe.
+    Animée seulement lorsqu'elle est visible. Coordonnées sur un carré de 496."""
+
+    TAILLE = 32
+    CENTRE = (248, 244)
+    DENTS = 16
+    K = ((122, 148), (166, 148), (166, 265), (216, 208), (271, 208), (208, 274),
+         (276, 340), (221, 340), (178, 293), (166, 307), (166, 340), (122, 340))
+    UN = ((298, 185), (346, 148), (373, 148), (373, 340), (329, 340), (329, 204),
+          (298, 227))
 
     def __init__(self):
         super().__init__()
-        self.setFixedSize(24, 24)
+        self.setFixedSize(self.TAILLE, self.TAILLE)
         self.angle = 0
         self.rotation = QTimer(self)
         self.rotation.timeout.connect(self.tourner)
 
     def tourner(self):
-        self.angle = (self.angle + 6) % 360
+        self.angle = (self.angle + 4) % 360
         self.update()
 
     def showEvent(self, event):
@@ -87,19 +96,46 @@ class Roue(QWidget):
         self.rotation.stop()
         super().hideEvent(event)
 
+    @classmethod
+    def contour(cls, angle):
+        """Points de la roue dentée, tournée de l'angle donné (en degrés)."""
+        x, y = cls.CENTRE
+        points = []
+        for dent in range(cls.DENTS):
+            axe = angle - 81.6 + dent * 360 / cls.DENTS
+            for ecart, rayon in ((-9.5, 205), (-5.5, 238), (5.5, 238), (9.5, 205)):
+                a = math.radians(axe + ecart)
+                points.append((x + rayon * math.cos(a), y + rayon * math.sin(a)))
+        return points
+
     def paintEvent(self, event):
-        degrade = QLinearGradient(-11, -11, 11, 11)
-        for position, couleur in ((0, "#4fd0d8"), (0.5, "#8f9be0"), (1, "#7b2cb5")):
-            degrade.setColorAt(position, QColor(couleur))
+        def polygone(points):
+            return QPolygonF([QPointF(*p) for p in points])
+
         peintre = QPainter(self)
         peintre.setRenderHint(QPainter.Antialiasing)
-        peintre.translate(12, 12)
-        peintre.rotate(self.angle)
-        peintre.setPen(QPen(QBrush(degrade), 3.6, Qt.SolidLine, Qt.FlatCap))
-        peintre.drawEllipse(QPointF(0, 0), 6, 6)
-        for _ in range(8):  # les dents
-            peintre.drawLine(QPointF(0, -7), QPointF(0, -11))
-            peintre.rotate(45)
+        peintre.scale(self.TAILLE / 496, self.TAILLE / 496)
+        # le dégradé reste fixe : seules les dents tournent
+        degrade = QLinearGradient(80, 80, 420, 420)
+        for position, couleur in ((0, "#86e4ea"), (0.5, "#8f9be0"), (1, "#7b3fb5")):
+            degrade.setColorAt(position, QColor(couleur))
+        peintre.setPen(QPen(QColor("#241b3d"), 8))
+        peintre.setBrush(QBrush(degrade))
+        peintre.drawPolygon(polygone(self.contour(self.angle)))
+        centre = QPointF(*self.CENTRE)
+        peintre.setPen(Qt.NoPen)
+        for rayon, couleur in ((157, "#241b3d"), (142, "#111428")):
+            peintre.setBrush(QColor(couleur))
+            peintre.drawEllipse(centre, rayon, rayon)
+        reflet = QPainterPath(QPointF(186, 129))
+        reflet.quadTo(QPointF(248, 97), QPointF(309, 129))
+        peintre.setBrush(Qt.NoBrush)
+        peintre.setPen(QPen(QColor("#c4c4cc"), 11, Qt.SolidLine, Qt.RoundCap))
+        peintre.drawPath(reflet)
+        peintre.setPen(Qt.NoPen)
+        for couleur, points in (("#ffffff", self.K), ("#7fffe8", self.UN)):
+            peintre.setBrush(QColor(couleur))
+            peintre.drawPolygon(polygone(points))
 
 
 class Tuile(QPushButton):
