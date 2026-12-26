@@ -85,7 +85,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 ## Diagnostics and cleanup
 
 * **Disk health**: read directly from the drive using the NVMe health log, or for SATA the standard ATA device statistics then SMART attributes. Shows temperature, SSD wear, power-on hours, data written, power cycles, unsafe shutdowns and bad sectors (media errors on NVMe). A value the drive does not provide is omitted or shown as "—"; USB enclosures and RAID modes often hide them.
-* **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days.
+* **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days. Common stop codes are named with a likely lead, which points a direction without proving the cause; if you overclock, go back to stock settings first.
 * **Driver problems**: devices reported as faulty or disabled.
 * **Pending restart**: flagged at startup and before DISM or SFC.
 * **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files.

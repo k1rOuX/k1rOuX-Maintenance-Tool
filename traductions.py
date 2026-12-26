@@ -765,3 +765,14 @@ for ligne in TABLE_25.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.34.1
+TABLE_26 = r"""
+conseil_overclocking~En cas d'overclocking (CPU, RAM y compris profil XMP/EXPO, GPU), revenez d'abord aux réglages d'origine : une instabilité peut provoquer des codes très variés.~If you overclock (CPU, RAM including an XMP/EXPO profile, GPU), go back to stock settings first: instability can cause very different codes.~Bei Übertaktung (CPU, RAM inkl. XMP/EXPO-Profil, GPU) zuerst zu den Standardwerten zurückkehren: Instabilität kann ganz unterschiedliche Codes auslösen.~При разгоне (CPU, ОЗУ, включая профиль XMP/EXPO, GPU) сначала верните заводские настройки: нестабильность вызывает самые разные коды.~如果进行了超频（CPU、内存（含 XMP/EXPO 配置）、GPU），请先恢复默认设置：不稳定可能引发各种不同的代码。~オーバークロック（CPU、XMP/EXPO プロファイルを含むメモリ、GPU）している場合は、まず標準設定に戻してください。不安定さは様々なコードの原因になります。~إذا كنت تستخدم كسر السرعة (المعالج، الذاكرة بما فيها ملف XMP/EXPO، بطاقة الرسومات) فارجع أولًا إلى الإعدادات الأصلية: عدم الاستقرار قد يسبب رموزًا شديدة التنوع.~Si hace overclocking (CPU, RAM incluido un perfil XMP/EXPO, GPU), vuelva primero a los ajustes de fábrica: la inestabilidad puede provocar códigos muy distintos.~Se fizer overclocking (CPU, RAM incluindo um perfil XMP/EXPO, GPU), volte primeiro às definições de origem: a instabilidade pode causar códigos muito variados.~Se fai overclock (CPU, RAM compreso un profilo XMP/EXPO, GPU), torna prima alle impostazioni di fabbrica: l'instabilità può causare codici molto diversi.~Jeśli podkręcasz sprzęt (CPU, RAM, w tym profil XMP/EXPO, GPU), najpierw przywróć ustawienia fabryczne: niestabilność może powodować bardzo różne kody.~오버클럭(CPU, XMP/EXPO 프로필을 포함한 RAM, GPU) 중이라면 먼저 기본 설정으로 되돌리세요. 불안정하면 매우 다양한 코드가 발생할 수 있습니다.
+"""
+for ligne in TABLE_26.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

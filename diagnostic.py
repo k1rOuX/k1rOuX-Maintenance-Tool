@@ -134,6 +134,9 @@ ForEach-Object { $c=''; if ($_.ProviderName -match 'WER-SystemErrorReporting|Ker
                 for code in [c for c, origine in codes.items() if origine == cat][:5]:
                     nom, piste = codes_arret.decrire(code)
                     message.append(f"      ↳ {nom} — {t(self.langue, piste)}")
+        if any(origine in ("bsod", "arret") for origine in codes.values()):
+            # une seule fois : un réglage instable fausse toutes les pistes ci-dessus
+            message.append("💡 " + t(self.langue, "conseil_overclocking"))
         message += gravite.conseil(self.langue, niveaux)
         self.etat = (max(niveaux), sum(n for n, _ in trouves.values()))
         return False, "\n".join([t(self.langue, "evt_resume")] + message)

@@ -659,6 +659,20 @@ class ProgressionDesMisesAJour(unittest.TestCase):
         self.assertEqual(self.mettre_a_jour("a", "b"), [0, 50, 50, 100])
 
 
+class CodesArret(unittest.TestCase):
+    def test_chaque_code_a_une_piste_traduite(self):
+        for code in codes_arret.CODES:
+            texte, piste = codes_arret.decrire(code)
+            self.assertIn(piste, langues.TEXTES, texte)
+            self.assertNotEqual(piste, "piste_inconnu", texte)
+
+    def test_codes_ajoutes(self):
+        self.assertEqual(codes_arret.decrire(0x13A),
+                         ("0x13A KERNEL_MODE_HEAP_CORRUPTION", "piste_pilote"))
+        code = codes_arret.extraire(1001, "0xc000021a (0x1, 0x2)")
+        self.assertEqual(codes_arret.decrire(code)[0], "0xC000021A WINLOGON_FATAL_ERROR")
+
+
 class Composants(unittest.TestCase):
     def commande(self, selection):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
