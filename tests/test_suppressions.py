@@ -187,6 +187,21 @@ class Apercu(Base):
         self.assertNotIn("incomplète", message)
 
 
+class ValeursVides(Base):
+    def test_seule_la_valeur_nommee_et_vide_est_signalee(self):
+        def lecture(ruche, chemin):
+            if ruche == "HKCU" and chemin == orphelins.CV + r"\Run":
+                return {"GalaxyClient": "", "": "", "Taille": 0, "Inconnu": "%X%"}
+            return {}
+
+        with mock.patch.object(orphelins, "valeurs", side_effect=lecture), \
+                mock.patch.object(orphelins, "sous_cles", return_value=[]):
+            trouvees = orphelins.detecter()
+        self.assertEqual([(e["nom"], e["valeur"], e["fichier"]) for e in trouvees],
+                         [("GalaxyClient", "GalaxyClient", "")])
+        self.assertIn('"GalaxyClient"=""', orphelins.ligne_reg("GalaxyClient", "", 1))
+
+
 def entree(nom):
     return {"ruche": "HKCU", "chemin": "Test\\Run", "valeur": nom, "nom": nom}
 

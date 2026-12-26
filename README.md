@@ -66,7 +66,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Check for updates**: lists `winget` updates, then lets you choose which ones to install.
 * **Startup programs**: lists and disables items launched with Windows.
 * **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
-* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
 
 ### Deleting files
 
@@ -102,7 +102,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Dashboard**: four tiles above the log (disks, free space, Windows errors, drivers), coloured by severity. Free space is read immediately; the other three stay grey until checked. Click a tile to run its check.
 * **Check at startup**: disk health, Windows errors and drivers are checked when the app opens (read-only). Can be turned off in ⚙️.
 * **Custom theme** (⚙️ → Theme → Custom…): pick 11 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
-* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
 * **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.
 * **Taskbar**: shows the progress of the operation.

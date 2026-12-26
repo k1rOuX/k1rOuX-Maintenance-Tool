@@ -98,8 +98,10 @@ def detecter():
                              "valeur": None, "nom": str(v["DisplayName"]), "fichier": absent})
     for ruche, base in EMPLACEMENTS["demarrage"]:
         for nom, commande in valeurs(ruche, base).items():
-            absent = introuvable(commande)
-            if absent:
+            # une valeur nommée mais vide ne lance rien : reste d'un logiciel
+            vide = bool(nom) and isinstance(commande, str) and not commande.strip()
+            absent = "" if vide else introuvable(commande)
+            if vide or absent:
                 elements.append({"type": "demarrage", "ruche": ruche, "chemin": base,
                                  "valeur": nom, "nom": nom, "fichier": absent})
     for ruche, base in EMPLACEMENTS["apppaths"]:
@@ -322,9 +324,9 @@ class FenetreOrphelins(QDialog):
         for e in elements:
             emplacement = f"{e['ruche']}\\{e['chemin']}"
             ligne = QTreeWidgetItem([e["nom"], t(self.langue, "orph_" + e["type"]),
-                                     e["fichier"], emplacement.replace(CV, "…").replace(CV32, "…")])
+                                     e["fichier"] or t(self.langue, "orph_vide"), emplacement.replace(CV, "…").replace(CV32, "…")])
             ligne.setToolTip(0, e["nom"])
-            ligne.setToolTip(2, e["fichier"])
+            ligne.setToolTip(2, e["fichier"] or t(self.langue, "orph_vide"))
             ligne.setToolTip(3, emplacement)
             ligne.setCheckState(0, Qt.Unchecked)  # rien n'est coché d'office
             self.arbre.addTopLevelItem(ligne)

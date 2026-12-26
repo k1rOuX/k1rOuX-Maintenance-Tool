@@ -754,3 +754,14 @@ for ligne in TABLE_24.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+# version 1.33.2
+TABLE_25 = r"""
+orph_vide~(commande vide)~(empty command)~(leerer Befehl)~(пустая команда)~（命令为空）~（コマンドが空）~(أمر فارغ)~(comando vacío)~(comando vazio)~(comando vuoto)~(puste polecenie)~(빈 명령)
+"""
+for ligne in TABLE_25.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte
