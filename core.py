@@ -12,11 +12,14 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
+from xml.etree import ElementTree
 
 from diagnostic import Annulation, Diagnostic, dossiers_temp
 from langues import t
+import memoire
 from parcours import parcourir
 import smart
 import gravite
@@ -303,10 +306,41 @@ def vers_corbeille(chemin):
         raise OSError("corbeille")
 
 
+class EtatAlimentation(ctypes.Structure):  # SYSTEM_POWER_STATUS
+    _fields_ = [("secteur", ctypes.c_ubyte), ("batterie", ctypes.c_ubyte),
+                ("charge", ctypes.c_ubyte), ("economie", ctypes.c_ubyte),
+                ("duree", ctypes.c_uint32), ("duree_pleine", ctypes.c_uint32)]
+
+
+def batterie_presente():
+    """Réponse immédiate de Windows, sans commande : 128 = aucune batterie, 255 = inconnu."""
+    if sys.platform != "win32":
+        return False
+    etat = EtatAlimentation()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(etat)):
+        return False
+    return etat.batterie != 255 and not etat.batterie & 128
+
+
+def lire_batteries(chemin):
+    """(nom, capacité d'origine, capacité actuelle, cycles) par batterie du rapport
+    powercfg ; capacités en mWh, 0 si la valeur n'est pas fournie."""
+    batteries = []
+    for element in ElementTree.parse(chemin).iter():
+        if element.tag.rsplit("}", 1)[-1] != "Battery":
+            continue
+        champs = {c.tag.rsplit("}", 1)[-1]: (c.text or "").strip() for c in element}
+        nombres = [int(champs[c]) if champs.get(c, "").isdigit() else 0
+                   for c in ("DesignCapacity", "FullChargeCapacity", "CycleCount")]
+        batteries.append((champs.get("Id") or champs.get("Manufacturer") or "?", *nombres))
+    return batteries
+
+
 class CoreMaintenance(Diagnostic):
     def __init__(self, log=print, progress=lambda valeur: None, langue="fr"):
         self.langue = langue
         self.erreurs_disque = None  # None : pas encore analysé
+        self.reseau = None  # réparation à proposer ; "" : plus aucune
         self.etat = None  # (niveau, nombre) pour la pastille du tableau de bord
         self.rapport = ""
         self.maj_disponibles = None
@@ -401,6 +435,134 @@ class CoreMaintenance(Diagnostic):
                     compte["octets"] += infos.st_size
             except OSError:
                 compte["ignores"] += 1
+
+    def battery_health(self):
+        """Usure de la batterie d'après le rapport de Windows. Lecture seule."""
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "batterie.xml")
+            code, sortie = self._executer(
+                ["powercfg", "/batteryreport", "/xml", "/output", chemin])
+            try:
+                batteries = lire_batteries(chemin) if code == 0 else None
+            except (OSError, ElementTree.ParseError):
+                batteries = None
+        if batteries is None:
+            return False, sortie
+        if not batteries:
+            return True, t(self.langue, "bat_aucune")
+        lignes, niveaux = [], []
+        for i, (nom, origine, actuelle, cycles) in enumerate(batteries, 1):
+            lignes.append(t(self.langue, "bat_nom", n=i, nom=nom))
+            if not origine or not actuelle:  # rien n'est supposé
+                niveaux.append(gravite.INFO)
+                lignes.append(gravite.marque(gravite.INFO, t(self.langue, "bat_inconnue")))
+                continue
+            # une batterie neuve dépasse souvent sa capacité annoncée
+            pct = min(100, round(actuelle * 100 / origine))
+            lignes.append(t(self.langue, "bat_capacite", actuelle=f"{actuelle / 1000:.1f}",
+                            origine=f"{origine / 1000:.1f}"))
+            lignes.append(t(self.langue, "bat_sante", pct=pct,
+                            cycles=cycles or t(self.langue, "bat_cycles_inconnus")))
+            if pct >= 80:
+                lignes.append("✅ " + t(self.langue, "bat_bon"))
+                continue
+            niveau = gravite.INFO if pct >= 60 else gravite.SURVEILLER
+            niveaux.append(niveau)
+            lignes.append(gravite.marque(
+                niveau, t(self.langue, "bat_usee" if pct >= 60 else "bat_faible")))
+        self.partiel = bool(niveaux)
+        self.etat = (max(niveaux, default=0), len(niveaux))
+        return not niveaux, "\n".join(lignes)
+
+    def memory_test(self):
+        """Test rapide de la mémoire libre. Ne modifie rien sur le PC."""
+        totale, libre = memoire.physique()
+        zones = memoire.reserver(memoire.taille_a_tester(libre))
+        if not zones:
+            self.partiel = True
+            return False, t(self.langue, "mem_insuffisante")
+        testee = self._taille(sum(len(z) for z in zones))
+        try:
+            self.log(t(self.langue, "mem_debut", taille=testee))
+            erreurs, complet = memoire.tester(zones, self.progress, self.arret)
+        finally:
+            memoire.liberer(zones)
+        if erreurs:
+            return False, "\n".join([
+                gravite.marque(gravite.CRITIQUE, t(self.langue, "mem_erreurs", n=erreurs)),
+                "💡 " + t(self.langue, "mem_conseil")])
+        if not complet:
+            self.partiel = True
+            return False, t(self.langue, "mem_arrete")
+        return True, "\n".join([
+            t(self.langue, "mem_ok", taille=testee, totale=self._taille(totale)),
+            t(self.langue, "mem_limite")])
+
+    def _brut(self, commande):
+        """Sortie complète et intacte d'une commande, pour une sauvegarde."""
+        resultat = subprocess.run(commande, capture_output=True, timeout=60,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        encodage = "oem" if sys.platform == "win32" else "utf-8"
+        return resultat.returncode, resultat.stdout.decode(encodage, errors="replace")
+
+    def sauvegarder_reseau(self):
+        """Enregistre la configuration réseau ; chemin du fichier, ou None."""
+        parties = []
+        for commande in (["ipconfig", "/all"], ["netsh", "interface", "dump"]):
+            try:
+                code, sortie = self._brut(commande)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if code != 0 or not sortie.strip():
+                return None
+            parties.append(f"===== {' '.join(commande)} =====\n{sortie}")
+        dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
+        chemin = os.path.join(dossier, f"reseau_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+        try:
+            os.makedirs(dossier, exist_ok=True)
+            with open(chemin, "w", encoding="utf-8-sig", newline="") as fichier:
+                fichier.write("\n".join(parties).replace("\r\n", "\n").replace("\n", "\r\n"))
+        except OSError:
+            return None
+        return chemin
+
+    def network_fix(self):
+        """Réparation douce, sans redémarrage, puis nouveau diagnostic."""
+        for i, commande in enumerate(("/flushdns", "/release", "/renew"), 1):
+            self.log("> ipconfig " + commande)
+            self._executer(["ipconfig", commande])
+            self.progress(i * 25)
+        self.reseau = None
+        succes, message = self.network_test()
+        if succes:
+            self.reseau = ""
+            return succes, t(self.langue, "netfix_ok") + "\n" + message
+        if self.reseau is None:  # le diagnostic n'a rien pu mesurer : ne rien proposer
+            return False, message
+        self.reseau = "netreset"  # seulement maintenant : la réparation complète
+        return False, t(self.langue, "netfix_ko") + "\n" + message
+
+    def network_reset(self):
+        """Réinitialise Winsock et TCP/IP, seulement après sauvegarde."""
+        chemin = self.sauvegarder_reseau()
+        if not chemin:
+            return False, t(self.langue, "netreset_sans_sauvegarde")
+        self.log(t(self.langue, "netreset_sauvegarde", chemin=chemin))
+        codes, sorties = [], []
+        for commande in (["netsh", "winsock", "reset"], ["netsh", "int", "ip", "reset"]):
+            self.log("> " + " ".join(commande))
+            code, sortie = self._executer(commande)
+            codes.append(code)
+            sorties.append(sortie)
+            self.progress(len(codes) * 50)
+        if codes == [0, 0]:
+            self.reseau = ""
+            return True, t(self.langue, "netreset_ok")
+        if 0 in codes:
+            # « accès refusé » sur un élément de TCP/IP : le reste est réinitialisé
+            self.partiel, self.reseau = True, ""
+            return False, "\n".join([t(self.langue, "netreset_partiel")] + sorties)
+        return False, "\n".join([t(self.langue, "netreset_echec")] + sorties)
 
     def run_chkdsk(self):
         """Analyse en ligne : pas de redémarrage ni de question O/N."""
@@ -595,6 +757,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         hote, ok, ms = mesures["dns"]
         lignes.append(t(self.langue, "net_dns", icone="✅" if ok == "1" else "❌",
                         hote=hote, ms=ms if ok == "1" else "—"))
+        self.reseau = "" if ok == "1" else "netfix"
         ping = int(mesures["net"][1]) > 0
         if ok != "1":
             resume = t(self.langue, "net_ko")
@@ -980,6 +1143,8 @@ OUTILS = {
     "net": "network_test",
     "events": "windows_errors",
     "drivers": "device_problems",
+    "battery": "battery_health",
+    "memory": "memory_test",
     "space": "analyze_space",
     "updates": "check_updates",
 }

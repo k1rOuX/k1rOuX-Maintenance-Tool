@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import ctypes
 from string import Formatter
 from types import SimpleNamespace
 from unittest import mock
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codes_arret
 import core
+import memoire
 import demarrage
 import diagnostic
 import gravite
@@ -921,6 +923,131 @@ class Lisezmoi(unittest.TestCase):
     def test_badges_retires(self):
         texte = "[![Version](https://x/v.svg)](https://x)\n[Lire](README_FR.md)\n"
         self.assertEqual(extras.sans_captures(texte), "[Lire](README_FR.md)\n")
+
+
+class Batterie(unittest.TestCase):
+    XML = ('<?xml version="1.0" encoding="utf-8"?>'
+           '<BatteryReport xmlns="http://schemas.microsoft.com/battery/2012"><Batteries>{}'
+           '</Batteries></BatteryReport>')
+
+    def rapport(self, *batteries, code=0):
+        coeur = core.CoreMaintenance(langue="fr")
+        blocs = "".join(
+            f"<Battery><Id>B{i}</Id><DesignCapacity>{o}</DesignCapacity>"
+            f"<FullChargeCapacity>{a}</FullChargeCapacity><CycleCount>{c}</CycleCount></Battery>"
+            for i, (o, a, c) in enumerate(batteries, 1))
+
+        def faux(commande, **_):
+            if code == 0:
+                with open(commande[-1], "w", encoding="utf-8") as f:
+                    f.write(self.XML.format(blocs))
+            return code, "erreur powercfg"
+
+        coeur._executer = faux
+        return coeur, coeur.battery_health()
+
+    def test_batterie_saine(self):
+        coeur, (succes, texte) = self.rapport((50000, 51000, 12))
+        self.assertTrue(succes)
+        self.assertIn("100 %", texte)  # jamais plus de 100 %
+        self.assertEqual(coeur.etat, (0, 0))
+
+    def test_usure_graduee(self):
+        coeur, (succes, texte) = self.rapport((50000, 35000, 300))
+        self.assertFalse(succes)
+        self.assertTrue(coeur.partiel)
+        self.assertEqual(coeur.etat[0], core.gravite.INFO)
+        self.assertIn("70 %", texte)
+        coeur, _ = self.rapport((50000, 20000, 900))
+        self.assertEqual(coeur.etat[0], core.gravite.SURVEILLER)
+
+    def test_valeurs_absentes_rien_n_est_suppose(self):
+        _, (_, texte) = self.rapport((0, 0, 0))
+        self.assertNotIn("✅", texte)
+        _, (_, texte) = self.rapport((50000, 45000, 0))
+        self.assertIn("non communiqués", texte)
+
+    def test_echec_de_powercfg(self):
+        _, (succes, texte) = self.rapport(code=1)
+        self.assertEqual((succes, texte), (False, "erreur powercfg"))
+
+
+class TestMemoire(unittest.TestCase):
+    def zones(self):
+        return memoire.reserver(3 * memoire.MIO, morceau=2 * memoire.MIO)
+
+    def test_taille_prudente(self):
+        gio = 1024 * memoire.MIO
+        self.assertEqual(memoire.taille_a_tester(10 * gio), 8 * gio)
+        self.assertEqual(memoire.taille_a_tester(3 * gio), 2 * gio)
+        self.assertEqual(memoire.taille_a_tester(gio), 0)
+
+    def test_memoire_saine_et_rendue(self):
+        zones, avancement = self.zones(), []
+        self.assertEqual(memoire.tester(zones, avancement.append), (0, True))
+        self.assertEqual(avancement[-1], 100)
+        memoire.liberer(zones)  # aucune vue ne retient la mémoire
+        self.assertEqual(zones, [])
+
+    def test_octet_modifie_detecte(self):
+        zones = self.zones()
+        abimer = lambda blocs: ctypes.memset(blocs[1] + 10, 0x3C, 1)
+        self.assertEqual(memoire.tester(zones, apres_ecriture=abimer), (1, True))
+        memoire.liberer(zones)
+
+    def test_arret_demande(self):
+        zones = self.zones()
+        self.assertEqual(memoire.tester(zones, arret=lambda: True), (0, False))
+        memoire.liberer(zones)
+
+
+class ReparationReseau(unittest.TestCase):
+    def coeur(self, dns_ok=True, codes=(0, 0), sauvegarde="C:/reseau.txt"):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        coeur.commandes = []
+
+        def faux(commande, *_, **__):
+            coeur.commandes.append(" ".join(commande[:4]))
+            if commande[0] == "netsh":
+                return codes[1 if "ip" in commande else 0], "sortie"
+            return 0, ""
+
+        def diagnostic():
+            coeur.reseau = "" if dns_ok else "netfix"
+            return dns_ok, "mesures"
+
+        coeur._executer, coeur.network_test = faux, diagnostic
+        coeur.sauvegarder_reseau = lambda: sauvegarde
+        return coeur
+
+    def test_reinitialisation_proposee_seulement_apres_echec(self):
+        coeur = self.coeur(dns_ok=True)
+        self.assertTrue(coeur.network_fix()[0])
+        self.assertEqual(coeur.reseau, "")
+        coeur = self.coeur(dns_ok=False)
+        self.assertFalse(coeur.network_fix()[0])
+        self.assertEqual(coeur.reseau, "netreset")
+        self.assertFalse([c for c in coeur.commandes if c.startswith("netsh")])
+
+    def test_diagnostic_illisible_rien_n_est_propose(self):
+        coeur = self.coeur()
+        coeur.network_test = lambda: (False, "PowerShell bloqué")
+        coeur.network_fix()
+        self.assertIsNone(coeur.reseau)
+
+    def test_rien_sans_sauvegarde(self):
+        coeur = self.coeur(sauvegarde=None)
+        self.assertFalse(coeur.network_reset()[0])
+        self.assertEqual(coeur.commandes, [])
+
+    def test_resultats_de_la_reinitialisation(self):
+        self.assertTrue(self.coeur().network_reset()[0])
+        coeur = self.coeur(codes=(0, 1))
+        self.assertFalse(coeur.network_reset()[0])
+        self.assertTrue(coeur.partiel)
+        coeur = self.coeur(codes=(5, 5))
+        coeur.network_reset()
+        self.assertFalse(coeur.partiel)
 
 
 class Traductions(unittest.TestCase):

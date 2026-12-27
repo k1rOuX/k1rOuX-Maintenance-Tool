@@ -64,7 +64,8 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 ### Outils
 
-- **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS.
+- **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS. S'il échoue, un bouton propose une réparation douce (cache DNS et adresse IP). Seulement si elle ne suffit pas, une réinitialisation de Winsock et TCP/IP est proposée, après confirmation et enregistrement de la configuration ; un redémarrage est nécessaire.
+- **Test de la mémoire** : écrit puis relit des motifs dans la mémoire libre, avec plusieurs cœurs. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire occupée par Windows et vos logiciels.
 - **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
 - **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
 - **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer. Pendant l'installation, une case par logiciel montre l'avancement, avec la quantité téléchargée et la vitesse quand Windows les fournit. La fenêtre de choix indique le poids de chaque téléchargement quand le serveur de l'éditeur le fournit.
@@ -90,6 +91,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 - **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Affiche la température, l'usure des SSD, les heures d'utilisation, le volume écrit, les démarrages, les arrêts brutaux et les secteurs défectueux (erreurs de support en NVMe). Une valeur non fournie est omise ou remplacée par « — » ; les boîtiers USB et les modes RAID les masquent souvent.
 - **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours. Les codes d'écran bleu courants sont nommés avec une piste probable, qui oriente sans prouver la cause ; en cas d'overclocking, revenez d'abord aux réglages d'origine. Les erreurs de disque sont détaillées disque par disque avec un conseil adapté ; celles d'un disque absent (clé USB retirée) sont signalées comme information, sauf secteur défectueux ou système de fichiers endommagé.
+- **Santé de la batterie** (PC portables seulement) : capacité actuelle comparée à la capacité d'origine et nombre de cycles de charge, d'après `powercfg /batteryreport`. En dessous de 80 %, la batterie est signalée usée ; sous 60 %, un remplacement est à envisager. Lecture seule.
 - **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
 - **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Un dossier temporaire remplacé par une jonction n'est pas nettoyé, et l'application le signale.
@@ -219,6 +221,7 @@ Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activ
 | `tableau.py` | Logique du tableau de bord |
 | `perso.py` | Thème personnalisé |
 | `version_exe.py` | Informations de version du `.exe` |
+| `memoire.py` | Test rapide de la mémoire libre |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs |

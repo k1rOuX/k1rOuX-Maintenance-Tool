@@ -27,7 +27,7 @@ try:  # progression dans la barre des tâches, absente de certaines installation
 except ImportError:
     QWinTaskbarButton = None
 
-from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, nom_affiche,
+from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, batterie_presente, nom_affiche,
                   taille_lisible, protection_desactivee)
 import erreurs
 import extras
@@ -57,10 +57,12 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
 GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
-           ("grp_reparation", ("disks", "chkdsk", "dism", "sfc")),
-           ("grp_diag", ("info", "net", "events", "drivers")),
+           ("grp_reparation", ("disks", "chkdsk", "dism", "sfc", "memory")),
+           ("grp_diag", ("info", "net", "events", "drivers")
+            # la tuile n'existe que sur un PC qui a une batterie
+            + (("battery",) if batterie_presente() else ())),
     ("grp_outils", ("space", "updates", "startup", "orphans")))
-ICONES = {"events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
+ICONES = {"memory": "🧠", "battery": "🔋", "events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
           "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
           "updates": "🔄", "startup": "⚡", "orphans": "🧾"}
 
@@ -220,13 +222,14 @@ def chemin_ressource(nom):
 
 
 TOUTES = {**OPERATIONS, **OUTILS}
-LECTURES = {"info", "disks", "net", "events", "drivers"}  # sans modification : lancées ensemble
-LONGUES = {"dism", "sfc", "upgrade", "winsxs"}  # alerte de fin, comme tout ce qui dépasse 60 s
+LECTURES = {"info", "disks", "net", "events", "drivers", "battery"}  # sans modification : lancées ensemble
+LONGUES = {"dism", "sfc", "upgrade", "winsxs", "memory"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
-SANS_VEILLE = CRITIQUES | {"upgrade"}  # la mise en veille couperait l'opération
+SANS_VEILLE = CRITIQUES | {"upgrade", "memory"}  # la mise en veille couperait l'opération
 METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
-            "preview": "measure_cleanup", "purge": "purge_caches"}
+            "preview": "measure_cleanup", "purge": "purge_caches",
+            "netfix": "network_fix", "netreset": "network_reset"}
 
 
 def preferences():
@@ -493,6 +496,7 @@ class Worker(QThread):
         self.langue = langue
         self.cles = cles
         self.erreurs = None
+        self.reseau = None
         self.maj = None
         self.selection, self.paquets = selection, []
         self.activer_protection = False
@@ -557,6 +561,8 @@ class Worker(QThread):
             for ligne in journaux[cle]:
                 self.log.emit(ligne)
             self.conclure(cle, libelle, cores[cle], *taches[cle].result(), resultats)
+            if cores[cle].reseau is not None:
+                self.reseau = cores[cle].reseau
 
     def run(self):
         resultats = []
@@ -591,6 +597,8 @@ class Worker(QThread):
             if core.categories is not None:
                 self.categories = core.categories
             self.erreurs = core.erreurs_disque
+            if core.reseau is not None:
+                self.reseau = core.reseau
             self.maj = core.maj_disponibles
             self.paquets = core.paquets
             if core.gros_fichiers is not None:
@@ -742,6 +750,12 @@ class MainWindow(QMainWindow):
             bouton.clicked.connect(lambda _, c=cle: self.lancer([c]))
             bouton.hide()
             principal.addWidget(bouton)
+        self.suite_reseau = ""  # "netfix" puis "netreset", après un diagnostic en échec
+        self.bouton_reseau = QPushButton()
+        self.bouton_reseau.setObjectName("principal")
+        self.bouton_reseau.clicked.connect(lambda: self.lancer([self.suite_reseau]))
+        self.bouton_reseau.hide()
+        principal.addWidget(self.bouton_reseau)
 
         self.nettoyer = QPushButton()
         self.nettoyer.setObjectName("principal")
@@ -1010,6 +1024,8 @@ class MainWindow(QMainWindow):
             titre.setText(f"{fleche}  {t(self.langue, groupe).upper()}")
         self.titre_journal.setText(t(self.langue, "journal").upper())
         self.reparer.setText(t(self.langue, "op_repair"))
+        if self.suite_reseau:
+            self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
         self.maj.setText(t(self.langue, "op_upgrade"))
         self.nettoyer.setText(t(self.langue, "op_delete"))
         self.menu_etapes.setTitle(t(self.langue, "etapes"))
@@ -1215,6 +1231,10 @@ class MainWindow(QMainWindow):
             cles = [c for c in cles if c != "bin"]
         if "repair" in cles and not self.confirmer("confirmer_repair"):
             return
+        for cle, question in (("memory", "confirmer_memoire"), ("netfix", "confirmer_netfix"),
+                              ("netreset", "confirmer_netreset")):
+            if cle in cles and not self.confirmer(question):
+                return
         selection = None
         if "upgrade" in cles:
             selection = self.choisir_mises_a_jour()
@@ -1245,7 +1265,7 @@ class MainWindow(QMainWindow):
         self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(
             lambda cle, *valeurs: self.resultats.__setitem__(cle, valeurs))
-        self.annuler.setText(t(self.langue, "annuler_analyse" if cles in (["space"], ["preview"]) else "arret"))
+        self.annuler.setText(t(self.langue, "annuler_analyse" if cles in (["space"], ["preview"], ["memory"]) else "arret"))
         self.worker.critique.connect(self.proteger)
         self.worker.rapport.connect(self.rapports.append)
         self.worker.etape.connect(self.ajouter_titre)
@@ -1572,6 +1592,7 @@ class MainWindow(QMainWindow):
             self.taches.setValue(0)
             self.taches.setVisible(not libre)
         self.reparer.setEnabled(libre)
+        self.bouton_reseau.setEnabled(libre)
         self.maj.setEnabled(libre)
         self.nettoyer.setEnabled(libre)
         if libre:
@@ -1585,7 +1606,7 @@ class MainWindow(QMainWindow):
     def demander_arret(self):
         self.worker.requestInterruption()
         self.annuler.setEnabled(False)
-        if self.worker.cles not in (["space"], ["preview"]):
+        if self.worker.cles not in (["space"], ["preview"], ["memory"]):
             self.ajouter_log(t(self.langue, "arret_demande"))
 
     def afficher_bilan(self, resultats):
@@ -1593,6 +1614,11 @@ class MainWindow(QMainWindow):
         texte = "\n".join(f"{icone} {nom}" for nom, _, icone in resultats)
         if self.worker.erreurs is not None:
             self.reparer.setVisible(self.worker.erreurs)
+        if self.worker.reseau is not None:
+            self.suite_reseau = self.worker.reseau
+            if self.suite_reseau:
+                self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
+            self.bouton_reseau.setVisible(bool(self.suite_reseau))
         if self.worker.maj is not None:
             self.maj.setVisible(self.worker.maj)
             self.paquets = self.worker.paquets
