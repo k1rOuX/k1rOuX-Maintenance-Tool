@@ -6,10 +6,14 @@ import ctypes
 import mmap
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 MIO = 1 << 20
 PAR_LOT = 64  # blocs de 1 Mio confiés d'un coup à un cœur
+RETENTION = 10  # secondes d'attente entre l'écriture et la relecture
+TESTS = ("fixes", "bits", "hasard", "copie", "retention")
+INVERSE = bytes(range(255, -1, -1))
 
 _libc = ctypes.cdll.msvcrt if sys.platform == "win32" else ctypes.CDLL(None)
 _memcmp = _libc.memcmp
@@ -55,50 +59,133 @@ def reserver(taille, morceau=256 * MIO):
     return zones
 
 
-def tester(zones, avancer=lambda pourcent: None, arret=lambda: False,
-           apres_ecriture=lambda blocs: None):
-    """Retourne (blocs de 1 Mio en erreur, test complet)."""
+def tester(zones, duree=0, avancer=lambda pourcent: None, arret=lambda: False,
+           cycle_fini=lambda cycle, erreurs: None,
+           apres_ecriture=lambda blocs, essai: None, attente=RETENTION):
+    """Enchaîne les essais en boucle pendant au moins `duree` secondes, et au
+    minimum un cycle complet. Retourne (blocs de 1 Mio en erreur, essais qui les
+    ont trouvés, cycles complets, True si le test n'a pas été arrêté)."""
     vues = [(ctypes.c_char * len(zone)).from_buffer(zone) for zone in zones]
     blocs = [ctypes.addressof(vue) + debut
              for vue in vues for debut in range(0, len(vue), MIO)]
-    # motifs fixes puis aléatoires ; 2 Mio pour pouvoir décaler d'un bloc à l'autre
-    hasard = os.urandom(2 * MIO)
-    motifs = [bytes([octet]) * (2 * MIO) for octet in (0x00, 0xFF, 0x55, 0xAA)]
-    motifs += [hasard, bytes(hasard).translate(bytes(range(255, -1, -1)))]
-    lots = [range(i, min(i + PAR_LOT, len(blocs))) for i in range(0, len(blocs), PAR_LOT)]
-    erreurs, faits, total = set(), 0, len(lots) * len(motifs) * 2
+    depart = time.monotonic()
+    erreurs, echecs, cycles = set(), set(), 0
+
+    def ecoule():
+        return time.monotonic() - depart
+
+    def progres():
+        if duree:
+            avancer(min(99, int(100 * ecoule() / duree)))
+
     try:
         with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 8)) as coeurs:
-            for motif in motifs:
-                modele = ctypes.create_string_buffer(motif, len(motif))
-                base = ctypes.addressof(modele)
-                # tout écrire avant de relire : le cache du processeur ne suffit pas
-                for relire in (False, True):
-                    def traiter(lot):
-                        for i in lot:
-                            if arret():
-                                return False
-                            # décalage propre à chaque bloc : une adresse confondue
-                            # avec une autre se voit à la relecture
-                            source = base + i * 4099 % MIO
-                            if not relire:
-                                ctypes.memmove(blocs[i], source, MIO)
-                            elif _memcmp(blocs[i], source, MIO):
-                                erreurs.add(i)
-                        return True
+            def partout(n, action):
+                """action(i) pour n blocs, sur tous les cœurs ; False si arrêt demandé."""
+                def lot(premier):
+                    for i in range(premier, min(premier + PAR_LOT, n)):
+                        if arret():
+                            return False
+                        action(i)
+                    return True
 
-                    complet = True
-                    for tache in as_completed([coeurs.submit(traiter, lot) for lot in lots]):
-                        complet = tache.result() and complet
-                        faits += 1
-                        avancer(int(100 * faits / total))
-                    if not complet:
-                        return len(erreurs), False
-                    if not relire:
-                        apres_ecriture(blocs)
-        return len(erreurs), True
+                fini = True
+                for tache in as_completed([coeurs.submit(lot, p) for p in range(0, n, PAR_LOT)]):
+                    fini = tache.result() and fini
+                    progres()
+                return fini
+
+            def patienter(secondes):
+                fin = time.monotonic() + secondes
+                while not arret():
+                    reste = fin - time.monotonic()
+                    if reste <= 0:
+                        return True
+                    time.sleep(min(0.2, reste))
+                    progres()
+                return False
+
+            def modele_de(contenu):
+                """(tampon à garder en vie, adresse du contenu attendu du bloc i)."""
+                tampon = (ctypes.c_char * len(contenu)).from_buffer_copy(contenu)
+                base = ctypes.addressof(tampon)
+                # décalage propre à chaque bloc : une adresse confondue avec une
+                # autre se voit à la relecture
+                return tampon, lambda i: base + i * 4099 % MIO
+
+            def ecrire(cible, source, n):
+                return partout(n, lambda i: ctypes.memmove(cible(i), source(i), MIO))
+
+            def relire(cible, source, n, essai):
+                def comparer(i):
+                    if _memcmp(cible(i), source(i), MIO):
+                        erreurs.add(cible(i))
+                        echecs.add(essai)
+                return partout(n, comparer)
+
+            def motifs(essai, contenus, pause=0):
+                """Tout écrire, puis tout relire : le cache du processeur ne suffit pas."""
+                for contenu in contenus:
+                    tampon, attendu = modele_de(contenu)
+                    if not ecrire(blocs.__getitem__, attendu, len(blocs)):
+                        return False
+                    apres_ecriture(blocs, essai)
+                    if not (patienter(pause)
+                            and relire(blocs.__getitem__, attendu, len(blocs), essai)):
+                        return False
+                return True
+
+            def uniformes(octets):
+                return (bytes([octet]) * (2 * MIO) for octet in octets)
+
+            def hasard():
+                donnees = os.urandom(2 * MIO)
+                return motifs("hasard", (donnees, donnees.translate(INVERSE)))
+
+            def copie():
+                """Lecture et écriture simultanées, d'une moitié à l'autre et retour."""
+                moitie = len(blocs) // 2
+                if not moitie:
+                    return True
+                tampon, attendu = modele_de(os.urandom(2 * MIO))
+                bas = blocs.__getitem__
+                haut = lambda i: blocs[moitie + i]
+                decale = lambda i: blocs[(i + 1) % moitie]
+                if not ecrire(bas, attendu, moitie):
+                    return False
+                apres_ecriture(blocs, "copie")
+                return (ecrire(haut, bas, moitie)
+                        and relire(haut, attendu, moitie, "copie")
+                        and ecrire(decale, haut, moitie)
+                        and relire(decale, attendu, moitie, "copie"))
+
+            essais = (
+                lambda: motifs("fixes", uniformes((0x00, 0xFF, 0x55, 0xAA))),
+                # un seul bit à 1, puis un seul à 0, sur chacune des huit positions
+                lambda: motifs("bits", uniformes(
+                    [1 << b for b in range(8)] + [255 ^ (1 << b) for b in range(8)])),
+                hasard,
+                copie,
+                lambda: motifs("retention", (os.urandom(2 * MIO),), attente),
+            )
+            while True:
+                for essai in essais:
+                    if not essai():
+                        return _bilan(erreurs, echecs, cycles, False)
+                    if cycles and ecoule() >= duree:
+                        avancer(100)
+                        return _bilan(erreurs, echecs, cycles, True)
+                cycles += 1
+                cycle_fini(cycles, len(erreurs))
+                if ecoule() >= duree:
+                    avancer(100)
+                    return _bilan(erreurs, echecs, cycles, True)
     finally:
         vues.clear()  # sinon la mémoire ne peut pas être rendue
+
+
+def _bilan(erreurs, echecs, cycles, complet):
+    return len(erreurs), echecs, cycles, complet
 
 
 def liberer(zones):

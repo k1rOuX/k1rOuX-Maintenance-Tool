@@ -482,21 +482,30 @@ class CoreMaintenance(Diagnostic):
             self.partiel = True
             return False, t(self.langue, "mem_insuffisante")
         testee = self._taille(sum(len(z) for z in zones))
+        minutes = self.selection or 5  # durée choisie dans la fenêtre de lancement
         try:
-            self.log(t(self.langue, "mem_debut", taille=testee))
-            erreurs, complet = memoire.tester(zones, self.progress, self.arret)
+            self.log(t(self.langue, "mem_debut", taille=testee, n=minutes))
+            erreurs, echecs, cycles, complet = memoire.tester(
+                zones, minutes * 60, self.progress, self.arret, self._cycle_memoire)
         finally:
             memoire.liberer(zones)
         if erreurs:
+            essais = ", ".join(t(self.langue, "mem_t_" + e)
+                               for e in memoire.TESTS if e in echecs)
             return False, "\n".join([
-                gravite.marque(gravite.CRITIQUE, t(self.langue, "mem_erreurs", n=erreurs)),
+                gravite.marque(gravite.CRITIQUE, t(self.langue, "mem_erreurs",
+                                                   n=erreurs, essais=essais)),
                 "💡 " + t(self.langue, "mem_conseil")])
         if not complet:
             self.partiel = True
             return False, t(self.langue, "mem_arrete")
         return True, "\n".join([
-            t(self.langue, "mem_ok", taille=testee, totale=self._taille(totale)),
+            t(self.langue, "mem_ok", taille=testee, totale=self._taille(totale), cycles=cycles),
             t(self.langue, "mem_limite")])
+
+    def _cycle_memoire(self, cycle, erreurs):
+        self.log(t(self.langue, "mem_cycle_ko" if erreurs else "mem_cycle_ok",
+                   n=cycle, e=erreurs))
 
     def _brut(self, commande):
         """Sortie complète et intacte d'une commande, pour une sauvegarde."""

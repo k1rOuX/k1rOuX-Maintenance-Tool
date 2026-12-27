@@ -974,7 +974,14 @@ class Batterie(unittest.TestCase):
 
 class TestMemoire(unittest.TestCase):
     def zones(self):
-        return memoire.reserver(3 * memoire.MIO, morceau=2 * memoire.MIO)
+        return memoire.reserver(4 * memoire.MIO, morceau=2 * memoire.MIO)
+
+    def essayer(self, **options):
+        zones = self.zones()
+        try:
+            return memoire.tester(zones, **{"attente": 0, **options})
+        finally:
+            memoire.liberer(zones)  # aucune vue ne doit retenir la mémoire
 
     def test_taille_prudente(self):
         gio = 1024 * memoire.MIO
@@ -982,23 +989,50 @@ class TestMemoire(unittest.TestCase):
         self.assertEqual(memoire.taille_a_tester(3 * gio), 2 * gio)
         self.assertEqual(memoire.taille_a_tester(gio), 0)
 
-    def test_memoire_saine_et_rendue(self):
-        zones, avancement = self.zones(), []
-        self.assertEqual(memoire.tester(zones, avancement.append), (0, True))
-        self.assertEqual(avancement[-1], 100)
-        memoire.liberer(zones)  # aucune vue ne retient la mémoire
-        self.assertEqual(zones, [])
+    def test_memoire_saine(self):
+        avancement, cycles = [], []
+        resultat = self.essayer(avancer=avancement.append,
+                                cycle_fini=lambda *c: cycles.append(c))
+        self.assertEqual(resultat, (0, set(), 1, True))
+        self.assertEqual((avancement[-1], cycles), (100, [(1, 0)]))
 
-    def test_octet_modifie_detecte(self):
-        zones = self.zones()
-        abimer = lambda blocs: ctypes.memset(blocs[1] + 10, 0x3C, 1)
-        self.assertEqual(memoire.tester(zones, apres_ecriture=abimer), (1, True))
-        memoire.liberer(zones)
+    def test_chaque_essai_detecte_un_octet_modifie(self):
+        for cible in memoire.TESTS:
+            def abimer(blocs, essai):
+                if essai == cible:
+                    ctypes.c_ubyte.from_address(blocs[1] + 10).value ^= 0xFF
+
+            erreurs, echecs, _, _ = self.essayer(apres_ecriture=abimer)
+            self.assertGreater(erreurs, 0, cible)
+            self.assertEqual(echecs, {cible})
+
+    def test_cycles_repetes_jusqu_a_la_duree(self):
+        erreurs, _, cycles, complet = self.essayer(duree=0.5)
+        self.assertEqual((erreurs, complet), (0, True))
+        self.assertGreater(cycles, 1)
 
     def test_arret_demande(self):
-        zones = self.zones()
-        self.assertEqual(memoire.tester(zones, arret=lambda: True), (0, False))
-        memoire.liberer(zones)
+        self.assertEqual(self.essayer(arret=lambda: True), (0, set(), 0, False))
+
+    def test_arret_pendant_la_retention(self):
+        demande = []
+        resultat = self.essayer(attente=30, arret=lambda: bool(demande),
+                                apres_ecriture=lambda _, essai: essai == "retention"
+                                and demande.append(1))
+        self.assertFalse(resultat[3])
+
+    def test_duree_choisie_et_messages(self):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        coeur.selection = 15
+        for retour, attendu in (((0, set(), 3, True), True),
+                                ((2, {"copie"}, 1, True), False)):
+            with mock.patch.object(memoire, "physique", return_value=(8 << 30, 4 << 30)), \
+                    mock.patch.object(memoire, "reserver", return_value=[bytearray(8)]), \
+                    mock.patch.object(memoire, "liberer"), \
+                    mock.patch.object(memoire, "tester", return_value=retour) as essai:
+                succes, texte = coeur.memory_test()
+            self.assertEqual((succes, essai.call_args[0][1]), (attendu, 900))
+        self.assertIn("copie de blocs", texte)
 
 
 class ReparationReseau(unittest.TestCase):

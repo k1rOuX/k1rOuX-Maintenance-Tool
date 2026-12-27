@@ -65,7 +65,6 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 ### Tools
 
 * **Network test**: checks the gateway, internet and DNS. If it fails, a button offers a gentle repair (DNS cache and IP address). Only if that is not enough, a Winsock and TCP/IP reset is offered, after confirmation and saving the configuration; a restart is required.
-* **Memory test**: writes patterns into free memory and reads them back, using several cores. An error points to a real problem; no error guarantees nothing for the memory used by Windows and your programs.
 * **System information**: Windows version, hardware, memory, network and security.
 * **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
 * **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
@@ -93,6 +92,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days. Common stop codes are named with a likely lead, which points a direction without proving the cause; if you overclock, go back to stock settings first. Disk errors are detailed disk by disk with matching advice; those from a disk that is no longer present (removed USB drive) are shown as information, unless they are bad blocks or file system damage.
 * **Battery health** (laptops only): current capacity compared with the original one, plus charge cycles, read from `powercfg /batteryreport`. Below 80% the battery is reported as worn; below 60%, replacing it is worth considering. Read-only.
 * **Driver problems**: devices reported as faulty or disabled.
+* **Memory test**: for 5, 15 or 30 minutes, repeatedly runs fixed patterns, walking bits, random data, block copies and a retention test on free memory, using several cores. An error points to a real problem; no error guarantees nothing for the memory used by Windows and your programs.
 * **Pending restart**: flagged at startup and before DISM or SFC.
 * **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. A temporary folder replaced by a junction is not cleaned, and the app says so.
 

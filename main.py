@@ -18,7 +18,7 @@ from datetime import datetime
 from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
-    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QListWidget, QListWidgetItem,
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -57,10 +57,10 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
 GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
-           ("grp_reparation", ("disks", "chkdsk", "dism", "sfc", "memory")),
+           ("grp_reparation", ("disks", "chkdsk", "dism", "sfc")),
            ("grp_diag", ("info", "net", "events", "drivers")
             # la tuile n'existe que sur un PC qui a une batterie
-            + (("battery",) if batterie_presente() else ())),
+            + (("battery",) if batterie_presente() else ()) + ("memory",)),
     ("grp_outils", ("space", "updates", "startup", "orphans")))
 ICONES = {"memory": "🧠", "battery": "🔋", "events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
           "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
@@ -1231,11 +1231,14 @@ class MainWindow(QMainWindow):
             cles = [c for c in cles if c != "bin"]
         if "repair" in cles and not self.confirmer("confirmer_repair"):
             return
-        for cle, question in (("memory", "confirmer_memoire"), ("netfix", "confirmer_netfix"),
-                              ("netreset", "confirmer_netreset")):
+        for cle, question in (("netfix", "confirmer_netfix"), ("netreset", "confirmer_netreset")):
             if cle in cles and not self.confirmer(question):
                 return
         selection = None
+        if "memory" in cles:
+            selection = self.choisir_duree_memoire()
+            if not selection:
+                return
         if "upgrade" in cles:
             selection = self.choisir_mises_a_jour()
             if not selection:
@@ -1290,6 +1293,32 @@ class MainWindow(QMainWindow):
         return QMessageBox.question(
             self, self.windowTitle(), texte,
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def choisir_duree_memoire(self):
+        """Durée du test de mémoire en minutes, ou None si annulé."""
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "op_memory"))
+        dialogue.setMinimumWidth(480)
+        disposition = QVBoxLayout(dialogue)
+        for texte in (t(self.langue, "confirmer_memoire"), t(self.langue, "mem_duree")):
+            avis = QLabel(texte)
+            avis.setWordWrap(True)
+            disposition.addWidget(avis)
+        choix = [(minutes, QRadioButton(t(self.langue, "mem_minutes", n=minutes)))
+                 for minutes in (5, 15, 30)]
+        for _, case in choix:
+            disposition.addWidget(case)
+        choix[0][1].setChecked(True)
+        boutons = QDialogButtonBox()
+        boutons.addButton(t(self.langue, "mem_lancer"), QDialogButtonBox.AcceptRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        annuler.setDefault(True)
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        disposition.addWidget(boutons)
+        if dialogue.exec_() != QDialog.Accepted:
+            return None
+        return next(minutes for minutes, case in choix if case.isChecked())
 
     def choisir_composants(self):
         """Options du nettoyage WinSxS, ou None si annulé."""
