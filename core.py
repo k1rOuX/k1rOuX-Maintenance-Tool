@@ -797,12 +797,14 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         hote_dns, ok, ms_dns = mesures["dns"]
         config = self._config_dns()
         analyse = serveurs_dns.analyser(config, pays) if config else None
-        resolu = ok == "1"
+        resolu, indirect = ok == "1", False
         if analyse and analyse["etat"] is not None:
             resolu = analyse["etat"]  # ce que disent les serveurs eux-mêmes
+            if not resolu and self._windows_resout():  # DNS chiffré, filtrage…
+                resolu = indirect = True
         recus = {c: int(mesures[c][1]) for c in ("gw", "net") if c in mesures}
         internet = recus["net"]
-        if not resolu and analyse and analyse["temoins_ok"]:
+        if (indirect or not resolu) and analyse and analyse["temoins_ok"]:
             internet = internet or 4  # le ping est bloqué, mais Internet répond
         self.panne = resume_reseau(recus.get("gw"), internet, resolu)
         lignes = []
@@ -817,13 +819,16 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         self.reseau, self.dns = "" if resolu else "netfix", None
         self.dns_restaurable = bool(serveurs_dns.sauvegardes())
         if analyse:
-            lignes += self._lignes_dns(analyse)
+            lignes += self._lignes_dns(analyse, "⚠️" if indirect else "❌")
         if not (analyse and analyse["mesures"]):  # réglage illisible : test de Windows
             lignes.append(t(self.langue, "net_dns", icone="✅" if resolu else "❌",
                             hote=hote_dns, ms=ms_dns if ok == "1" else "—"))
         if self.panne in ("net_ping", "net_instable"):
             self.partiel = True
-        if resolu and analyse and analyse["muets"]:
+        if indirect:
+            self.partiel = True
+            lignes.append(par_phrases(t(self.langue, "net_dns_indirect")))
+        elif resolu and analyse and analyse["muets"]:
             self.partiel = True
             lignes.append(par_phrases(t(self.langue, "net_dns_un_muet")))
         if not resolu and analyse and analyse["etat"] is False:
@@ -835,13 +840,23 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 lignes.append(par_phrases(t(self.langue, "net_dns_proposer")))
         return resolu, "\n".join([par_phrases(t(self.langue, self.panne))] + lignes)
 
-    def _lignes_dns(self, analyse):
+    def _windows_resout(self):
+        """Second avis quand le test direct échoue. Un nom tiré au hasard ne peut pas
+        venir du cache, et « ce nom n'existe pas » est bien une réponse."""
+        nom = f"k1-{os.urandom(8).hex()}.microsoft.com"
+        script = (f"try {{ Resolve-DnsName '{nom}' -DnsOnly -NoHostsFile -ErrorAction Stop "
+                  "| Out-Null; 'alea|1' } catch { "
+                  "if ($_.FullyQualifiedErrorId -like 'DNS_ERROR_RCODE_NAME_ERROR*') "
+                  "{ 'alea|1' } else { 'alea|0' } }")
+        return "alea|1" in self._powershell(script)[1].splitlines()
+
+    def _lignes_dns(self, analyse, icone_muet="❌"):
         """Une ligne par DNS configuré : l'IPv6 réglé apparaît même s'il n'est pas testé."""
         lignes = []
         for adresse, temps in analyse["mesures"]:
             hote = lisible(self.langue, adresse.split("%")[0])
             if temps is None:
-                lignes.append(t(self.langue, "net_serveur_muet", icone="❌", hote=hote))
+                lignes.append(t(self.langue, "net_serveur_muet", icone=icone_muet, hote=hote))
             else:
                 lignes.append(t(self.langue, "net_serveur", icone="✅", hote=hote, ms=temps))
         for cle, adresses in (("net_serveur_non_teste", analyse["non_testes"]),
@@ -874,13 +889,17 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         self.progress(20)
         analyse = serveurs_dns.analyser(config, pays)
         self.progress(60)
-        self.dns = self._choix_dns(config, pays, analyse, analyse["etat"] is False)
-        lignes = self._lignes_dns(analyse)
-        if analyse["etat"] is None or (analyse["etat"] and analyse["muets"]):
+        indirect = analyse["etat"] is False and self._windows_resout()
+        panne = analyse["etat"] is False and not indirect
+        self.dns = self._choix_dns(config, pays, analyse, panne)
+        lignes = self._lignes_dns(analyse, "⚠️" if indirect else "❌")
+        if indirect or analyse["etat"] is None or (analyse["etat"] and analyse["muets"]):
             self.partiel = True
-        if analyse["etat"] and analyse["muets"]:
+        if indirect:
+            lignes.append(par_phrases(t(self.langue, "net_dns_indirect")))
+        elif analyse["etat"] and analyse["muets"]:
             lignes.append(par_phrases(t(self.langue, "net_dns_un_muet")))
-        return analyse["etat"] is not False, "\n".join(lignes)
+        return not panne, "\n".join(lignes)
 
     def _config_dns(self):
         code, sortie = self._powershell(serveurs_dns.SCRIPT_CONFIG)

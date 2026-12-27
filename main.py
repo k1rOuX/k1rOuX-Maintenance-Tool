@@ -1515,6 +1515,8 @@ class MainWindow(QMainWindow):
                 [octets_par_ident.get(c, "") for c in coches], self.langue))
 
         def recevoir(ident, octets):
+            if recherche.arret.is_set():  # réponse arrivée après la fermeture
+                return
             octets_par_ident[ident] = octets
             for item, libelle in zip(items, libelles):
                 if item.data(Qt.UserRole) == ident:

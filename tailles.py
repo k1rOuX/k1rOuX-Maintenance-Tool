@@ -4,7 +4,7 @@ Rien n'est téléchargé."""
 import re
 import subprocess
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from urllib.request import Request, urlopen
 
 from PyQt5.QtCore import QObject, pyqtSignal
@@ -87,14 +87,19 @@ class Recherche(QObject):
 
     def lancer(self, paquets):
         """paquets : liste de (identifiant, version proposée)."""
-        # fil « démon » : il ne retarde jamais la fermeture de l'application
-        threading.Thread(target=self._chercher, args=(list(paquets),),
-                         daemon=True).start()
+        # trois fils « démons » : fermer l'application n'attend pas les recherches en
+        # cours (un ThreadPoolExecutor, lui, les attend avant de laisser Python quitter)
+        attente = deque(paquets)
+        for _ in range(min(3, len(attente))):
+            threading.Thread(target=self._chercher, args=(attente,), daemon=True).start()
 
-    def _chercher(self, paquets):
-        with ThreadPoolExecutor(max_workers=3) as groupe:
-            for paquet in paquets:
-                groupe.submit(self._un, *paquet)
+    def _chercher(self, attente):
+        while not self.arret.is_set():
+            try:
+                paquet = attente.popleft()
+            except IndexError:  # plus rien à chercher
+                return
+            self._un(*paquet)
 
     def _un(self, identifiant, version):
         if self.arret.is_set():  # fenêtre fermée : inutile de continuer

@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from string import Formatter
 from types import SimpleNamespace
@@ -348,6 +349,25 @@ class TableauDeBord(unittest.TestCase):
                 recherche._un("A.App", "1.0")
             self.assertEqual(appel.call_count, essais)
             signal.emit.assert_called_once_with("A.App", attendu)
+
+    def test_recherche_ne_retient_pas_la_fermeture(self):
+        fils, liberer = [], threading.Event()
+        recherche = tailles.Recherche()
+
+        def longue(*_):
+            fils.append(threading.current_thread())
+            liberer.wait(5)
+
+        with mock.patch.object(recherche, "_un", longue):
+            recherche.lancer([(i, "1") for i in "ABCD"])
+            limite = time.monotonic() + 5
+            while len(fils) < 3 and time.monotonic() < limite:
+                time.sleep(0.01)
+            recherche.arret.set()
+            liberer.set()
+            for fil in fils:
+                fil.join(5)
+        self.assertEqual([f.daemon for f in fils], [True] * 3)  # la 4e n'a pas commencé
 
     def test_noms_des_versions_indeterminees(self):
         def tableau(*paquets):
@@ -1228,6 +1248,7 @@ class ChangementDNS(unittest.TestCase):
             remplacement.start()
             self.addCleanup(remplacement.stop)
         self.muets, self.config, self.scripts, self.resolution = {"192.0.2.1", "fe80::1%7"}, {}, [], True
+        self.windows, self.essais = False, []
         self.coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
         self.coeur._executer = self.executer
 
@@ -1238,6 +1259,9 @@ class ChangementDNS(unittest.TestCase):
         script = commande[-1]
         if "Get-NetIPConfiguration | Where-Object IPv4DefaultGateway" in script and "P 'net'" not in script:
             return 0, config_windows(**self.config)
+        if "'alea|1'" in script:
+            self.essais.append(script)
+            return 0, "alea|%d" % self.windows
         if "P 'net'" in script:
             return 0, "gw|192.168.1.1|4|2\nnet|1.1.1.1|4|9\ndns|www.microsoft.com|0|-1"
         self.scripts.append(script)
@@ -1254,6 +1278,25 @@ class ChangementDNS(unittest.TestCase):
         self.assertEqual({c["categorie"] for c in self.coeur.dns["choix"]},
                          set(serveurs_dns.CATEGORIES))
         self.assertEqual(self.scripts, [])  # le diagnostic ne modifie rien
+
+    def test_windows_resout_malgre_le_test_direct(self):
+        # DNS chiffré ou filtrage : avertissement, sans panne ni changement proposé
+        self.windows = True
+        for test in (self.coeur.network_test, self.coeur.dns_list):
+            self.coeur.partiel, self.coeur.dns = False, None
+            succes, message = test()
+            self.assertTrue(succes, message)
+            self.assertTrue(self.coeur.partiel)
+            self.assertIn(core.par_phrases(core.t("fr", "net_dns_indirect")), message)
+            self.assertNotIn("❌", message)
+        self.assertFalse(self.coeur.dns["panne"])
+        self.assertEqual(self.scripts, [])
+
+    def test_second_avis_sans_cache(self):
+        self.coeur.network_test()
+        self.coeur.network_test()
+        self.assertEqual(len(set(self.essais)), 2)  # un nouveau nom à chaque fois
+        self.assertNotIn("-Server", self.essais[0])  # le résolveur de Windows, tel quel
 
     def test_ipv6_desactive_signale_et_laisse_tel_quel(self):
         self.config = {"v6": [], "fixe6": "2001:db8::1"}
