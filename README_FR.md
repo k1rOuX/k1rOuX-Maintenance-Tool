@@ -1,5 +1,7 @@
 # k1rOuX Maintenance Tool
 
+[![Télécharger k1rOuX Maintenance Tool](captures/roue.svg)](../../releases/latest)
+
 [![Version](https://img.shields.io/github/v/release/k1rOuX/k1rOuX-Maintenance-Tool?label=version)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/k1rOuX/k1rOuX-Maintenance-Tool)](LICENSE)
 [![Build and tests](https://img.shields.io/github/actions/workflow/status/k1rOuX/k1rOuX-Maintenance-Tool/build.yml?branch=main&label=tests)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/actions/workflows/build.yml)
@@ -11,9 +13,11 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 
 ## Captures d'écran
 
-![Fenêtre principale et fenêtre À propos](captures/apropos.png)
+![Démonstration : mises à jour, thèmes et langues](captures/demo.gif)
 
-![Menu des réglages avec les 12 langues](captures/langues.png)
+![Fenêtre principale : santé des disques, erreurs récentes, pilotes](captures/principale.png)
+
+![Choix des logiciels à mettre à jour, avec leur taille](captures/mises_a_jour.png)
 
 ## Téléchargement
 
