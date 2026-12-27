@@ -37,6 +37,7 @@ import smart
 import suivi_maj
 import tailles
 import tableau
+import traductions
 from version import VERSION
 
 
@@ -1676,6 +1677,63 @@ class ProgrammesDeWindows(unittest.TestCase):
                 mock.patch.object(systeme, "outil", return_value="explorer"):
             systeme.explorer("https://exemple.fr/?a=1")
         self.assertEqual(popen.call_args[0][0], '"explorer" "https://exemple.fr/?a=1"')
+
+
+class Textes(unittest.TestCase):
+    RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def sources(self):
+        for fichier in sorted(os.listdir(self.RACINE)):
+            if fichier.endswith(".py"):
+                with open(os.path.join(self.RACINE, fichier), encoding="utf-8") as f:
+                    yield fichier, ast.parse(f.read())
+
+    def test_aucun_nom_defini_deux_fois(self):
+        """Le second texte écraserait le premier sans rien signaler."""
+        vus = set()
+
+        def noter(cle, codes):
+            for code in codes:
+                self.assertNotIn((cle, code), vus, cle)
+                vus.add((cle, code))
+
+        for nom, table in vars(traductions).items():
+            if not nom.startswith("TABLE"):
+                continue
+            codes = {"TABLE": traductions.CODES, "TABLE_2": traductions.CODES_2}.get(
+                nom, ("fr", "en") + traductions.CODES_3)
+            for ligne in table.strip().splitlines():
+                noter(ligne.split("~")[0], codes)
+        for fichier, arbre in self.sources():
+            for n in ast.walk(arbre):
+                if (fichier == "langues.py" and isinstance(n, ast.Assign)
+                        and ast.unparse(n.targets[0]) == "TEXTES"):
+                    for cle in n.value.keys:
+                        noter(cle.value, ("fr", "en"))
+
+    def test_chaque_message_recoit_ses_valeurs(self):
+        def cles(n):
+            if isinstance(n, ast.Constant):
+                return [n.value]
+            return cles(n.body) + cles(n.orelse) if isinstance(n, ast.IfExp) else []
+
+        for fichier, arbre in self.sources():
+            for a in ast.walk(arbre):
+                if not (isinstance(a, ast.Call) and ast.unparse(a.func) == "t"
+                        and len(a.args) == 2 and all(k.arg for k in a.keywords)):
+                    continue
+                donnes = {k.arg: 1 for k in a.keywords}
+                for cle in cles(a.args[1]):
+                    for code in ("fr", "en", *langues.AUTRES):
+                        try:
+                            langues.t(code, cle, **donnes)
+                        except (KeyError, IndexError) as e:
+                            self.fail(f"{fichier}, ligne {a.lineno} : {cle} ({code}) {e!r}")
+
+    def test_cache_dns_vide(self):
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
+        with mock.patch.object(coeur, "_executer", return_value=(0, "")):
+            self.assertEqual(coeur.flush_dns(), (True, "Cache DNS vidé."))
 
 
 class SecondTableauWinget(unittest.TestCase):

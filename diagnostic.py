@@ -53,7 +53,7 @@ def details_disques(langue, disques, presents):
             cible = (t(langue, "disque_volume", lettre=repere) if repere
                      else t(langue, "disque_volume_inconnu"))
         elif not repere:
-            cible = t(langue, "disque_inconnu")
+            cible = t(langue, "disque_non_identifie")
         elif presents is None:
             cible = t(langue, "disque_numero", n=repere)
         elif repere in presents:

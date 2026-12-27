@@ -1022,7 +1022,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             self.reseau = ""
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
                    else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
-            lignes = [par_phrases(t(self.langue, "dns_ok", nom=nom))]
+            lignes = [par_phrases(t(self.langue, "dns_change_ok", nom=nom))]
             lignes += [lisible(self.langue, a.split("%")[0]) for a in adresses]
             if config["fixe6"] and not config["v6"] and choix != "auto":
                 lignes.append(par_phrases(t(self.langue, "dns_v6_inactif")))
