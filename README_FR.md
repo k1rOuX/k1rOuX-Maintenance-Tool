@@ -171,6 +171,30 @@ Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. L
 
 Les empreintes qui vérifient les sauvegardes du registre sont dans `HKEY_LOCAL_MACHINE\Software\k1rOuX\MaintenanceTool\Sauvegardes`. Ne les supprimez pas si vous voulez pouvoir restaurer.
 
+## Questions fréquentes
+
+### Pourquoi Windows affiche-t-il « Windows a protégé votre ordinateur » ?
+
+Le `.exe` n'est pas encore signé, et SmartScreen se méfie des programmes qu'il ne connaît pas. Téléchargez-le uniquement depuis ce dépôt, puis cliquez sur **Informations complémentaires** et **Exécuter quand même**.
+
+### L'application supprime-t-elle quelque chose sans demander ?
+
+- **Nettoyage**, **Suppression de fichiers** et **Entrées orphelines** : seul ce que vous cochez est supprimé, et rien n'est coché au départ.
+- **Maintenance complète** : les fichiers temporaires non modifiés depuis 24 h sont supprimés sans autre question. La corbeille n'est vidée qu'après confirmation. Chaque étape peut être décochée dans ⚙️.
+- **Maintenance mensuelle planifiée**, si vous l'activez : les mêmes fichiers temporaires sont supprimés automatiquement.
+
+### Pourquoi une mise à jour de logiciel échoue-t-elle ?
+
+Les causes courantes : le logiciel est ouvert, le fichier de l'éditeur ne correspond pas à l'empreinte connue de winget, ou winget ne sait pas mettre à jour ce logiciel. Fermez-le et réessayez, ou faites la mise à jour depuis le logiciel lui-même ou son site officiel. Une empreinte différente est une protection : ne la contournez pas. Pour ne plus voir un logiciel proposé, décochez-le : le choix est mémorisé.
+
+### Que signifie « taille inconnue » ?
+
+Le serveur de l'éditeur n'a pas indiqué le poids du téléchargement. La mise à jour reste possible. Fermer puis rouvrir la fenêtre relance la recherche.
+
+### Pourquoi l'application propose-t-elle d'activer la protection du système ?
+
+Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activée que si vous répondez **Oui**, et elle réserve de l'espace sur le disque de Windows.
+
 ## Organisation du code
 
 | Fichier | Rôle |

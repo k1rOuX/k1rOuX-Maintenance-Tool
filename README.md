@@ -171,6 +171,30 @@ Close the application, then delete the `MaintenanceTool` key with `regedit`. Set
 
 The checksums that verify registry backups are stored in `HKEY_LOCAL_MACHINE\Software\k1rOuX\MaintenanceTool\Sauvegardes`. Keep them if you want to be able to restore.
 
+## FAQ
+
+### Why does Windows say "Windows protected your PC"?
+
+The `.exe` is not signed yet, and SmartScreen is wary of programs it does not know. Download it only from this repository, then click **More info** and **Run anyway**.
+
+### Does the app delete anything without asking?
+
+- **Cleanup**, **Deleting files** and **Orphaned entries**: only what you tick is deleted, and nothing is ticked at first.
+- **Full maintenance**: temporary files not modified in the last 24 hours are deleted without a further question. The recycle bin is emptied only after confirmation. Each step can be unticked in ⚙️.
+- **Monthly scheduled maintenance**, if you turn it on: the same temporary files are deleted automatically.
+
+### Why does a software update fail?
+
+Common causes: the software is open, the publisher's file does not match the hash winget knows, or winget cannot update that software. Close it and try again, or update it from the software itself or its official website. A hash mismatch is a safeguard: do not bypass it. To stop being offered an update for a program, untick it: the choice is remembered.
+
+### What does "unknown size" mean?
+
+The publisher's server did not give the size of the download. The update still works. Closing and reopening the window searches again.
+
+### Why does the app offer to turn on System Protection?
+
+Without it, Windows cannot create restore points. It is only turned on if you answer **Yes**, and it reserves space on the Windows drive.
+
 ## Code layout
 
 |File|Role|
