@@ -268,6 +268,14 @@ def propositions(config, code, ipv6, sonde=None):
     return {"auto": auto, "choix": choix}
 
 
+def choix_actuel(config):
+    """Identifiant du choix déjà en place, ou None s'il n'est pas dans la liste."""
+    if not config["fixe4"] and not config["fixe6"]:
+        return "auto"
+    premier = config["v4"][0] if config["v4"] else None
+    return next((f.id for f in FOURNISSEURS if premier in f.v4), None)
+
+
 def adresses_de(identifiant, ipv6):
     """Adresses à appliquer pour un choix ; [] pour « automatique »."""
     if identifiant == "auto":

@@ -1273,6 +1273,30 @@ class ChangementDNS(unittest.TestCase):
         cloudflare = next(c for c in self.coeur.dns["choix"] if c["id"] == "cloudflare")
         self.assertIn("2606:4700:4700::1111", cloudflare["adresses"])
 
+    def test_outil_dns_sans_panne_ne_modifie_rien(self):
+        self.muets = set()
+        self.config = {"v4": ["1.1.1.2"], "fixe4": "1.1.1.2"}
+        succes, message = self.coeur.dns_list()
+        self.assertTrue(succes, message)
+        self.assertIn("1.1.1.2", message)
+        self.assertFalse(self.coeur.dns["panne"])
+        self.assertEqual(self.coeur.dns["actuel"], "cloudflare_secu")
+        self.assertIsNone(self.coeur.reseau)  # le diagnostic n'est pas concerné
+        self.assertEqual(self.scripts, [])
+
+    def test_outil_dns_avec_vpn(self):
+        self.config = {"vpn": True}
+        succes, _ = self.coeur.dns_list()
+        self.assertFalse(succes)
+        self.assertTrue(self.coeur.partiel)
+        self.assertIsNone(self.coeur.dns)
+
+    def test_choix_actuel(self):
+        for reglage, attendu in (({"fixe4": ""}, "auto"), ({"v4": ["8.8.8.8"]}, "google"),
+                                 ({}, None)):
+            config = serveurs_dns.lire_config(config_windows(**reglage))
+            self.assertEqual(serveurs_dns.choix_actuel(config), attendu, reglage)
+
     def test_la_reparation_douce_garde_la_proposition(self):
         self.coeur._executer = lambda c, *a, **k: (
             (0, "") if c[0] == "ipconfig" else self.executer(c))

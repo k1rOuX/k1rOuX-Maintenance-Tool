@@ -62,10 +62,10 @@ GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
            ("grp_diag", ("info", "net", "events", "drivers")
             # la tuile n'existe que sur un PC qui a une batterie
             + (("battery",) if batterie_presente() else ()) + ("memory",)),
-    ("grp_outils", ("space", "updates", "startup", "orphans")))
+    ("grp_outils", ("space", "updates", "startup", "orphans", "dnstool")))
 ICONES = {"memory": "🧠", "battery": "🔋", "events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
           "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
-          "updates": "🔄", "startup": "⚡", "orphans": "🧾"}
+          "updates": "🔄", "startup": "⚡", "orphans": "🧾", "dnstool": "🔀"}
 
 
 class Roue(QWidget):
@@ -508,6 +508,7 @@ class Worker(QThread):
         self.reseau = None
         self.dns = None
         self.dns_restaurable = None
+        self.depuis_outil = False  # DNS changés depuis Outils : la tuile réseau n'en dit rien
         self.maj = None
         self.selection, self.paquets = selection, []
         self.activer_protection = False
@@ -545,14 +546,18 @@ class Worker(QThread):
             self.rapport.emit(core.rapport)
             core.rapport = ""
         date = f"{datetime.now():%d/%m %H:%M}"
-        if cle != "preview":  # un aperçu ne nettoie rien
+        hors_diag = self.depuis_outil and cle == "dnschange"
+        # un aperçu ne nettoie rien ; l'outil DNS n'a pas de date
+        if cle not in ("preview", "dnstool") and not hors_diag:
             nom_date = tableau.TUILES.get(cle, cle)
             preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
         if cle in MAINTENANCE and succes is not False:
             preferences().setValue("maintenance", datetime.now().isoformat())
 
     def titre(self, cle):
-        return t(self.langue, "titre_upgrade" if cle == "upgrade" else "op_" + cle)
+        if cle in ("upgrade", "dnstool"):
+            return t(self.langue, "titre_" + cle)
+        return t(self.langue, "op_" + cle)
 
     def ensemble(self, resultats):
         """Lectures indépendantes en parallèle, affichées ensuite dans l'ordre."""
@@ -612,6 +617,8 @@ class Worker(QThread):
             self.erreurs = core.erreurs_disque
             if core.reseau is not None:
                 self.reseau = core.reseau
+                self.dns = core.dns
+            if cle == "dnstool":
                 self.dns = core.dns
             if core.dns_restaurable is not None:
                 self.dns_restaurable = core.dns_restaurable
@@ -1033,9 +1040,9 @@ class MainWindow(QMainWindow):
         self.boutons[0].setText(t(self.langue, "complet"))
         for cle, tuile in self.tuiles.items():
             nom = f"{ICONES[cle]}  {t(self.langue, 'op_' + cle)}"
-            if cle in ("startup", "orphans"):  # fenêtres à part, sans date
-                if cle == "orphans":
-                    tuile.setToolTip(t(self.langue, "aide_orphans"))
+            if cle in ("startup", "orphans", "dnstool"):  # fenêtres à part, sans date
+                if cle != "startup":
+                    tuile.setToolTip(t(self.langue, "aide_" + cle))
                 tuile.definir(nom)
             else:
                 tuile.setToolTip(t(self.langue, "aide_" + cle))
@@ -1242,7 +1249,7 @@ class MainWindow(QMainWindow):
             cles = [c for c in cles if c != "disks"]
         self.lancer(cles)
 
-    def lancer(self, cles):
+    def lancer(self, cles, outil=False):
         if self.worker and self.worker.isRunning():
             return
         if {"dism", "sfc"} & set(cles):
@@ -1291,6 +1298,7 @@ class MainWindow(QMainWindow):
         self.debut = time.monotonic()
         self.worker = Worker(cles, self.langue, selection)
         self.worker.activer_protection = activer
+        self.worker.depuis_outil = outil
         self.worker.log.connect(self.ajouter_log)
         self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(
@@ -1311,7 +1319,7 @@ class MainWindow(QMainWindow):
         self.activer(False)
         # des lectures lancées ensemble ne peuvent pas être arrêtées entre deux
         self.annuler.setVisible(not (len(cles) > 1 and LECTURES.issuperset(cles)
-                                     or cles[0] in ("dnschange", "dnsrestore")))
+                                     or cles[0] in ("dnstool", "dnschange", "dnsrestore")))
         self.worker.start()
 
     def confirmer(self, cle, avis=""):
@@ -1359,7 +1367,8 @@ class MainWindow(QMainWindow):
         dialogue.setMinimumWidth(540)
         disposition = QVBoxLayout(dialogue)
         mode = t(self.langue, "dns_manuel" if donnees["manuel"] else "dns_auto")
-        avis = QLabel(t(self.langue, "dns_actuels", carte=donnees["carte"], mode=mode)
+        entete = "dns_actuels" if donnees["panne"] else "dns_actuels_ok"
+        avis = QLabel(t(self.langue, entete, carte=donnees["carte"], mode=mode)
                       + "\n" + "\n".join(donnees["actuels"]))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
@@ -1368,6 +1377,8 @@ class MainWindow(QMainWindow):
         def ajouter(ou, identifiant, nom, temps, possible, description, adresses):
             etat = (f"{temps} ms" if temps is not None
                     else "—" if possible else t(self.langue, "dns_muet"))
+            if identifiant == donnees["actuel"]:
+                etat += "  •  " + t(self.langue, "dns_actuel")
             case = QRadioButton(f"{nom}  —  {etat}")
             case.setEnabled(possible)
             detail = QLabel("\n".join([description] + ([adresses] if adresses else [])))
@@ -1384,12 +1395,15 @@ class MainWindow(QMainWindow):
                 auto["possible"], t(self.langue, "dns_automatique_desc"), "")
         onglets, boutons_onglets = QHBoxLayout(), QButtonGroup(dialogue)
         pages = QStackedWidget()
+        # la fenêtre s'ouvre sur l'onglet du réglage en place
+        ouvert = next((c["categorie"] for c in donnees["choix"]
+                       if c["id"] == donnees["actuel"]), serveurs_dns.CATEGORIES[0])
         for rang, categorie in enumerate(serveurs_dns.CATEGORIES):
             bouton = QPushButton(t(self.langue, "dns_cat_" + categorie))
             bouton.setObjectName("categorie")
             bouton.setCheckable(True)
             bouton.setAutoDefault(False)
-            bouton.setChecked(rang == 0)
+            bouton.setChecked(categorie == ouvert)
             boutons_onglets.addButton(bouton)
             onglets.addWidget(bouton)
             bouton.clicked.connect(lambda _, i=rang: pages.setCurrentIndex(i))
@@ -1406,6 +1420,7 @@ class MainWindow(QMainWindow):
                             "   ".join(filter(None, (v4, v6))))
             liste.addStretch()
             pages.addWidget(page)
+        pages.setCurrentIndex(serveurs_dns.CATEGORIES.index(ouvert))
         disposition.addLayout(onglets)
         defilement = QScrollArea()
         defilement.setWidgetResizable(True)
@@ -1768,6 +1783,11 @@ class MainWindow(QMainWindow):
             self.reparer.setVisible(self.worker.erreurs)
         if self.worker.dns_restaurable is not None:
             self.restaurer_dns.setVisible(self.worker.dns_restaurable)
+        if self.worker.cles == ["dnstool"]:
+            if self.worker.dns:  # None avec un VPN ou un réglage illisible
+                self.dns = self.worker.dns
+                QTimer.singleShot(200, lambda: self.lancer(["dnschange"], outil=True))
+            return
         if self.worker.reseau is not None:
             self.suite_reseau = self.worker.reseau
             self.dns = self.worker.dns

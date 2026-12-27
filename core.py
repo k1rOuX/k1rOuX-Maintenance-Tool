@@ -814,22 +814,11 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                             hote=hote, recus=n, ms=ms if n else "—"))
         self.reseau, self.dns = "" if resolu else "netfix", None
         self.dns_restaurable = bool(serveurs_dns.sauvegardes())
-        if analyse and analyse["mesures"]:
-            for adresse, temps in analyse["mesures"]:
-                if temps is None:
-                    lignes.append(t(self.langue, "net_serveur_muet", icone="❌",
-                                    hote=adresse.split("%")[0]))
-                else:
-                    lignes.append(t(self.langue, "net_serveur", icone="✅",
-                                    hote=adresse.split("%")[0], ms=temps))
-        else:
+        if analyse:
+            lignes += self._lignes_dns(analyse)
+        if not (analyse and analyse["mesures"]):  # réglage illisible : test de Windows
             lignes.append(t(self.langue, "net_dns", icone="✅" if resolu else "❌",
                             hote=hote_dns, ms=ms_dns if ok == "1" else "—"))
-        if analyse:  # l'IPv6 réglé apparaît toujours, même s'il n'est pas testé
-            for cle, adresses in (("net_serveur_non_teste", analyse["non_testes"]),
-                                  ("net_serveur_inactif", analyse["inactifs"])):
-                lignes += [t(self.langue, cle, icone="🔵", hote=a.split("%")[0])
-                           for a in adresses]
         if self.panne in ("net_ping", "net_instable"):
             self.partiel = True
         if resolu and analyse and analyse["muets"]:
@@ -840,15 +829,56 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 lignes.append(par_phrases(t(self.langue, "net_dns_vpn")))
             else:
                 self.reseau = "dnschange"
-                self.dns = serveurs_dns.propositions(config, pays, analyse["ipv6"])
-                self.dns.update(
-                    carte=config["carte"],
-                    ipv6=serveurs_dns.regler_ipv6(config, analyse["ipv6"]),
-                    inactif6=bool(analyse["inactifs"]),
-                    manuel=bool(config["fixe4"] or config["fixe6"]),
-                    actuels=[a.split("%")[0] for a, _ in analyse["mesures"]])
+                self.dns = self._choix_dns(config, pays, analyse, True)
                 lignes.append(par_phrases(t(self.langue, "net_dns_proposer")))
         return resolu, "\n".join([par_phrases(t(self.langue, self.panne))] + lignes)
+
+    def _lignes_dns(self, analyse):
+        """Une ligne par DNS configuré : l'IPv6 réglé apparaît même s'il n'est pas testé."""
+        lignes = []
+        for adresse, temps in analyse["mesures"]:
+            hote = adresse.split("%")[0]
+            if temps is None:
+                lignes.append(t(self.langue, "net_serveur_muet", icone="❌", hote=hote))
+            else:
+                lignes.append(t(self.langue, "net_serveur", icone="✅", hote=hote, ms=temps))
+        for cle, adresses in (("net_serveur_non_teste", analyse["non_testes"]),
+                              ("net_serveur_inactif", analyse["inactifs"])):
+            lignes += [t(self.langue, cle, icone="🔵", hote=a.split("%")[0])
+                       for a in adresses]
+        return lignes
+
+    def _choix_dns(self, config, pays, analyse, panne):
+        """Ce que la fenêtre de choix des DNS doit afficher."""
+        dns = serveurs_dns.propositions(config, pays, analyse["ipv6"])
+        dns.update(carte=config["carte"], panne=panne,
+                   ipv6=serveurs_dns.regler_ipv6(config, analyse["ipv6"]),
+                   inactif6=bool(analyse["inactifs"]),
+                   manuel=bool(config["fixe4"] or config["fixe6"]),
+                   actuel=serveurs_dns.choix_actuel(config),
+                   actuels=[a.split("%")[0] for a, _ in analyse["mesures"]])
+        return dns
+
+    def dns_list(self):
+        """Outil « Changer de DNS » : teste les DNS actuels et proposés, sans rien modifier."""
+        config = self._config_dns()
+        if not config:
+            return False, t(self.langue, "net_illisible")
+        self.dns_restaurable = bool(serveurs_dns.sauvegardes())
+        if config["vpn"] or config["domaine"]:  # des adresses internes en dépendent
+            self.partiel = True
+            return False, par_phrases(t(self.langue, "net_dns_vpn"))
+        pays = serveurs_dns.pays()
+        self.progress(20)
+        analyse = serveurs_dns.analyser(config, pays)
+        self.progress(60)
+        self.dns = self._choix_dns(config, pays, analyse, analyse["etat"] is False)
+        lignes = self._lignes_dns(analyse)
+        if analyse["etat"] is None or (analyse["etat"] and analyse["muets"]):
+            self.partiel = True
+        if analyse["etat"] and analyse["muets"]:
+            lignes.append(par_phrases(t(self.langue, "net_dns_un_muet")))
+        return analyse["etat"] is not False, "\n".join(lignes)
 
     def _config_dns(self):
         code, sortie = self._powershell(serveurs_dns.SCRIPT_CONFIG)
@@ -1289,6 +1319,7 @@ OUTILS = {
     "memory": "memory_test",
     "space": "analyze_space",
     "updates": "check_updates",
+    "dnstool": "dns_list",
 }
 
 
