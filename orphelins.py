@@ -21,6 +21,7 @@ except ImportError:  # hors Windows
 import erreurs
 from demarrage import CV, CV32, cle, sous_cles, valeurs
 from langues import t
+from questions import oui_non
 
 DOSSIER = os.path.join(erreurs.DOSSIER, "sauvegardes_registre")
 # réservé aux administrateurs : empreintes des sauvegardes, pour détecter toute modification
@@ -358,9 +359,7 @@ class FenetreOrphelins(QDialog):
         self.boutons[0].setEnabled(bool(self.coches()))
 
     def confirmer(self, texte):
-        return QMessageBox.question(self, self.windowTitle(), texte,
-                                    QMessageBox.Yes | QMessageBox.No,
-                                    QMessageBox.No) == QMessageBox.Yes
+        return oui_non(self, self.windowTitle(), texte, self.langue)
 
     def annoncer(self, message, popup=None):
         """Bloc titré dans le journal, puis fenêtre de confirmation."""

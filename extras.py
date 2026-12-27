@@ -16,6 +16,7 @@ import erreurs
 import maj
 from core import CoreMaintenance, est_admin
 from langues import t
+from questions import oui_non
 from version import AUTEUR, VERSION
 
 TACHE = "k1rOuX Maintenance mensuelle"
@@ -130,9 +131,8 @@ def a_propos(parent, langue, ressource):
             QMessageBox.warning(dialogue, titre, t(langue, "maj_erreur"))
         elif not maj.plus_recente(version):
             QMessageBox.information(dialogue, titre, t(langue, "maj_ajour", v=VERSION))
-        elif QMessageBox.question(dialogue, titre, t(langue, "maj_ouvrir", v=version),
-                                  QMessageBox.Yes | QMessageBox.No,
-                                  QMessageBox.Yes) == QMessageBox.Yes:
+        elif oui_non(dialogue, titre, t(langue, "maj_ouvrir", v=version), langue,
+                     defaut_oui=True):
             maj.ouvrir(maj.PAGE_TELECHARGEMENT)
 
     verification = maj.Verification(dialogue)

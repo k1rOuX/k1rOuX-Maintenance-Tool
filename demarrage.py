@@ -19,6 +19,7 @@ except ImportError:  # hors Windows
     winreg = None
 
 from langues import t
+from questions import oui_non
 
 CV = r"Software\Microsoft\Windows\CurrentVersion"
 CV32 = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion"
@@ -608,9 +609,7 @@ class FenetreDemarrage(QDialog):
             ligne.setHidden(self.masquer.isChecked() and e["microsoft"])
 
     def confirmer(self, texte):
-        return QMessageBox.question(self, self.windowTitle(), texte,
-                                    QMessageBox.Yes | QMessageBox.No,
-                                    QMessageBox.No) == QMessageBox.Yes
+        return oui_non(self, self.windowTitle(), texte, self.langue)
 
     def valider(self):
         changements = [(e, ligne.checkState(0) == Qt.Checked) for ligne, e in self.lignes

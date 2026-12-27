@@ -222,6 +222,7 @@ Without it, Windows cannot create restore points. It is only turned on if you an
 |`gravite.py`|Severity levels of detected problems|
 |`tableau.py`|Dashboard logic|
 |`perso.py`|Custom theme|
+|`questions.py`|Yes / No confirmations in the app's language|
 |`version_exe.py`|Version information of the `.exe`|
 |`memoire.py`|Quick test of free memory|
 |`serveurs_dns.py`| DNS testing and switching |

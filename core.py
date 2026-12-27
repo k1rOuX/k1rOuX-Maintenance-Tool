@@ -18,7 +18,7 @@ import unicodedata
 from xml.etree import ElementTree
 
 from diagnostic import Annulation, Diagnostic, dossiers_temp
-from langues import t
+from langues import t, lisible
 import memoire
 import serveurs_dns
 from parcours import parcourir
@@ -759,6 +759,8 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
                 for v in donnees.get(cle, ["—"]):
                     if v in ("True", "False"):
                         v = t(self.langue, "oui" if v == "True" else "non")
+                    else:
+                        v = lisible(self.langue, v)
                     if self.langue == "fr":
                         v = v.replace(" GB", " Go")
                     else:
@@ -837,15 +839,15 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         """Une ligne par DNS configuré : l'IPv6 réglé apparaît même s'il n'est pas testé."""
         lignes = []
         for adresse, temps in analyse["mesures"]:
-            hote = adresse.split("%")[0]
+            hote = lisible(self.langue, adresse.split("%")[0])
             if temps is None:
                 lignes.append(t(self.langue, "net_serveur_muet", icone="❌", hote=hote))
             else:
                 lignes.append(t(self.langue, "net_serveur", icone="✅", hote=hote, ms=temps))
         for cle, adresses in (("net_serveur_non_teste", analyse["non_testes"]),
                               ("net_serveur_inactif", analyse["inactifs"])):
-            lignes += [t(self.langue, cle, icone="🔵", hote=a.split("%")[0])
-                       for a in adresses]
+            lignes += [t(self.langue, cle, icone="🔵",
+                         hote=lisible(self.langue, a.split("%")[0])) for a in adresses]
         return lignes
 
     def _choix_dns(self, config, pays, analyse, panne):
@@ -913,7 +915,7 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
                    else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
             lignes = [par_phrases(t(self.langue, "dns_ok", nom=nom))]
-            lignes += [a.split("%")[0] for a in adresses]
+            lignes += [lisible(self.langue, a.split("%")[0]) for a in adresses]
             if config["fixe6"] and not config["v6"] and choix != "auto":
                 lignes.append(par_phrases(t(self.langue, "dns_v6_inactif")))
             return True, "\n".join(lignes)

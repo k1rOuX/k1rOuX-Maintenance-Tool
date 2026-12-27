@@ -181,6 +181,12 @@ TEXTES = {
 TEXTES.update(NOUVEAUX)
 
 
+def lisible(langue, texte):
+    """En arabe, garde une adresse ou une valeur technique de gauche à droite
+    (sinon « 2606:4700::1112 » s'affiche à l'envers)."""
+    return f"\u202a{texte}\u202c" if langue == "ar" else texte
+
+
 def t(langue, cle, **valeurs):
     if langue in AUTRES:  # repli sur l'anglais si la phrase n'est pas traduite
         texte = AUTRES[langue].get(cle, TEXTES[cle][1])

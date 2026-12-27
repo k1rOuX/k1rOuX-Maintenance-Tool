@@ -43,7 +43,8 @@ from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
 from version import VERSION
-from langues import t
+from langues import t, lisible
+from questions import oui_non
 
 THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
     "clair": ("#f3f4f6", "#ffffff", "#1f2328", "#6b7280", "#d0d4da", "#1976D2", "#2e7d32"),
@@ -1002,9 +1003,8 @@ class MainWindow(QMainWindow):
         if preferences().value("maj_vue", "") == version or QApplication.activeModalWidget():
             return
         preferences().setValue("maj_vue", version)
-        if QMessageBox.question(self, self.windowTitle(), t(self.langue, "maj_ouvrir", v=version),
-                                QMessageBox.Yes | QMessageBox.No,
-                                QMessageBox.Yes) == QMessageBox.Yes:
+        if oui_non(self, self.windowTitle(), t(self.langue, "maj_ouvrir", v=version),
+                   self.langue, defaut_oui=True):
             maj.ouvrir(maj.PAGE_TELECHARGEMENT)
 
     def regler(self, reglage, valeur):
@@ -1326,9 +1326,7 @@ class MainWindow(QMainWindow):
         texte = t(self.langue, cle)
         if avis:
             texte = t(self.langue, avis) + "\n\n" + texte
-        return QMessageBox.question(
-            self, self.windowTitle(), texte,
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+        return oui_non(self, self.windowTitle(), texte, self.langue)
 
     def choisir_duree_memoire(self):
         """Durée du test de mémoire en minutes, ou None si annulé."""
@@ -1369,7 +1367,7 @@ class MainWindow(QMainWindow):
         mode = t(self.langue, "dns_manuel" if donnees["manuel"] else "dns_auto")
         entete = "dns_actuels" if donnees["panne"] else "dns_actuels_ok"
         avis = QLabel(t(self.langue, entete, carte=donnees["carte"], mode=mode)
-                      + "\n" + "\n".join(donnees["actuels"]))
+                      + "\n" + "\n".join(lisible(self.langue, a) for a in donnees["actuels"]))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
         groupe, cases = QButtonGroup(dialogue), {}
@@ -1417,7 +1415,7 @@ class MainWindow(QMainWindow):
                     ajouter(liste, c["id"], c["nom"], c["ms"], c["ms"] is not None,
                             f"+ {t(self.langue, c['avantage'])}\n"
                             f"− {t(self.langue, c['inconvenient'])}",
-                            "   ".join(filter(None, (v4, v6))))
+                            "   ".join(lisible(self.langue, a) for a in (v4, v6) if a))
             liste.addStretch()
             pages.addWidget(page)
         pages.setCurrentIndex(serveurs_dns.CATEGORIES.index(ouvert))
@@ -1450,10 +1448,8 @@ class MainWindow(QMainWindow):
         adresses = serveurs_dns.adresses_de(identifiant, donnees["ipv6"])
         question = t(self.langue, "dns_confirmer", nom=nom, carte=donnees["carte"])
         if adresses:
-            question += "\n\n" + "\n".join(adresses)
-        reponse = QMessageBox.question(self, self.windowTitle(), question,
-                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if reponse != QMessageBox.Yes:
+            question += "\n\n" + "\n".join(lisible(self.langue, a) for a in adresses)
+        if not oui_non(self, self.windowTitle(), question, self.langue):
             return None
         return {"id": identifiant, "ipv6": donnees["ipv6"]}
 
@@ -1607,9 +1603,8 @@ class MainWindow(QMainWindow):
         noms = "\n".join(chemins[:15]) + ("\n…" if len(chemins) > 15 else "")
         question = t(self.langue, "confirmer_corbeille" if corbeille.isChecked()
                      else "confirmer_suppr", n=len(chemins), taille=taille())
-        if QMessageBox.warning(self, self.windowTitle(), question + "\n\n" + noms,
-                               QMessageBox.Yes | QMessageBox.No,
-                               QMessageBox.No) != QMessageBox.Yes:
+        if not oui_non(self, self.windowTitle(), question + "\n\n" + noms,
+                       self.langue, icone=QMessageBox.Warning):
             return None
         return chemins, corbeille.isChecked(), self.fichiers
 
@@ -1662,9 +1657,8 @@ class MainWindow(QMainWindow):
             return None
         noms = "\n".join(t(self.langue, "cat_" + i.data(Qt.UserRole)) for i in coches())
         question = t(self.langue, "confirmer_nettoyage", taille=taille())
-        if QMessageBox.warning(self, self.windowTitle(), question + "\n\n" + noms,
-                               QMessageBox.Yes | QMessageBox.No,
-                               QMessageBox.No) != QMessageBox.Yes:
+        if not oui_non(self, self.windowTitle(), question + "\n\n" + noms,
+                       self.langue, icone=QMessageBox.Warning):
             return None
         return {i.data(Qt.UserRole) for i in coches()}
 

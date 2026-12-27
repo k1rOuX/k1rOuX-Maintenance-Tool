@@ -222,6 +222,7 @@ Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activ
 | `gravite.py` | Niveaux de gravité des problèmes détectés |
 | `tableau.py` | Logique du tableau de bord |
 | `perso.py` | Thème personnalisé |
+| `questions.py` | Confirmations Oui / Non dans la langue de l'appli |
 | `version_exe.py` | Informations de version du `.exe` |
 | `memoire.py` | Test rapide de la mémoire libre |
 | `serveurs_dns.py` | Test et changement des DNS |
