@@ -1,6 +1,6 @@
 # Compile le .exe sur une machine Windows de GitHub.
 # Une étiquette « v1.22 » (identique à version.py) publie en plus une version téléchargeable.
-name: Compilation
+name: Build and tests
 
 on:
   push:

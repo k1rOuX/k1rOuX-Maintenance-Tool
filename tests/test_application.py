@@ -34,6 +34,7 @@ import smart
 import suivi_maj
 import tailles
 import tableau
+from version import VERSION
 
 
 class Versions(unittest.TestCase):
@@ -924,6 +925,12 @@ class Lisezmoi(unittest.TestCase):
     def test_captures_retirees(self):
         texte = "#### Screenshots\n\n![a](captures/a.png)\n\n![b](captures/b.png)\n\n#### Download\n"
         self.assertEqual(extras.sans_captures(texte), "#### Download\n")
+
+    def test_badge_version_a_jour(self):
+        # image fixe du dépôt : à mettre à jour avec version.py
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(racine, "captures", "badges", "version.svg"), encoding="utf-8") as f:
+            self.assertIn(f">v{VERSION}<", f.read())
 
     def test_badges_retires(self):
         texte = "[![Version](https://x/v.svg)](https://x)\n[Lire](README_FR.md)\n"
