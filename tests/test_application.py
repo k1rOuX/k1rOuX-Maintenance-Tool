@@ -1420,6 +1420,22 @@ class ReparationReseau(unittest.TestCase):
         self.assertFalse(coeur.partiel)
 
 
+class BoutonsEtSens(unittest.TestCase):
+    def test_aucune_confirmation_avec_les_boutons_de_qt(self):
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for nom in os.listdir(racine):
+            if nom.endswith(".py") and nom != "questions.py":
+                with open(os.path.join(racine, nom), encoding="utf-8") as fichier:
+                    source = fichier.read()
+                for interdit in ("QMessageBox.question(", "QMessageBox.Yes |"):
+                    self.assertNotIn(interdit, source, nom)
+
+    def test_adresses_de_gauche_a_droite_en_arabe(self):
+        adresse = "2606:4700:4700::1112"
+        self.assertEqual(langues.lisible("ar", adresse), f"\u202a{adresse}\u202c")
+        self.assertEqual(langues.lisible("fr", adresse), adresse)
+
+
 class Traductions(unittest.TestCase):
     """Porte sur toutes les clés : un nouveau texte est contrôlé sans rien ajouter ici."""
 
