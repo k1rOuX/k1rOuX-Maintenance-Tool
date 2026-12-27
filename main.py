@@ -5,6 +5,7 @@ Auteur : k1rOuX
 import ctypes
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTextCursor
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
@@ -190,6 +191,11 @@ class Pastille(QPushButton):
         self.valeur.setText(valeur)
         self.point.setStyleSheet(f"color:{couleur}; font-size:15pt;")
         self.setStyleSheet(f"QPushButton {{ border:2px solid {couleur}; }}")
+
+
+# « libellé aligné : valeur » (Informations système, mesure des performances)
+LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{22}): ")
+ARABE = re.compile("[\u0600-\u06ff]")  # ligne écrite de droite à gauche : laissée telle quelle
 
 
 COULEURS_JOURNAL = {
@@ -1090,6 +1096,7 @@ class MainWindow(QMainWindow):
                 taille = max(8, min(police.pointSize() + (1 if cran > 0 else -1), 24))
                 police.setPointSize(taille)
                 self.journal.setFont(police)
+                self.realigner()
                 preferences().setValue("taille_journal", taille)
             return True
         # coche la case sans laisser le clic refermer le menu
@@ -1207,6 +1214,27 @@ class MainWindow(QMainWindow):
         # escape : la sortie des commandes ne doit pas être lue comme du HTML
         self.journal.append(
             f'<div style="white-space:pre-wrap; {style}">{escape(texte)}</div>')
+        # marge fixée à chaque ligne : sinon la suivante hériterait de la précédente
+        self.aligner(self.journal.document().lastBlock(), 24 if retrait else 0)
+
+    def aligner(self, bloc, marge=None):
+        """Une ligne « libellé : valeur » trop longue reprend sous la valeur."""
+        texte = bloc.text()
+        debut = None if ARABE.search(texte) else LIBELLE.match(texte)
+        if not debut and marge is None:
+            return
+        largeur = self.journal.fontMetrics().horizontalAdvance(debut.group()) if debut else 0
+        forme = bloc.blockFormat()
+        forme.setLeftMargin(largeur or marge or 0)
+        forme.setTextIndent(-largeur)
+        QTextCursor(bloc).setBlockFormat(forme)
+
+    def realigner(self):
+        """Après un changement de taille du texte, les marges suivent."""
+        bloc = self.journal.document().begin()
+        while bloc.isValid():
+            self.aligner(bloc)
+            bloc = bloc.next()
 
     def ajouter_titre(self, nom):
         self.ecrire(f"\n━━━━  {nom.upper()}  ━━━━", "titre")
