@@ -403,7 +403,7 @@ class TableauDeBord(unittest.TestCase):
 
     def test_total_des_tailles(self):
         mo = 1024 ** 2
-        self.assertIn("3.0 Mo", tailles.resume([mo, 2 * mo], "fr"))
+        self.assertIn("3,0 Mo", tailles.resume([mo, 2 * mo], "fr"))
         self.assertIn(langues.t("fr", "poids_calcul"), tailles.resume([mo, ""], "fr"))
         self.assertIn(langues.t("fr", "poids_non_compris", n=1), tailles.resume([mo, None], "fr"))
 
@@ -866,7 +866,7 @@ class SuiviDesMisesAJour(unittest.TestCase):
         self.assertIn("1 / 3 · VLC · en cours", etat.texte("fr", core.taille_lisible))
         etat.appliquer(("telechargement", 1048576, 4194304, 1048576))
         texte = etat.texte("fr", core.taille_lisible)
-        self.assertIn("1.0 Mo / 4.0 Mo (25 %) · 1.0 Mo/s", texte)
+        self.assertIn("1,0 Mo / 4,0 Mo (25 %) · 1,0 Mo/s", texte)
         self.assertEqual(etat.fraction, 0.25)
         etat.appliquer(("installation",))
         self.assertIsNone(etat.fraction)
@@ -1044,9 +1044,9 @@ class Performances(unittest.TestCase):
     def test_premiere_mesure(self):
         coeur, (succes, texte) = self.mesurer()
         self.assertTrue(succes)
-        for attendu in ("9.1", "9.3", "8.7", "1000 Mo/s", "40000 Mo/s", "Première mesure"):
+        for attendu in ("9,1", "9,3", "8,7", "maximum 9,9", "1000 Mo/s", "40000 Mo/s", "Première mesure"):
             self.assertIn(attendu, texte)
-        self.assertNotIn("9.9   ", texte)  # pas de note graphique
+        self.assertNotIn("9,9   ", texte)  # pas de note graphique
 
     def test_ecart_habituel_non_signale(self):
         self.ecrire("ancienne", age=3600)
@@ -1734,6 +1734,26 @@ class Textes(unittest.TestCase):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
         with mock.patch.object(coeur, "_executer", return_value=(0, "")):
             self.assertEqual(coeur.flush_dns(), (True, "Cache DNS vidé."))
+
+
+class Nombres(unittest.TestCase):
+    def test_virgule_selon_la_langue(self):
+        self.assertEqual(langues.nombre("fr", 108.524, 2), "108,52")
+        self.assertEqual(langues.nombre("en", 108.524, 2), "108.52")
+        self.assertEqual(core.taille_lisible(3 * 1024 ** 2, "de"), "3,0 MB")
+
+    def test_memoire_selon_la_langue_et_non_windows(self):
+        """PowerShell suit les réglages de Windows : la langue de l'appli doit l'emporter."""
+        sortie = ("os|Windows\nmemoire|5,4 / 15.9 GB\n"
+                  "barrette|8 GB, 3600 MT/s, Crucial BLS8G4.16FBD\n")
+        for langue, attendu in (("fr", "5,4 / 15,9 Go"), ("en", "5.4 / 15.9 GB")):
+            coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None,
+                                         langue=langue)
+            with mock.patch.object(coeur, "_executer", return_value=(0, sortie)):
+                succes, texte = coeur.system_info()
+            self.assertTrue(succes)
+            self.assertIn(attendu, texte)
+            self.assertIn("BLS8G4.16FBD", texte)  # une référence reste telle quelle
 
 
 class SecondTableauWinget(unittest.TestCase):

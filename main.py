@@ -45,7 +45,7 @@ from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
 from version import VERSION
-from langues import t, lisible
+from langues import t, lisible, nombre
 from questions import oui_non
 
 THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
@@ -541,7 +541,7 @@ class Worker(QThread):
             erreurs.noter(f"{cle} :\n{traceback.format_exc()}")
         if core.partiel:
             succes, core.partiel = None, False  # ni réussite ni échec complet
-        duree = t(self.langue, "duree", s=f"{time.monotonic() - debut:.1f}")
+        duree = t(self.langue, "duree", s=nombre(self.langue, time.monotonic() - debut))
         return succes, f"{message}\n{duree}"
 
     def conclure(self, cle, libelle, core, succes, message, resultats):

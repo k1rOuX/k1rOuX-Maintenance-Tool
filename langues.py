@@ -185,6 +185,16 @@ def lisible(langue, texte):
     return f"\u202a{texte}\u202c" if langue == "ar" else texte
 
 
+# langues qui écrivent « 1,5 » et non « 1.5 »
+VIRGULE = {"fr", "de", "ru", "es", "pt", "it", "pl"}
+
+
+def nombre(langue, valeur, decimales=1):
+    """Nombre décimal écrit comme dans la langue de l'application."""
+    texte = f"{valeur:.{decimales}f}"
+    return texte.replace(".", ",") if langue in VIRGULE else texte
+
+
 def t(langue, cle, **valeurs):
     if langue in AUTRES:  # repli sur l'anglais si la phrase n'est pas traduite
         texte = AUTRES[langue].get(cle, TEXTES[cle][1])

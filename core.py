@@ -19,7 +19,7 @@ from datetime import datetime
 from xml.etree import ElementTree
 
 from diagnostic import Diagnostic, dossiers_temp
-from langues import t, lisible
+from langues import t, lisible, nombre
 import memoire
 import serveurs_dns
 from parcours import parcourir
@@ -80,10 +80,13 @@ def message_dism(sortie):
     return "\n".join(lignes[-3:])
 
 
+DECIMALE_GB = re.compile(r"(\d+)[.,](\d+)(?= (?:GB|/))")  # « 15.9 » dans « 15.9 GB »
+
+
 def taille_lisible(octets, langue="fr"):
     if octets >= 1024 ** 3:
-        return f"{octets / 1024 ** 3:.2f} {'Go' if langue == 'fr' else 'GB'}"
-    return f"{octets / 1024 ** 2:.1f} {'Mo' if langue == 'fr' else 'MB'}"
+        return f"{nombre(langue, octets / 1024 ** 3, 2)} {'Go' if langue == 'fr' else 'GB'}"
+    return f"{nombre(langue, octets / 1024 ** 2)} {'Mo' if langue == 'fr' else 'MB'}"
 
 
 class InfoCorbeille(ctypes.Structure):
@@ -517,8 +520,8 @@ class CoreMaintenance(Diagnostic):
                 continue
             # une batterie neuve dépasse souvent sa capacité annoncée
             pct = min(100, round(actuelle * 100 / origine))
-            lignes.append(t(self.langue, "bat_capacite", actuelle=f"{actuelle / 1000:.1f}",
-                            origine=f"{origine / 1000:.1f}"))
+            lignes.append(t(self.langue, "bat_capacite", actuelle=nombre(self.langue, actuelle / 1000),
+                            origine=nombre(self.langue, origine / 1000)))
             lignes.append(t(self.langue, "bat_sante", pct=pct,
                             cycles=cycles or t(self.langue, "bat_cycles_inconnus")))
             if pct >= 80:
@@ -563,8 +566,8 @@ class CoreMaintenance(Diagnostic):
             "ram": debit("ram"),
             "disque": f"{t(self.langue, 'perf_seq')} {debit('seq')} · "
                       f"{t(self.langue, 'perf_alea')} {debit('alea')}"}
-        lignes = ["▸ " + t(self.langue, "perf_titre", max=performances.NOTE_MAX)]
-        lignes += [f"{t(self.langue, 'perf_' + cle):<18}: {notes[cle]:.1f}   {detail}"
+        lignes = ["▸ " + t(self.langue, "perf_titre", max=nombre(self.langue, performances.NOTE_MAX))]
+        lignes += [f"{t(self.langue, 'perf_' + cle):<18}: {nombre(self.langue, notes[cle])}   {detail}"
                    for cle, detail in details.items()]
         if not avant:
             lignes.append(t(self.langue, "perf_premiere"))
@@ -777,7 +780,7 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
                           usure=f"{usure} %" if usure else "—",
                           heures=heures or "—")
                 if ecrit:
-                    ligne += "  •  " + t(self.langue, "disque_ecrit", to=f"{ecrit / 1e12:.1f}")
+                    ligne += "  •  " + t(self.langue, "disque_ecrit", to=nombre(self.langue, ecrit / 1e12))
                 lignes.append(ligne)
             demarrages, brutaux = direct.get("demarrages"), direct.get("brutaux")
             if demarrages is not None or brutaux is not None:
@@ -814,7 +817,7 @@ A nom { $env:COMPUTERNAME }
 A cpu { Get-CimInstance Win32_Processor | ForEach-Object { "$($_.Name.Trim()) ($($_.NumberOfCores) C / $($_.NumberOfLogicalProcessors) T)" } }
 A carte { Get-CimInstance Win32_BaseBoard | ForEach-Object { "$($_.Manufacturer) $($_.Product)" } }
 A bios { Get-CimInstance Win32_BIOS | ForEach-Object { "$($_.SMBIOSBIOSVersion) ($($_.ReleaseDate.ToString('dd/MM/yyyy')))" } }
-A memoire { "{0:N1} / {1:N1} GB" -f ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB) }
+A memoire { "{0:F1} / {1:F1} GB" -f ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB) }
 A barrette { Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Capacity/1GB) GB, $($_.ConfiguredClockSpeed) MT/s, $($_.Manufacturer) $($_.PartNumber)".Trim() } }
 A gpu { Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" } }
 A ip { CARTES | ForEach-Object { "$($_.IPv4Address.IPAddress) ($($_.InterfaceAlias))" } }
@@ -843,6 +846,9 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
                     if v in ("True", "False"):
                         v = t(self.langue, "oui" if v == "True" else "non")
                     else:
+                        if cle in ("memoire", "barrette"):
+                            v = DECIMALE_GB.sub(
+                                lambda m: nombre(self.langue, float(f"{m[1]}.{m[2]}")), v)
                         v = lisible(self.langue, v)
                     if self.langue == "fr":
                         v = v.replace(" GB", " Go")
