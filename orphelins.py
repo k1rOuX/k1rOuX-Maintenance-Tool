@@ -251,12 +251,16 @@ def ecrire(ruche, chemin, contenu):
         ecrire(ruche, f"{chemin}\\{nom}", sous)
 
 
+class SauvegardeModifiee(ValueError):
+    """Le fichier n'est plus celui que l'application a écrit."""
+
+
 def restaurer(nom):
     """Remet les entrées absentes et les retourne. ValueError si la sauvegarde a été modifiée."""
     with open(os.path.join(DOSSIER, nom + ".json"), "rb") as f:
         octets = f.read()
     if valeurs("HKLM", EMPREINTES).get(nom) != hashlib.sha256(octets).hexdigest():
-        raise ValueError("sauvegarde modifiée ou inconnue")
+        raise SauvegardeModifiee(nom)
     remises = []
     for e in json.loads(octets):
         if e["valeur"] is None:
@@ -406,7 +410,9 @@ class FenetreOrphelins(QDialog):
             remises = restaurer(nom)
         except (OSError, ValueError, KeyError, TypeError) as e:
             erreurs.noter(f"Restauration du registre : {e!r}")
-            self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{e}")
+            detail = (t(self.langue, "orph_modifiee")
+                      if isinstance(e, SauvegardeModifiee) else e)
+            self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{detail}")
         else:
             titre = f"✅ {t(self.langue, 'orph_restaure', n=len(remises))}"
             self.annoncer("\n".join([titre] + self.par_type(remises) + [f"💾 {nom}.reg"]), titre)

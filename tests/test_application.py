@@ -1137,6 +1137,7 @@ class ListeDNS(unittest.TestCase):
             self.assertEqual({ipaddress.ip_address(a).version for a in f.v6}, {6})
             for cle in (f.avantage, f.inconvenient):
                 self.assertNotEqual(core.t("ko", cle), cle)
+            self.assertNotIn("sans", f.nom.lower())  # un nom s'affiche tel quel partout
 
     def test_liste_selon_le_pays(self):
         noms = lambda pays: {f.id for f in serveurs_dns.fournisseurs(pays)}

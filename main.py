@@ -918,7 +918,7 @@ class MainWindow(QMainWindow):
 
     def exporter_reglages(self):
         chemin, _ = QFileDialog.getSaveFileName(
-            self, t(self.langue, "exporter"), "reglages_k1rOuX.json", "JSON (*.json)")
+            self, t(self.langue, "exporter"), "settings_k1rOuX.json", "JSON (*.json)")
         if not chemin:
             return
         try:
@@ -1669,8 +1669,8 @@ class MainWindow(QMainWindow):
         return {i.data(Qt.UserRole) for i in coches()}
 
     def enregistrer_journal(self):
-        nom = f"journal_{datetime.now():%Y-%m-%d_%H%M}.txt"
-        chemin, _ = QFileDialog.getSaveFileName(self, "", nom, "Texte (*.txt)")
+        nom = f"log_{datetime.now():%Y-%m-%d_%H%M}.txt"
+        chemin, _ = QFileDialog.getSaveFileName(self, "", nom, "TXT (*.txt)")
         if not chemin:
             return
         try:
@@ -1711,7 +1711,7 @@ class MainWindow(QMainWindow):
         self.lancer(["info", "disks", "net"])
 
     def enregistrer_rapport(self):
-        nom = f"rapport_{datetime.now():%Y-%m-%d_%H%M}.html"
+        nom = f"report_{datetime.now():%Y-%m-%d_%H%M}.html"
         chemin, _ = QFileDialog.getSaveFileName(self, "", nom, "HTML (*.html)")
         if not chemin:
             return

@@ -551,7 +551,7 @@ class CoreMaintenance(Diagnostic):
                 return None
             parties.append(f"===== {' '.join(commande)} =====\n{sortie}")
         dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
-        chemin = os.path.join(dossier, f"reseau_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+        chemin = os.path.join(dossier, f"network_{time.strftime('%Y%m%d_%H%M%S')}.txt")
         try:
             os.makedirs(dossier, exist_ok=True)
             with open(chemin, "w", encoding="utf-8-sig", newline="") as fichier:

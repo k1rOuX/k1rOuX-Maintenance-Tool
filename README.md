@@ -19,6 +19,8 @@ A maintenance application for Windows, written in Python with PyQt5. Author: k1r
 
 ![Choosing which apps to update, with download sizes](captures/mises_a_jour.png)
 
+![Changing DNS servers, each one tested live](captures/changer_dns.png)
+
 ## Download
 
 Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-256 checksum is in `SHA256.txt`.
