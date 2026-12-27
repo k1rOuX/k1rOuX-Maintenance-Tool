@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMes
 
 import erreurs
 import maj
+import systeme
 from core import CoreMaintenance, est_admin
 from langues import t
 from questions import oui_non
@@ -221,7 +222,7 @@ def emplacement_protege():
 
 def schtasks(*arguments, delai=30):
     try:
-        return subprocess.run(["schtasks", *arguments], capture_output=True,
+        return subprocess.run([systeme.outil("schtasks"), *arguments], capture_output=True,
                               creationflags=SANS_FENETRE, timeout=delai).returncode == 0
     except subprocess.TimeoutExpired:
         return False

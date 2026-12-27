@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from PyQt5.QtCore import QObject, pyqtSignal
 
 import erreurs
+import systeme
 from core import taille_lisible
 from langues import t
 from version import VERSION
@@ -49,7 +50,7 @@ def chercher(identifiant, version):
         return _connues[identifiant, version]
     try:
         sortie = subprocess.run(
-            ["winget", "show", "--id", identifiant, "--exact", "--version", version,
+            [systeme.outil("winget"), "show", "--id", identifiant, "--exact", "--version", version,
              "--accept-source-agreements", "--disable-interactivity"],
             stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
             encoding="utf-8", errors="replace",

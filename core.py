@@ -18,12 +18,13 @@ import unicodedata
 from datetime import datetime
 from xml.etree import ElementTree
 
-from diagnostic import Annulation, Diagnostic, dossiers_temp
+from diagnostic import Diagnostic, dossiers_temp
 from langues import t, lisible
 import memoire
 import serveurs_dns
 from parcours import parcourir
 import performances
+import systeme
 import smart
 import gravite
 import suivi_maj
@@ -178,6 +179,25 @@ def lire_tableau_winget(lignes):
             if not suivante.startswith("----------"):  # ligne d'en-têtes
                 paquets.append(paquet)
     return paquets
+
+
+def dossier_de_l_application(chemin):
+    """Le .exe se décompresse dans Temp : ouverte plus de 24 h, l'application effacerait
+    sinon ses propres fichiers."""
+    propre = getattr(sys, "_MEIPASS", None)
+    try:
+        return bool(propre) and os.path.samefile(chemin, propre)
+    except OSError:
+        return False
+
+
+def separer_tableaux(lignes):
+    """(premier tableau, suite). Un second tableau liste les logiciels que winget ne met à
+    jour que si on les désigne un par un."""
+    traits = [i for i, l in enumerate(lignes) if l.startswith("----------")]
+    if len(traits) < 2:
+        return lignes, []
+    return lignes[:traits[1] - 1], lignes[traits[1] - 1:]
 
 
 def classer_sfc(journal, tourne=False):
@@ -391,6 +411,7 @@ class CoreMaintenance(Diagnostic):
         return taille_lisible(octets, self.langue)
 
     suivi = None  # reçoit les événements de la barre segmentée
+    a_cibler = frozenset()  # logiciels que winget ne met à jour que si on les désigne
     suivi_octets = False  # activé pendant l'installation d'un logiciel par winget
 
     def _executer(self, commande, encodage="oem", entree=None, limite=2000):
@@ -399,7 +420,7 @@ class CoreMaintenance(Diagnostic):
         sortie = ""
         # Pas de timeout : interrompre DISM ou SFC en pleine réparation est risqué.
         with subprocess.Popen(
-            commande,
+            systeme.commande(commande),
             stdin=subprocess.PIPE if entree else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -461,6 +482,8 @@ class CoreMaintenance(Diagnostic):
                         or getattr(infos, "st_file_attributes", 0) & REPARSE_POINT):
                     continue
                 if stat.S_ISDIR(infos.st_mode):
+                    if dossier_de_l_application(entree.path):
+                        continue
                     self._vider(entree.path, limite, compte)
                     if infos.st_mtime < limite and not os.listdir(entree.path):
                         os.rmdir(entree.path)
@@ -594,7 +617,7 @@ class CoreMaintenance(Diagnostic):
 
     def _brut(self, commande):
         """Sortie complète et intacte d'une commande, pour une sauvegarde."""
-        resultat = subprocess.run(commande, capture_output=True, timeout=60,
+        resultat = subprocess.run(systeme.commande(commande), capture_output=True, timeout=60,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         encodage = "oem" if sys.platform == "win32" else "utf-8"
         return resultat.returncode, resultat.stdout.decode(encodage, errors="replace")
@@ -1113,10 +1136,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             return []
         connus = {p[1] for p in lire_tableau_winget(lignes_connues)}
         # premier tableau seulement : un second liste les paquets à cibler un par un
-        traits = [i for i, l in enumerate(lignes) if l.startswith("----------")]
-        if len(traits) > 1:
-            lignes = lignes[:traits[1] - 1]
-        return [nom for nom, ident, *_ in lire_tableau_winget(lignes)
+        return [nom for nom, ident, *_ in lire_tableau_winget(separer_tableaux(lignes)[0])
                 if ident not in connus]
 
     def check_updates(self):
@@ -1136,7 +1156,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             # le message de winget reste visible : rien n'est conclu sans lui
             return True, "\n".join([t(self.langue, "maj_non")] + note + lignes)
         self.rapport = "===== winget upgrade =====\n" + "\n".join(lignes)
-        paquets = self.paquets = lire_tableau_winget(lignes)
+        paquets = self.paquets = self._lire_mises_a_jour(lignes)
         if not paquets:  # format inattendu : on montre la sortie brute
             return True, "\n".join([t(self.langue, "maj_illisible")] + lignes)
         resume = [t(self.langue, "maj_nombre", n=len(paquets))]
@@ -1147,20 +1167,25 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             resume.append(f"•  {nom:<46}  {ancienne}  →  {nouvelle}")
         return True, "\n".join(resume + note + [t(self.langue, "rapport")])
 
+    def _lire_mises_a_jour(self, lignes):
+        """Tous les logiciels proposés ; retient ceux que winget n'inclut pas d'office."""
+        premier, suite = separer_tableaux(lignes)
+        paquets, a_part = lire_tableau_winget(premier), lire_tableau_winget(suite)
+        self.a_cibler = {p[1] for p in a_part} - {p[1] for p in paquets}
+        return paquets + [p for p in a_part if p[1] in self.a_cibler]
+
     def update_all(self):
         """Un logiciel à la fois : avancement visible et arrêt possible entre deux."""
         try:
             code, lignes = self._winget()
         except FileNotFoundError:
             return False, t(self.langue, "winget_absent")
-        # premier tableau seulement : le second liste les paquets exclus de --all
         traits = [i for i, l in enumerate(lignes) if l.startswith("----------")]
-        if len(traits) > 1:
-            lignes = lignes[:traits[1] - 1]
-        paquets = lire_tableau_winget(lignes)
-        tous = paquets
+        tous = self._lire_mises_a_jour(lignes)
         if self.selection is not None:
-            paquets = [p for p in paquets if p[1] in self.selection]
+            paquets = [p for p in tous if p[1] in self.selection]
+        else:  # sans choix explicite, seulement ce que winget met à jour de lui-même
+            paquets = [p for p in tous if p[1] not in self.a_cibler]
         self.paquets = tous
         if not tous and traits:  # un tableau est là, mais il n'a pas pu être lu
             self.partiel = True

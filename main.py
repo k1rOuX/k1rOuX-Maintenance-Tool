@@ -35,6 +35,7 @@ import extras
 import reglages
 import perso
 import serveurs_dns
+import systeme
 from diagnostic import redemarrage_en_attente
 import tableau
 import suivi_maj
@@ -518,6 +519,7 @@ class Worker(QThread):
         self.depuis_outil = False  # DNS changés depuis Outils : la tuile réseau n'en dit rien
         self.maj = None
         self.selection, self.paquets = selection, []
+        self.a_cibler = set()
         self.activer_protection = False
         self.fichiers = None
         self.categories = None
@@ -630,7 +632,7 @@ class Worker(QThread):
             if core.dns_restaurable is not None:
                 self.dns_restaurable = core.dns_restaurable
             self.maj = core.maj_disponibles
-            self.paquets = core.paquets
+            self.paquets, self.a_cibler = core.paquets, core.a_cibler
             if core.gros_fichiers is not None:
                 self.fichiers = core.gros_fichiers
             if succes:
@@ -655,7 +657,7 @@ class MainWindow(QMainWindow):
         self.en_reparation = False
         self.lignes = []
         self.rapports = []
-        self.paquets = []
+        self.paquets, self.a_cibler = [], set()
         self.fichiers = []
         self.categories = []
         self.etats = {}  # résultats de cette session seulement
@@ -1524,10 +1526,14 @@ class MainWindow(QMainWindow):
         exclus = set(str(preferences().value("maj_exclues", "")).split("|"))
         for nom, ident, ancienne, nouvelle in self.paquets:
             nom = nom_affiche(nom, ancienne)
-            item = QListWidgetItem(f"{nom}    {ancienne}  →  {nouvelle}", liste)
+            texte = f"{nom}    {ancienne}  →  {nouvelle}"
+            if ident in self.a_cibler:  # à cocher soi-même
+                texte += f"    ({t(self.langue, 'maj_ciblage')})"
+            item = QListWidgetItem(texte, liste)
             item.setData(Qt.UserRole, ident)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked if ident in exclus else Qt.Checked)
+            item.setCheckState(Qt.Unchecked if ident in exclus | set(self.a_cibler)
+                               else Qt.Checked)
         disposition.addWidget(liste)
         items = [liste.item(i) for i in range(liste.count())]
         # tailles : la fenêtre s'ouvre aussitôt, elles arrivent au fur et à mesure
@@ -1578,7 +1584,9 @@ class MainWindow(QMainWindow):
             return None
         coches = {i.data(Qt.UserRole) for i in items if i.checkState() == Qt.Checked}
         # mémorise les exclusions, y compris celles de logiciels absents cette fois
-        exclus = (exclus - coches) | {i.data(Qt.UserRole) for i in items} - coches
+        # ceux à cocher soi-même ne sont pas « exclus » : ils sont décochés de toute façon
+        vus = {i.data(Qt.UserRole) for i in items} - set(self.a_cibler)
+        exclus = (exclus - coches) | (vus - coches)
         preferences().setValue("maj_exclues", "|".join(sorted(exclus - {""})))
         return coches
 
@@ -1749,7 +1757,7 @@ class MainWindow(QMainWindow):
             if sys.platform == "win32":
                 # par l'Explorateur : le navigateur n'hérite pas des droits administrateur
                 try:
-                    subprocess.Popen(["explorer.exe", os.path.normpath(chemin)])
+                    systeme.explorer(os.path.normpath(chemin))
                 except OSError as e:
                     erreurs.noter(f"Ouverture du rapport : {e!r}")
 
@@ -1820,7 +1828,7 @@ class MainWindow(QMainWindow):
             self.bouton_reseau.setVisible(bool(self.suite_reseau))
         if self.worker.maj is not None:
             self.maj.setVisible(self.worker.maj)
-            self.paquets = self.worker.paquets
+            self.paquets, self.a_cibler = self.worker.paquets, self.worker.a_cibler
         if self.worker.fichiers is not None:
             self.fichiers = self.worker.fichiers
             self.nettoyer.setVisible(bool(self.fichiers))

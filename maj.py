@@ -1,7 +1,6 @@
 """Recherche d'une version plus récente sur GitHub. Rien n'est téléchargé ni installé."""
 import json
 import re
-import subprocess
 import sys
 import threading
 import webbrowser
@@ -10,6 +9,7 @@ from urllib.request import Request, urlopen
 from PyQt5.QtCore import QObject, pyqtSignal
 
 import erreurs
+import systeme
 from version import VERSION
 
 DEPOT = "k1rOuX/k1rOuX-Maintenance-Tool"
@@ -48,7 +48,7 @@ def ouvrir(adresse):
     le navigateur n'hérite pas des droits administrateur."""
     try:
         if sys.platform == "win32":
-            subprocess.Popen(["explorer.exe", adresse])
+            systeme.explorer(adresse)
         else:
             webbrowser.open(adresse)
     except OSError as e:

@@ -1,4 +1,5 @@
 """Tests sans interface : python -m unittest discover -s tests"""
+import ast
 import ctypes
 import ipaddress
 import json
@@ -21,6 +22,7 @@ import codes_arret
 import core
 import memoire
 import serveurs_dns
+import systeme
 import demarrage
 import diagnostic
 import gravite
@@ -1615,6 +1617,147 @@ class Traductions(unittest.TestCase):
             for code, texte in versions.items():
                 self.assertTrue(texte.strip(), f"vide : {cle} {code}")
                 self.assertEqual(champs(texte), champs(fr), f"{cle} {code}")
+
+
+class ProgrammesDeWindows(unittest.TestCase):
+    """Un programme appelé par son seul nom serait d'abord cherché à côté du .exe."""
+
+    def outil(self, nom):
+        with mock.patch.object(systeme.sys, "platform", "win32"), \
+                mock.patch.object(systeme, "dossier_systeme", return_value="SYS"), \
+                mock.patch.object(systeme, "dossier_windows", return_value="WIN"):
+            return systeme.outil(nom)
+
+    def test_chemins_complets(self):
+        for nom, attendu in (("ipconfig", ("SYS", "ipconfig.exe")),
+                             ("sc.exe", ("SYS", "sc.exe")),
+                             ("net", ("SYS", "net.exe")),
+                             ("explorer.exe", ("WIN", "explorer.exe")),
+                             ("powershell", ("SYS", "WindowsPowerShell", "v1.0",
+                                             "powershell.exe"))):
+            self.assertEqual(self.outil(nom), os.path.join(*attendu), nom)
+
+    def test_winget_jamais_pris_a_cote_de_l_application(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            appli, ailleurs = os.path.join(dossier, "appli"), os.path.join(dossier, "outils")
+            for d in (appli, ailleurs):
+                os.mkdir(d)
+                open(os.path.join(d, "winget.exe"), "w").close()
+            chemin = os.pathsep.join([appli, ".", ailleurs])
+            with mock.patch.dict(os.environ, {"PATH": chemin}, clear=True), \
+                    mock.patch.object(systeme.sys, "executable", os.path.join(appli, "a.exe")):
+                self.assertEqual(self.outil("winget"), os.path.join(ailleurs, "winget.exe"))
+                os.remove(os.path.join(ailleurs, "winget.exe"))
+                # introuvable : un chemin, jamais le nom seul
+                self.assertEqual(self.outil("winget"), os.path.join("SYS", "winget.exe"))
+
+    def test_aucun_lancement_sans_chemin_complet(self):
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for fichier in sorted(os.listdir(racine)):
+            if not fichier.endswith(".py") or fichier == "systeme.py":
+                continue
+            with open(os.path.join(racine, fichier), encoding="utf-8") as f:
+                source = f.read()
+            for appel in ast.walk(ast.parse(source)):
+                if not (isinstance(appel, ast.Call) and appel.args
+                        and ast.unparse(appel.func) in ("subprocess.run", "subprocess.Popen")):
+                    continue
+                self.assertIn("systeme.", ast.unparse(appel.args[0]),
+                              f"{fichier}, ligne {appel.lineno}")
+
+    def test_recherche_web_sans_droits_administrateur(self):
+        fenetre = mock.Mock(element={"nom": "Outil"}, fichier="")
+        with mock.patch.object(demarrage.maj, "ouvrir") as ouvrir:
+            demarrage.FenetreDetails.chercher(fenetre)
+        ouvrir.assert_called_once_with("https://www.google.com/search?q=Outil")
+
+    def test_adresse_entre_guillemets(self):
+        with mock.patch.object(systeme.subprocess, "Popen") as popen, \
+                mock.patch.object(systeme, "outil", return_value="explorer"):
+            systeme.explorer("https://exemple.fr/?a=1")
+        self.assertEqual(popen.call_args[0][0], '"explorer" "https://exemple.fr/?a=1"')
+
+
+class SecondTableauWinget(unittest.TestCase):
+    """Les logiciels que winget n'inclut pas d'office : proposés décochés, installés si cochés."""
+
+    def lancer(self, selection):
+        n = (20, 22, 10, 11)
+
+        def ligne(*valeurs):
+            return colonnes(*valeurs, largeurs=n)
+
+        entete = ligne("Name", "Id", "Version", "Available", "Source")
+        sortie = "\n".join(table_winget(
+            entete, ligne("7-Zip", "7zip.7zip", "23.01", "24.00", "winget"),
+            "1 upgrades available.",
+            "The following packages have an upgrade available, but require explicit "
+            "targeting for upgrade:", entete, "-" * 71,
+            ligne("Discord", "Discord.Discord", "1.0.1", "1.0.2", "winget")))
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
+        installes = []
+
+        def executer(commande, *_, **__):
+            if "--id" in commande:
+                installes.append(commande[commande.index("--id") + 1])
+                return 0, ""
+            return 0, sortie
+
+        coeur._executer = executer
+        coeur.check_updates()
+        self.assertEqual([p[1] for p in coeur.paquets], ["7zip.7zip", "Discord.Discord"])
+        self.assertEqual(coeur.a_cibler, {"Discord.Discord"})
+        coeur.selection = selection
+        coeur.update_all()
+        return installes, coeur
+
+    def test_coche_donc_installe(self):
+        installes, coeur = self.lancer({"7zip.7zip", "Discord.Discord"})
+        self.assertEqual(installes, ["7zip.7zip", "Discord.Discord"])
+        self.assertEqual(coeur.paquets, [])
+
+    def test_non_coche_toujours_propose(self):
+        installes, coeur = self.lancer({"7zip.7zip"})
+        self.assertEqual(installes, ["7zip.7zip"])
+        self.assertEqual([p[1] for p in coeur.paquets], ["Discord.Discord"])
+
+    def test_sans_choix_seulement_le_premier_tableau(self):
+        self.assertEqual(self.lancer(None)[0], ["7zip.7zip"])
+
+
+class FichiersEpargnes(unittest.TestCase):
+    def test_dossier_de_l_application(self):
+        coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
+        with tempfile.TemporaryDirectory() as temp:
+            chemins = [os.path.join(temp, d, "fichier") for d in ("_MEI123", "autre")]
+            for chemin in chemins:
+                os.mkdir(os.path.dirname(chemin))
+                open(chemin, "w").close()
+                os.utime(chemin, (0, 0))
+            with mock.patch.object(core.sys, "_MEIPASS", os.path.dirname(chemins[0]),
+                                   create=True):
+                coeur._vider(temp, time.time(), {"supprimes": 0, "ignores": 0, "octets": 0})
+            self.assertEqual([os.path.exists(c) for c in chemins], [True, False])
+
+
+class AnnulationStore(unittest.TestCase):
+    def test_application_desinstallee_non_recreee(self):
+        ouvertures = []
+
+        def cle(ruche, chemin, ecriture=False):
+            ouvertures.append(ecriture)
+            if not ecriture:
+                raise FileNotFoundError(chemin)
+            return mock.MagicMock()
+
+        element = {"type": "store", "nom": "Appli", "chemin": "x", "actif": True}
+        with mock.patch.object(demarrage, "cle", cle), \
+                mock.patch.object(demarrage, "lire_memoire",
+                                  return_value={"i": {"element": element, "original": 2}}), \
+                mock.patch.object(demarrage, "ecrire_memoire") as ecrire:
+            self.assertEqual(demarrage.annuler(), [])
+        self.assertEqual(ouvertures, [False])
+        ecrire.assert_called_once_with({})
 
 
 if __name__ == "__main__":

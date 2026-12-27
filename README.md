@@ -52,7 +52,7 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 |DISM|Checks the Windows image and repairs it only if needed|
 |SFC|Checks system files|
 
-Windows components and orphaned entries are not part of it: see *Tools*.
+Windows components and orphaned entries are not part of it: they are run separately, from the *Cleanup* and *Tools* groups.
 
 Each step can also be run on its own. **Stop after current step** does not interrupt the operation in progress.
 
@@ -112,7 +112,6 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Dashboard**: four tiles above the log (disks, free space, Windows errors, drivers), coloured by severity. Free space is read immediately; the other three stay grey until checked. Click a tile to run its check.
 * **Check at startup**: disk health, Windows errors and drivers are checked when the app opens (read-only). Can be turned off in ⚙️.
 * **Custom theme** (⚙️ → Theme → Custom…): pick 11 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
-* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
 * **Windows notifications**: when a long operation ends (can be turned off in ⚙️) and when a new version is available. The notification area icon only appears for 15 seconds; clicking it or the notification brings the window back to the front.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
 * **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.
@@ -121,7 +120,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Side panel**: groups are closed when the app opens; click a title to open or close one. The **Restore point** button always stays visible below *Full maintenance*.
 * **Settings export / import** (⚙️): theme and custom colors, ticked steps, notifications, check at startup, log text size, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
 * **Severity levels**: detected problems are marked 🔴 critical, 🟠 to watch or 🔵 information, with advice.
-* **End alerts**: only for DISM, SFC, Windows components, updates and operations longer than 60 s. Can be turned off in ⚙️.
+* **End alerts**: only for DISM, SFC, Windows components, updates, the memory test and operations longer than 60 s. Can be turned off in ⚙️.
 
 ## Settings (⚙️)
 
@@ -232,6 +231,10 @@ Without it, Windows cannot create restore points. It is only turned on if you an
 |`smart.py`|Direct disk health reading (NVMe, SMART)|
 |`diagnostic.py`|Diagnostics and cleanup preview|
 |`erreurs.py`|Error log|
+|`systeme.py`|Full paths of the Windows programs|
+|`suivi_maj.py`|Software update tracking|
+|`barre_segmentee.py`|Progress bar: one cell per program|
+|`tailles.py`|Download sizes|
 |`version.py`|Version number|
 |`icone.ico`|Icon|
 

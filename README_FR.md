@@ -52,7 +52,7 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 | DISM | Vérifie l'image Windows et ne la répare que si nécessaire |
 | SFC | Vérifie les fichiers système |
 
-Les composants Windows et les entrées orphelines n'en font pas partie : voir *Outils*.
+Les composants Windows et les entrées orphelines n'en font pas partie : ils se lancent à part, depuis les groupes *Nettoyage* et *Outils*.
 
 Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.
 
@@ -112,7 +112,6 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité. L'espace libre est lu immédiatement ; les trois autres restent grises tant que rien n'est vérifié. Un clic lance ou relance l'analyse.
 - **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture (lecture seule). Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 11 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
-- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.
 - **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. L'icône n'apparaît dans la zone de notification que pendant 15 secondes ; un clic sur elle ou sur la notification ramène la fenêtre au premier plan.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
 - **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
@@ -121,7 +120,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Panneau latéral** : les groupes sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Maintenance complète*.
 - **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
-- **Alertes de fin** : seulement pour DISM, SFC, les composants Windows, les mises à jour et les opérations de plus de 60 s. Désactivables dans ⚙️.
+- **Alertes de fin** : seulement pour DISM, SFC, les composants Windows, les mises à jour, le test de la mémoire et les opérations de plus de 60 s. Désactivables dans ⚙️.
 
 ## Réglages (⚙️)
 
@@ -232,6 +231,10 @@ Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activ
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs |
+| `systeme.py` | Chemins complets des programmes de Windows |
+| `suivi_maj.py` | Suivi des mises à jour de logiciels |
+| `barre_segmentee.py` | Barre d'avancement : une case par logiciel |
+| `tailles.py` | Poids des téléchargements |
 | `version.py` | Numéro de version |
 | `icone.ico` | Icône |
 

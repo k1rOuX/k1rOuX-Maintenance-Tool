@@ -8,8 +8,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote_plus
 
-from PyQt5.QtCore import Qt, QThread, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                              QMessageBox, QPushButton, QTextEdit, QTreeWidget,
                              QTreeWidgetItem, QVBoxLayout)
@@ -19,6 +18,8 @@ except ImportError:  # hors Windows
     winreg = None
 
 from langues import t
+import maj
+import systeme
 from questions import oui_non
 
 CV = r"Software\Microsoft\Windows\CurrentVersion"
@@ -98,7 +99,7 @@ def element(type_, nom, commande, actif, **extra):
 def powershell(script, delai=60, **variables):
     try:
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+            [systeme.outil("powershell"), "-NoProfile", "-NonInteractive", "-Command",
              "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
              + script],
             capture_output=True, env={**os.environ, **variables}, timeout=delai,
@@ -249,6 +250,9 @@ def modifier(e, actif, original=None):
                     bytes([2 if actif else 3]) + bytes(11))
                 winreg.SetValueEx(k, e["nom"], 0, winreg.REG_BINARY, octets)
     elif e["type"] == "store":
+        if annulation:  # application désinstallée depuis : ne pas recréer sa clé
+            with cle("HKCU", e["chemin"]):
+                pass
         with cle("HKCU", e["chemin"], True) as k:
             winreg.SetValueEx(k, "State", 0, winreg.REG_DWORD,
                               original if annulation else (2 if actif else 1))
@@ -258,7 +262,7 @@ def modifier(e, actif, original=None):
                    TN=e["nom"], TP=e["chemin"])
     elif e["type"] == "service":
         mode = ("delayed-auto" if e.get("differe") else "auto") if actif else "demand"
-        r = subprocess.run(["sc.exe", "config", e["nom"], "start=", mode], capture_output=True,
+        r = subprocess.run([systeme.outil("sc.exe"), "config", e["nom"], "start=", mode], capture_output=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode:
             raise OSError(f"sc.exe : code {r.returncode}")
@@ -418,9 +422,8 @@ def details(e):
 
 def montrer_dans_explorateur(chemin):
     """Ouvre le dossier et sélectionne le fichier, sans jamais le lancer."""
-    explorateur = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe")
     option = "/select," if os.path.isfile(chemin) else ""
-    subprocess.Popen(f'"{explorateur}" {option}"{chemin}"')
+    subprocess.Popen('"%s" %s"%s"' % (systeme.outil("explorer"), option, chemin))
 
 
 def texte_details(e, infos, langue, en_cours=False):
@@ -500,7 +503,7 @@ class FenetreDetails(QDialog):
     def chercher(self):
         # seuls le nom et le nom du fichier partent dans la recherche, jamais le chemin
         recherche = " ".join(filter(None, (self.element["nom"], os.path.basename(self.fichier))))
-        QDesktopServices.openUrl(QUrl("https://www.google.com/search?q=" + quote_plus(recherche)))
+        maj.ouvrir("https://www.google.com/search?q=" + quote_plus(recherche))
 
 
 class Analyse(QThread):

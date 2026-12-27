@@ -12,6 +12,7 @@ import time
 from collections import deque
 
 from langues import t
+import systeme
 
 ATTENTE, COURS, REUSSI, ECHEC = range(4)
 FENETRE = 4  # secondes prises en compte pour la vitesse
@@ -68,7 +69,7 @@ class Surveillance:
     def demarrer(self):
         try:
             self.processus = subprocess.Popen(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                [systeme.outil("powershell"), "-NoProfile", "-NonInteractive", "-Command",
                  SCRIPT.replace("PARENT", str(os.getpid()))],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
