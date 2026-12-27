@@ -311,6 +311,22 @@ def par_phrases(texte):
     return re.sub(r"(?<=[.;]) (?=\S)|(?<=[。；])(?=\S)", "\n", texte)
 
 
+def resume_reseau(box, internet, dns):
+    """Clé du résumé du diagnostic. box et internet : réponses au ping sur 4
+    (box à None : aucune passerelle) ; dns : la résolution a réussi."""
+    if dns:
+        if not internet:  # ping bloqué, ou DNS servi par le cache de la box
+            return "net_ping"
+        if internet <= 2 or 0 < (box or 0) <= 2:
+            return "net_instable"
+        return "net_ok"
+    if internet:
+        return "net_dns_ko"
+    if box:
+        return "net_box_seule"
+    return "net_aucune" if box is None else "net_sans_reponse"
+
+
 class EtatAlimentation(ctypes.Structure):  # SYSTEM_POWER_STATUS
     _fields_ = [("secteur", ctypes.c_ubyte), ("batterie", ctypes.c_ubyte),
                 ("charge", ctypes.c_ubyte), ("economie", ctypes.c_ubyte),
@@ -346,6 +362,7 @@ class CoreMaintenance(Diagnostic):
         self.langue = langue
         self.erreurs_disque = None  # None : pas encore analysé
         self.reseau = None  # réparation à proposer ; "" : plus aucune
+        self.panne = None  # résumé du dernier diagnostic réseau
         self.etat = None  # (niveau, nombre) pour la pastille du tableau de bord
         self.rapport = ""
         self.maj_disponibles = None
@@ -553,8 +570,13 @@ class CoreMaintenance(Diagnostic):
             return succes, t(self.langue, "netfix_ok") + "\n" + message
         if self.reseau is None:  # le diagnostic n'a rien pu mesurer : ne rien proposer
             return False, message
-        self.reseau = "netreset"  # seulement maintenant : la réparation complète
-        return False, par_phrases(t(self.langue, "netfix_ko")) + "\n" + message
+        lignes = [t(self.langue, "netfix_ko"), message]
+        if self.panne == "net_box_seule":  # la panne est au-delà du PC
+            self.reseau = ""
+        else:
+            self.reseau = "netreset"  # seulement maintenant : la réparation complète
+            lignes.append(t(self.langue, "netfix_dernier_recours"))
+        return False, "\n".join(lignes)
 
     def network_reset(self):
         """Réinitialise Winsock et TCP/IP, seulement après sauvegarde."""
@@ -761,25 +783,25 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         mesures = {p[0]: p[1:] for p in (l.split("|") for l in sortie.splitlines())
                    if len(p) == 4}
         if "net" not in mesures or "dns" not in mesures:
-            return False, sortie
+            return False, t(self.langue, "net_illisible") + "\n" + sortie
+        hote_dns, ok, ms_dns = mesures["dns"]
+        recus = {c: int(mesures[c][1]) for c in ("gw", "net") if c in mesures}
+        self.panne = resume_reseau(recus.get("gw"), recus["net"], ok == "1")
         lignes = []
-        for cle in ("gw", "net"):
-            if cle in mesures:
-                hote, recus, ms = mesures[cle]
-                lignes.append(t(self.langue, "net_" + cle, icone="✅" if int(recus) else "⚠️",
-                                hote=hote, recus=recus, ms=ms if int(recus) else "—"))
-        hote, ok, ms = mesures["dns"]
+        for cle, n in recus.items():
+            hote, _, ms = mesures[cle]
+            icone = "✅" if n > 2 else "⚠️"
+            # beaucoup de box ignorent le ping : sans importance si Internet répond
+            if cle == "gw" and not n and recus["net"] and ok == "1":
+                icone = "🔵"
+            lignes.append(t(self.langue, "net_" + cle, icone=icone,
+                            hote=hote, recus=n, ms=ms if n else "—"))
         lignes.append(t(self.langue, "net_dns", icone="✅" if ok == "1" else "❌",
-                        hote=hote, ms=ms if ok == "1" else "—"))
+                        hote=hote_dns, ms=ms_dns if ok == "1" else "—"))
         self.reseau = "" if ok == "1" else "netfix"
-        ping = int(mesures["net"][1]) > 0
-        if ok != "1":
-            resume = t(self.langue, "net_ko")
-        elif not ping:  # certains réseaux bloquent le ping
-            resume, self.partiel = t(self.langue, "net_ping"), True
-        else:
-            resume = t(self.langue, "net_ok")
-        return ok == "1", "\n".join([resume] + lignes)
+        if self.panne in ("net_ping", "net_instable"):
+            self.partiel = True
+        return ok == "1", "\n".join([par_phrases(t(self.langue, self.panne))] + lignes)
 
     def _lecteurs(self):
         """Plusieurs lectures à la fois sur SSD ; une seule sur disque mécanique."""

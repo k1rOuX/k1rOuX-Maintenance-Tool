@@ -1042,6 +1042,49 @@ class MiseEnLignes(unittest.TestCase):
         self.assertEqual(core.par_phrases("完成。重试。"), "完成。\n重试。")
 
 
+class MessagesReseau(unittest.TestCase):
+    def diagnostiquer(self, box, internet, dns, coeur=None):
+        coeur = coeur or core.CoreMaintenance(log=lambda _: None, langue="fr")
+        lignes = [] if box is None else [f"gw|192.168.1.1|{box}|3"]
+        lignes += [f"net|1.1.1.1|{internet}|12", f"dns|www.microsoft.com|{int(dns)}|20"]
+        coeur._executer = lambda *_, **__: (0, "\n".join(lignes))
+        return coeur, *coeur.network_test()
+
+    def test_chaque_cas_a_son_resume(self):
+        cas = [((4, 4, True), "net_ok", False), ((0, 4, True), "net_ok", False),
+               ((4, 2, True), "net_instable", True), ((1, 4, True), "net_instable", True),
+               ((4, 0, True), "net_ping", True), ((None, 4, False), "net_dns_ko", False),
+               ((4, 0, False), "net_box_seule", False), ((None, 0, False), "net_aucune", False),
+               ((0, 0, False), "net_sans_reponse", False)]
+        for mesures, attendu, partiel in cas:
+            coeur, succes, texte = self.diagnostiquer(*mesures)
+            self.assertEqual((coeur.panne, coeur.partiel), (attendu, partiel), mesures)
+            self.assertEqual(succes, mesures[2])
+            self.assertEqual(coeur.reseau, "" if mesures[2] else "netfix")
+            self.assertTrue(texte.startswith(core.par_phrases(core.t("fr", attendu))))
+
+    def test_box_muette_sans_alerte_si_internet_repond(self):
+        _, _, texte = self.diagnostiquer(0, 4, True)
+        self.assertIn("🔵", texte)
+        self.assertNotIn("⚠️", texte)
+
+    def test_sortie_illisible(self):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        coeur._executer = lambda *_, **__: (1, "bloqué")
+        succes, texte = coeur.network_test()
+        self.assertFalse(succes)
+        self.assertIn("bloqué", texte)
+        self.assertIsNone(coeur.reseau)
+
+    def test_pas_de_reinitialisation_si_seule_la_box_repond(self):
+        for mesures, suite in (((4, 0, False), ""), ((0, 0, False), "netreset")):
+            coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+            sortie = "\n".join([f"gw|b|{mesures[0]}|1", f"net|i|{mesures[1]}|1", "dns|d|0|-1"])
+            coeur._executer = lambda *_, **__: (0, sortie)
+            coeur.network_fix()
+            self.assertEqual(coeur.reseau, suite, mesures)
+
+
 class ReparationReseau(unittest.TestCase):
     def coeur(self, dns_ok=True, codes=(0, 0), sauvegarde="C:/reseau.txt"):
         coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")

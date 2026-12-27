@@ -64,7 +64,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 
 ### Tools
 
-* **Network test**: checks the gateway, internet and DNS. If it fails, a button offers a gentle repair (DNS cache and IP address). Only if that is not enough, a Winsock and TCP/IP reset is offered, after confirmation and saving the configuration; a restart is required.
+* **Network test**: checks the gateway, internet and DNS, with a summary showing where the fault is (cable or Wi-Fi, router, provider, DNS) and flagging an unstable connection. If it fails, a button offers a gentle repair (DNS cache and IP address). Only if that is not enough, a Winsock and TCP/IP reset is offered, after confirmation and saving the configuration; a restart is required.
 * **System information**: Windows version, hardware, memory, network and security.
 * **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
 * **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
