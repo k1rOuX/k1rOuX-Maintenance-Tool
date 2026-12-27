@@ -1140,13 +1140,13 @@ class ListeDNS(unittest.TestCase):
 
     def test_liste_selon_le_pays(self):
         noms = lambda pays: {f.id for f in serveurs_dns.fournisseurs(pays)}
-        self.assertLessEqual({"fdn", "dns4eu_secu", "cloudflare"}, noms("FR"))
+        self.assertLessEqual({"dns4eu_secu", "cloudflare"}, noms("FR"))
         self.assertIn("dns4eu_pub", noms("DE"))
-        self.assertNotIn("fdn", noms("DE"))
+        self.assertNotIn("fdn", noms("FR"))  # réservé aux membres de FDN
         self.assertLessEqual({"yandex", "yandex_famille"}, noms("RU"))
         self.assertLessEqual({"alidns", "dnspod"}, noms("CN"))
         for pays in ("US", ""):
-            self.assertFalse({"fdn", "dns4eu_secu", "yandex", "alidns"} & noms(pays))
+            self.assertFalse({"dns4eu_secu", "yandex", "alidns"} & noms(pays))
         for pays in ("FR", "US", "CN", "RU"):
             categories = {f.categorie for f in serveurs_dns.fournisseurs(pays)}
             self.assertEqual(categories, set(serveurs_dns.CATEGORIES))
@@ -1187,7 +1187,9 @@ class ReglageDNS(unittest.TestCase):
 
     def test_script_refuse_les_valeurs_douteuses(self):
         script = serveurs_dns.script_reglage(GUID, ["1.1.1.1", "2606:4700:4700::1111"], False)
-        self.assertIn("-ServerAddresses ('1.1.1.1','2606:4700:4700::1111')", script)
+        # une commande par famille d'adresses
+        self.assertIn("-ServerAddresses ('1.1.1.1')", script)
+        self.assertIn("-ServerAddresses ('2606:4700:4700::1111')", script)
         self.assertNotIn("-ResetServerAddresses", script)
         self.assertIn("-ResetServerAddresses",
                       serveurs_dns.script_reglage(GUID, [], True))
@@ -1245,6 +1247,32 @@ class ChangementDNS(unittest.TestCase):
                          set(serveurs_dns.CATEGORIES))
         self.assertEqual(self.scripts, [])  # le diagnostic ne modifie rien
 
+    def test_ipv6_desactive_signale_et_laisse_tel_quel(self):
+        self.config = {"v6": [], "fixe6": "2001:db8::1"}
+        self.muets |= set(serveurs_dns.references("FR")[1])  # pas d'Internet en IPv6
+        _, message = self.coeur.network_test()
+        self.assertIn(core.t("fr", "net_serveur_inactif", icone="🔵", hote="2001:db8::1"),
+                      message)
+        self.assertTrue(self.coeur.dns["inactif6"])
+        self.assertFalse(self.coeur.dns["ipv6"])
+        self.coeur.selection = {"id": "cloudflare", "ipv6": self.coeur.dns["ipv6"]}
+        succes, message = self.coeur.dns_apply()
+        self.assertTrue(succes)
+        self.assertNotIn("2606:4700", self.scripts[0])
+        self.assertIn(core.t("fr", "dns_v6_inactif").split(" :")[0], message)
+
+    def test_dns_ipv6_manuel_remplace_meme_sans_internet_ipv6(self):
+        self.config = {"v6": ["2001:db8::1"], "fixe6": "2001:db8::1"}
+        self.muets |= set(serveurs_dns.references("FR")[1])  # pas d'Internet en IPv6
+        self.muets.add("2001:db8::1")
+        _, message = self.coeur.network_test()
+        self.assertIn(core.t("fr", "net_serveur_non_teste", icone="🔵", hote="2001:db8::1"),
+                      message)
+        self.assertTrue(self.coeur.dns["ipv6"])
+        self.assertFalse(self.coeur.dns["inactif6"])
+        cloudflare = next(c for c in self.coeur.dns["choix"] if c["id"] == "cloudflare")
+        self.assertIn("2606:4700:4700::1111", cloudflare["adresses"])
+
     def test_la_reparation_douce_garde_la_proposition(self):
         self.coeur._executer = lambda c, *a, **k: (
             (0, "") if c[0] == "ipconfig" else self.executer(c))
@@ -1278,7 +1306,8 @@ class ChangementDNS(unittest.TestCase):
         self.coeur.selection = {"id": "cloudflare_secu", "ipv6": True}
         succes, message = self.coeur.dns_apply()
         self.assertTrue(succes, message)
-        self.assertIn("'1.1.1.2','1.0.0.2','2606:4700:4700::1112'", self.scripts[0])
+        self.assertIn("('1.1.1.2','1.0.0.2')", self.scripts[0])
+        self.assertIn("('2606:4700:4700::1112','2606:4700:4700::1002')", self.scripts[0])
         self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["192.0.2.1"])
         # un second changement ne remplace pas le réglage d'origine
         applique = serveurs_dns.sauvegardes()[GUID]["applique"]

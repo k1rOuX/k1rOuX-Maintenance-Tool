@@ -13,7 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 CATEGORIES = ("sans", "secu", "pub", "famille")
 DOMAINES = ("www.microsoft.com", "example.com")
 
-# zone : None (partout), "europe", "france", "russie" ou "chine"
+# zone : None (partout), "europe", "russie" ou "chine"
+# FDN n'est pas proposé : ses résolveurs classiques sont réservés à ses membres
 Fournisseur = namedtuple("Fournisseur", "id nom categorie v4 v6 avantage inconvenient zone")
 
 FOURNISSEURS = (
@@ -23,9 +24,6 @@ FOURNISSEURS = (
     Fournisseur("google", "Google", "sans", ("8.8.8.8", "8.8.4.4"),
                 ("2001:4860:4860::8888", "2001:4860:4860::8844"),
                 "av_fiable", "in_google", None),
-    Fournisseur("fdn", "FDN", "sans", ("80.67.169.12", "80.67.169.40"),
-                ("2001:910:800::12", "2001:910:800::40"),
-                "av_asso", "in_petit", "france"),
     Fournisseur("adguard_brut", "AdGuard (sans filtre)", "sans",
                 ("94.140.14.140", "94.140.14.141"), ("2a10:50c0::1:ff", "2a10:50c0::2:ff"),
                 "av_brut", "in_societe", None),
@@ -82,7 +80,6 @@ FOURNISSEURS = (
 ZONES = {
     "europe": frozenset("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT "
                         "RO SK SI ES SE IS LI NO CH GB GF GP MQ RE YT MF".split()),
-    "france": frozenset("FR GF GP MQ RE YT MF BL PM WF PF NC".split()),
     "russie": frozenset(("RU", "BY")),
     "chine": frozenset(("CN",)),
 }
@@ -223,7 +220,8 @@ def _locale(adresse):
 def analyser(config, code, sonde=None):
     """Interroge chaque DNS configuré et les serveurs témoins. « etat » : True si
     un DNS configuré répond, False s'ils sont tous muets alors que les témoins
-    répondent, None si rien ne permet de conclure."""
+    répondent, None si rien ne permet de conclure. « inactifs » : DNS IPv6 réglés
+    à la main mais que Windows n'utilise pas (IPv6 désactivé sur la carte)."""
     temoins4, temoins6 = references(code)
     configures = config["v4"] + config["v6"]
     resultats = (sonde or tester)(configures + temoins4 + temoins6)
@@ -238,12 +236,20 @@ def analyser(config, code, sonde=None):
         etat = False if mesures and temoins_ok else None
     return {"etat": etat, "mesures": mesures, "ipv6": ipv6, "temoins_ok": temoins_ok,
             "muets": [a for a, ms in mesures if ms is None],
-            "non_testes": [a for a in configures if a not in testables]}
+            "non_testes": [a for a in configures if a not in testables],
+            "inactifs": [] if config["v6"] else list(config["fixe6"])}
+
+
+def regler_ipv6(config, ipv6):
+    """Faut-il aussi écrire les adresses IPv6 ? Oui avec Internet en IPv6, ou pour
+    remplacer un DNS IPv6 saisi à la main que Windows utilise."""
+    return ipv6 or bool(config["v6"] and config["fixe6"])
 
 
 def propositions(config, code, ipv6, sonde=None):
     """Choix proposés, chacun testé : « ms » vaut None s'il ne répond pas."""
     liste = fournisseurs(code)
+    ecrit6 = regler_ipv6(config, ipv6)
     adresses = [a for f in liste for a in f.v4 + (f.v6 if ipv6 else ())]
     resultats = (sonde or tester)(adresses + config["dhcp4"])
 
@@ -253,7 +259,7 @@ def propositions(config, code, ipv6, sonde=None):
 
     choix = [{"id": f.id, "nom": f.nom, "categorie": f.categorie,
               "avantage": f.avantage, "inconvenient": f.inconvenient,
-              "adresses": list(f.v4 + (f.v6 if ipv6 else ())),
+              "adresses": list(f.v4 + (f.v6 if ecrit6 else ())),
               "ms": meilleur(f.v4 + (f.v6 if ipv6 else ()))} for f in liste]
     # adresses de la box inconnues : le choix reste possible, le contrôle tranchera
     auto = {"ms": meilleur(config["dhcp4"]), "possible": True}
@@ -280,15 +286,24 @@ def script_reglage(guid, adresses, automatique):
         if not re.fullmatch(r"[0-9A-Fa-f:.]+(%\d+)?", a):
             raise ValueError("adresse non reconnue")
     lignes = ["try {",
-              f"$i = (Get-NetAdapter | Where-Object InterfaceGuid -eq '{guid}').ifIndex",
+              f"$a = Get-NetAdapter | Where-Object InterfaceGuid -eq '{guid}'",
+              "$i = $a.ifIndex",
               "if (-not $i) { throw 'carte introuvable' }"]
     if automatique:
         lignes.append("Set-DnsClientServerAddress -InterfaceIndex $i "
                       "-ResetServerAddresses -ErrorAction Stop")
-    if adresses:
-        liste = ",".join(f"'{a}'" for a in adresses)
-        lignes.append("Set-DnsClientServerAddress -InterfaceIndex $i "
-                      f"-ServerAddresses ({liste}) -ErrorAction Stop")
+    # une commande par famille : l'une ne touche pas au réglage de l'autre
+    for ipv6 in (False, True):
+        liste = ",".join(f"'{a}'" for a in adresses if (":" in a) is ipv6)
+        if not liste:
+            continue
+        commande = ("Set-DnsClientServerAddress -InterfaceIndex $i "
+                    f"-ServerAddresses ({liste}) -ErrorAction Stop")
+        if ipv6:  # un refus n'est pas un échec si l'IPv6 est désactivé sur la carte
+            commande = (f"try {{ {commande} }} catch {{ if ((Get-NetAdapterBinding "
+                        "-Name $a.Name -ComponentID ms_tcpip6 -ErrorAction "
+                        "SilentlyContinue).Enabled) { throw } }")
+        lignes.append(commande)
     lignes += ["Clear-DnsClientCache", "'regle|1'", "} catch { \"$_\"; 'regle|0' }",
                "Start-Sleep -Seconds 1",
                "try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile "

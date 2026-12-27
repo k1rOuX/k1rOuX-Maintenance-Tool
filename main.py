@@ -1413,7 +1413,8 @@ class MainWindow(QMainWindow):
         defilement.setMinimumHeight(320)
         defilement.setWidget(pages)
         disposition.addWidget(defilement)
-        for cle in ("dns_blocage", "dns_sauvegarde"):
+        notes = ["dns_v6_inactif"] if donnees["inactif6"] else []
+        for cle in notes + ["dns_blocage", "dns_sauvegarde"]:
             note = QLabel(t(self.langue, cle))
             note.setObjectName("discret")
             note.setWordWrap(True)

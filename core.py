@@ -825,8 +825,11 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         else:
             lignes.append(t(self.langue, "net_dns", icone="✅" if resolu else "❌",
                             hote=hote_dns, ms=ms_dns if ok == "1" else "—"))
-        if analyse and analyse["non_testes"]:
-            lignes.append(t(self.langue, "net_v6_non_teste"))
+        if analyse:  # l'IPv6 réglé apparaît toujours, même s'il n'est pas testé
+            for cle, adresses in (("net_serveur_non_teste", analyse["non_testes"]),
+                                  ("net_serveur_inactif", analyse["inactifs"])):
+                lignes += [t(self.langue, cle, icone="🔵", hote=a.split("%")[0])
+                           for a in adresses]
         if self.panne in ("net_ping", "net_instable"):
             self.partiel = True
         if resolu and analyse and analyse["muets"]:
@@ -839,7 +842,9 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                 self.reseau = "dnschange"
                 self.dns = serveurs_dns.propositions(config, pays, analyse["ipv6"])
                 self.dns.update(
-                    carte=config["carte"], ipv6=analyse["ipv6"],
+                    carte=config["carte"],
+                    ipv6=serveurs_dns.regler_ipv6(config, analyse["ipv6"]),
+                    inactif6=bool(analyse["inactifs"]),
                     manuel=bool(config["fixe4"] or config["fixe6"]),
                     actuels=[a.split("%")[0] for a, _ in analyse["mesures"]])
                 lignes.append(par_phrases(t(self.langue, "net_dns_proposer")))
@@ -877,8 +882,11 @@ catch { "dns|www.microsoft.com|0|-1" }"""
             self.reseau = ""
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
                    else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
-            return True, "\n".join([par_phrases(t(self.langue, "dns_ok", nom=nom))]
-                                   + [a.split("%")[0] for a in adresses])
+            lignes = [par_phrases(t(self.langue, "dns_ok", nom=nom))]
+            lignes += [a.split("%")[0] for a in adresses]
+            if config["fixe6"] and not config["v6"] and choix != "auto":
+                lignes.append(par_phrases(t(self.langue, "dns_v6_inactif")))
+            return True, "\n".join(lignes)
         retour, _ = self._regler_dns(config["guid"], config["fixe4"] + config["fixe6"], True)
         cle = "dns_echec" if retour else "dns_echec_total"
         return False, par_phrases(t(self.langue, cle))
