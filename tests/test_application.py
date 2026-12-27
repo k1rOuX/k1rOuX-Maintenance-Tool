@@ -1004,6 +1004,84 @@ class Batterie(unittest.TestCase):
         self.assertEqual((succes, texte), (False, "erreur powercfg"))
 
 
+class Performances(unittest.TestCase):
+    XML = ('<?xml version="1.0" encoding="UTF-16"?><WinSAT><WinSPR><MemoryScore>9.3</MemoryScore>'
+           '<CpuScore>9.1</CpuScore><GraphicsScore>9.9</GraphicsScore><DiskScore>8.7</DiskScore>'
+           '</WinSPR><Metrics><CPUMetrics><CompressionMetric units="MB/s">{cpu}</CompressionMetric>'
+           '</CPUMetrics><MemoryMetrics><Bandwidth units="MB/s">{ram}</Bandwidth></MemoryMetrics>'
+           '<DiskMetrics><AvgThroughput kind="Sequential Read">{seq}</AvgThroughput>'
+           '<AvgThroughput kind="Random Read">{alea}</AvgThroughput></DiskMetrics></Metrics></WinSAT>')
+    REFERENCE = {"cpu": 1000, "ram": 40000, "seq": 5000, "alea": 1000}
+
+    def setUp(self):
+        self.temporaire = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporaire.cleanup)
+        self.dossier = self.temporaire.name
+
+    def ecrire(self, nom, age=0, **debits):
+        chemin = os.path.join(self.dossier, f"{nom} Formal.Assessment (Recent).WinSAT.xml")
+        with open(chemin, "w", encoding="utf-16") as f:
+            f.write(self.XML.format(**{**self.REFERENCE, **debits}))
+        os.utime(chemin, (time.time() - age,) * 2)
+
+    def mesurer(self, code=0, ecrit=True, langue="fr", **debits):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue=langue)
+
+        def winsat(commande, **_):
+            self.assertEqual(commande, ["winsat", "formal", "-restart", "clean"])
+            if ecrit:
+                self.ecrire("nouvelle", **debits)
+            return code, "ligne de WinSAT"
+
+        coeur._executer = winsat
+        with mock.patch.object(core.performances, "dossier", return_value=self.dossier), \
+                mock.patch.object(core, "sur_batterie", return_value=False):
+            return coeur, coeur.performance_test()
+
+    def test_premiere_mesure(self):
+        coeur, (succes, texte) = self.mesurer()
+        self.assertTrue(succes)
+        for attendu in ("9.1", "9.3", "8.7", "1000 Mo/s", "40000 Mo/s", "Première mesure"):
+            self.assertIn(attendu, texte)
+        self.assertNotIn("9.9   ", texte)  # pas de note graphique
+
+    def test_ecart_habituel_non_signale(self):
+        self.ecrire("ancienne", age=3600)
+        _, (succes, texte) = self.mesurer(alea=880)
+        self.assertTrue(succes)
+        self.assertIn("Aucune baisse notable", texte)
+
+    def test_baisse_nette_signalee(self):
+        self.ecrire("ancienne", age=3600)
+        coeur, (succes, texte) = self.mesurer(alea=500)
+        self.assertFalse(succes)
+        self.assertTrue(coeur.partiel)
+        self.assertIn("Lecture aléatoire du disque : −50 %", texte)
+        self.assertNotIn("Lecture du disque :", texte)
+
+    def test_ancien_resultat_jamais_presente_comme_neuf(self):
+        self.ecrire("ancienne", age=3600)
+        for options in ({"ecrit": False}, {"code": 1}):
+            coeur, (succes, texte) = self.mesurer(**options)
+            self.assertFalse(succes, options)
+            self.assertIn("n'a pas abouti", texte)
+            self.assertIn("ligne de WinSAT", coeur.rapport)
+
+    def test_fichier_incomplet_ignore(self):
+        self.ecrire("ancienne", age=3600)
+        self.ecrire("abimee", age=60, ram=0)
+        date, _, debits = core.performances.derniere(self.dossier)
+        self.assertEqual(debits, {c: float(v) for c, v in self.REFERENCE.items()})
+
+    def test_sur_batterie(self):
+        coeur = core.CoreMaintenance(langue="fr")
+        coeur._executer = lambda *a, **k: self.fail("WinSAT ne doit pas être lancé")
+        with mock.patch.object(core, "sur_batterie", return_value=True):
+            succes, texte = coeur.performance_test()
+        self.assertFalse(succes)
+        self.assertIn("secteur", texte)
+
+
 class TestMemoire(unittest.TestCase):
     def zones(self):
         return memoire.reserver(4 * memoire.MIO, morceau=2 * memoire.MIO)

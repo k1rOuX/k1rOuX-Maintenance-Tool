@@ -95,6 +95,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days. Common stop codes are named with a likely lead, which points a direction without proving the cause; if you overclock, go back to stock settings first. Disk errors are detailed disk by disk with matching advice; those from a disk that is no longer present (removed USB drive) are shown as information, unless they are bad blocks or file system damage.
 * **Battery health** (laptops only): current capacity compared with the original one, plus charge cycles, read from `powercfg /batteryreport`. Below 80% the battery is reported as worn; below 60%, replacing it is worth considering. Read-only.
 * **Driver problems**: devices reported as faulty or disabled.
+* **Performance measurement**: rates the processor, memory and system disk (out of 9.9, with measured speeds) using WinSAT, the tool built into Windows. Each measurement is compared with the previous one and flags a speed drop of more than 20%. Takes 1 to 3 minutes; a laptop must be plugged in. No graphics score is shown, as Windows no longer measures it.
 * **Memory test**: for 5, 15 or 30 minutes, repeatedly runs fixed patterns, walking bits, random data, block copies and a retention test on free memory, using several cores. An error points to a real problem; no error guarantees nothing for the memory used by Windows and your programs.
 * **Pending restart**: flagged at startup and before DISM or SFC.
 * **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. A temporary folder replaced by a junction is not cleaned, and the app says so.
@@ -226,6 +227,7 @@ Without it, Windows cannot create restore points. It is only turned on if you an
 |`questions.py`|Yes / No confirmations in the app's language|
 |`version_exe.py`|Version information of the `.exe`|
 |`memoire.py`|Quick test of free memory|
+|`performances.py`|Performance measurement (WinSAT)|
 |`serveurs_dns.py`| DNS testing and switching |
 |`smart.py`|Direct disk health reading (NVMe, SMART)|
 |`diagnostic.py`|Diagnostics and cleanup preview|

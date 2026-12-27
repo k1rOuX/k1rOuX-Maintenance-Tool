@@ -95,6 +95,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours. Les codes d'écran bleu courants sont nommés avec une piste probable, qui oriente sans prouver la cause ; en cas d'overclocking, revenez d'abord aux réglages d'origine. Les erreurs de disque sont détaillées disque par disque avec un conseil adapté ; celles d'un disque absent (clé USB retirée) sont signalées comme information, sauf secteur défectueux ou système de fichiers endommagé.
 - **Santé de la batterie** (PC portables seulement) : capacité actuelle comparée à la capacité d'origine et nombre de cycles de charge, d'après `powercfg /batteryreport`. En dessous de 80 %, la batterie est signalée usée ; sous 60 %, un remplacement est à envisager. Lecture seule.
 - **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
+- **Mesure des performances** : note le processeur, la mémoire et le disque système (sur 9,9, avec les débits mesurés) à l'aide de WinSAT, l'outil intégré à Windows. Chaque mesure est comparée à la précédente et signale une baisse de débit de plus de 20 %. Compter 1 à 3 minutes ; un PC portable doit être sur secteur. La note graphique n'est pas affichée, Windows ne la mesurant plus.
 - **Test de la mémoire** : pendant 5, 15 ou 30 minutes au choix, enchaîne en boucle sur la mémoire libre des motifs fixes, des bits baladeurs, des données aléatoires, des copies de blocs et un essai de rétention, avec plusieurs cœurs. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire occupée par Windows et vos logiciels.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
 - **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Un dossier temporaire remplacé par une jonction n'est pas nettoyé, et l'application le signale.
@@ -226,6 +227,7 @@ Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activ
 | `questions.py` | Confirmations Oui / Non dans la langue de l'appli |
 | `version_exe.py` | Informations de version du `.exe` |
 | `memoire.py` | Test rapide de la mémoire libre |
+| `performances.py` | Mesure des performances (WinSAT) |
 | `serveurs_dns.py` | Test et changement des DNS |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |

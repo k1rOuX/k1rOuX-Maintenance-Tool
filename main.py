@@ -60,11 +60,11 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
 THEMES["perso"] = THEMES["sombre"]
 GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
            ("grp_reparation", ("disks", "chkdsk", "dism", "sfc")),
-           ("grp_diag", ("info", "net", "events", "drivers")
+           ("grp_diag", ("info", "perf", "net", "events", "drivers")
             # la tuile n'existe que sur un PC qui a une batterie
             + (("battery",) if batterie_presente() else ()) + ("memory",)),
     ("grp_outils", ("space", "updates", "startup", "orphans", "dnstool")))
-ICONES = {"memory": "🧠", "battery": "🔋", "events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
+ICONES = {"perf": "🏁", "memory": "🧠", "battery": "🔋", "events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
           "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
           "updates": "🔄", "startup": "⚡", "orphans": "🧾", "dnstool": "🔀"}
 
@@ -228,7 +228,7 @@ LECTURES = {"info", "disks", "net", "events", "drivers", "battery"}  # sans modi
 LONGUES = {"dism", "sfc", "upgrade", "winsxs", "memory"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
-SANS_VEILLE = CRITIQUES | {"upgrade", "memory"}  # la mise en veille couperait l'opération
+SANS_VEILLE = CRITIQUES | {"upgrade", "memory", "perf"}  # la mise en veille couperait l'opération
 METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
             "preview": "measure_cleanup", "purge": "purge_caches",
             "netfix": "network_fix", "netreset": "network_reset",
@@ -1319,7 +1319,7 @@ class MainWindow(QMainWindow):
         self.activer(False)
         # des lectures lancées ensemble ne peuvent pas être arrêtées entre deux
         self.annuler.setVisible(not (len(cles) > 1 and LECTURES.issuperset(cles)
-                                     or cles[0] in ("dnstool", "dnschange", "dnsrestore")))
+                                     or cles[0] in ("perf", "dnstool", "dnschange", "dnsrestore")))
         self.worker.start()
 
     def confirmer(self, cle, avis=""):

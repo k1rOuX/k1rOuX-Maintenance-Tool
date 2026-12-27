@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from datetime import datetime
 from xml.etree import ElementTree
 
 from diagnostic import Annulation, Diagnostic, dossiers_temp
@@ -22,6 +23,7 @@ from langues import t, lisible
 import memoire
 import serveurs_dns
 from parcours import parcourir
+import performances
 import smart
 import gravite
 import suivi_maj
@@ -344,6 +346,14 @@ def batterie_presente():
     return etat.batterie != 255 and not etat.batterie & 128
 
 
+def sur_batterie():
+    """Vrai seulement si Windows indique que le secteur est débranché."""
+    if sys.platform != "win32":
+        return False
+    etat = EtatAlimentation()
+    return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(etat))) and etat.secteur == 0
+
+
 def lire_batteries(chemin):
     """(nom, capacité d'origine, capacité actuelle, cycles) par batterie du rapport
     powercfg ; capacités en mWh, 0 si la valeur n'est pas fournie."""
@@ -498,6 +508,56 @@ class CoreMaintenance(Diagnostic):
         self.partiel = bool(niveaux)
         self.etat = (max(niveaux, default=0), len(niveaux))
         return not niveaux, "\n".join(lignes)
+
+    def performance_test(self):
+        """Mesure avec WinSAT, l'outil de Windows. Ne modifie rien sur le PC."""
+        if sur_batterie():  # WinSAT refuse de mesurer
+            self.partiel = True
+            return False, t(self.langue, "perf_secteur")
+        repertoire = performances.dossier()
+        # lue avant le lancement : -restart clean refait toutes les mesures
+        avant = performances.derniere(repertoire)
+        self.log(t(self.langue, "perf_debut"))
+        self.progress(-1)  # durée inconnue
+        debut = time.time()
+        try:
+            code, sortie = self._executer(["winsat", "formal", "-restart", "clean"])
+        except OSError as e:
+            code, sortie = -1, str(e)
+        apres = performances.derniere(repertoire) if code == 0 else None
+        if not apres or apres[0] < debut - 2:  # jamais un ancien résultat présenté comme neuf
+            self.rapport = f"===== WinSAT (code {code}) =====\n{sortie}"
+            fin = "\n".join(sortie.splitlines()[-5:])
+            return False, t(self.langue, "perf_echec", code=code & 0xFFFFFFFF) + "\n" + fin
+
+        _, notes, debits = apres
+
+        def debit(cle):
+            return lisible(self.langue, t(self.langue, "perf_debit", v=f"{debits[cle]:.0f}"))
+
+        details = {
+            "cpu": f"{t(self.langue, 'perf_compression')} {debit('cpu')}",
+            "ram": debit("ram"),
+            "disque": f"{t(self.langue, 'perf_seq')} {debit('seq')} · "
+                      f"{t(self.langue, 'perf_alea')} {debit('alea')}"}
+        lignes = ["▸ " + t(self.langue, "perf_titre", max=performances.NOTE_MAX)]
+        lignes += [f"{t(self.langue, 'perf_' + cle):<18}: {notes[cle]:.1f}   {detail}"
+                   for cle, detail in details.items()]
+        if not avant:
+            lignes.append(t(self.langue, "perf_premiere"))
+            return True, "\n".join(lignes)
+        date = lisible(self.langue, f"{datetime.fromtimestamp(avant[0]):%d/%m/%Y %H:%M}")
+        reculs = performances.baisses(avant[2], debits)
+        if not reculs:
+            lignes.append("✅ " + t(self.langue, "perf_stable", date=date))
+            return True, "\n".join(lignes)
+        noms = {"cpu": "perf_n_cpu", "ram": "perf_ram", "seq": "perf_n_seq", "alea": "perf_n_alea"}
+        lignes.append("⚠️ " + t(self.langue, "perf_baisse", date=date))
+        lignes += [f"⚠️ {t(self.langue, noms[c])} : {lisible(self.langue, f'−{pct} %')}"
+                   for c, pct in reculs]
+        lignes.append("💡 " + t(self.langue, "perf_conseil"))
+        self.partiel = True
+        return False, "\n".join(lignes)
 
     def memory_test(self):
         """Test rapide de la mémoire libre. Ne modifie rien sur le PC."""
@@ -1333,6 +1393,7 @@ OPERATIONS = {
 OUTILS = {
     "winsxs": "clean_components",
     "info": "system_info",
+    "perf": "performance_test",
     "net": "network_test",
     "events": "windows_errors",
     "drivers": "device_problems",
