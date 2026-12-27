@@ -64,7 +64,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 
 ### Tools
 
-* **Network test**: checks the gateway, internet and DNS, with a summary showing where the fault is (cable or Wi-Fi, router, provider, DNS) and flagging an unstable connection. If it fails, a button offers a gentle repair (DNS cache and IP address). Only if that is not enough, a Winsock and TCP/IP reset is offered, after confirmation and saving the configuration; a restart is required.
+* **Network test**: checks the gateway, internet and DNS, with a summary showing where the fault is (cable or Wi-Fi, router, provider, DNS) and flagging an unstable connection. Each configured DNS server (IPv4 and IPv6) is queried; if none answers while others do, the app offers to change them: a list adapted to your country, grouped by protection type and tested live, with your original settings saved and restorable. If it fails, a button offers a gentle repair (DNS cache and IP address). Only if that is not enough, a Winsock and TCP/IP reset is offered, after confirmation and saving the configuration; a restart is required.
 * **System information**: Windows version, hardware, memory, network and security.
 * **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
 * **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
@@ -222,6 +222,7 @@ Without it, Windows cannot create restore points. It is only turned on if you an
 |`perso.py`|Custom theme|
 |`version_exe.py`|Version information of the `.exe`|
 |`memoire.py`|Quick test of free memory|
+|`serveurs_dns.py`| DNS testing and switching |
 |`smart.py`|Direct disk health reading (NVMe, SMART)|
 |`diagnostic.py`|Diagnostics and cleanup preview|
 |`erreurs.py`|Error log|
@@ -247,5 +248,5 @@ Team roles:
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. When the update selection window opens, the app asks the publishers' servers for the size of each installer, without downloading it. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test and the software update check (`winget`) use the network only when you run them. The network test pings your router, Cloudflare and, if needed, a second public address, and sends a test DNS query (for a Microsoft site) to your DNS servers and a few public ones (Cloudflare, Google, plus Yandex in Russia or AliDNS in China); only if yours do not answer does it also query the other services in the list. When the update selection window opens, the app asks the publishers' servers for the size of each installer, without downloading it. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
 

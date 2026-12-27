@@ -1,0 +1,351 @@
+"""Serveurs DNS : liste proposée selon le pays, test réel de chaque adresse,
+lecture du réglage de Windows, changement et retour arrière."""
+import ipaddress
+import json
+import os
+import re
+import socket
+import struct
+import time
+from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
+
+CATEGORIES = ("sans", "secu", "pub", "famille")
+DOMAINES = ("www.microsoft.com", "example.com")
+
+# zone : None (partout), "europe", "france", "russie" ou "chine"
+Fournisseur = namedtuple("Fournisseur", "id nom categorie v4 v6 avantage inconvenient zone")
+
+FOURNISSEURS = (
+    Fournisseur("cloudflare", "Cloudflare", "sans", ("1.1.1.1", "1.0.0.1"),
+                ("2606:4700:4700::1111", "2606:4700:4700::1001"),
+                "av_rapide", "in_sans_protection", None),
+    Fournisseur("google", "Google", "sans", ("8.8.8.8", "8.8.4.4"),
+                ("2001:4860:4860::8888", "2001:4860:4860::8844"),
+                "av_fiable", "in_google", None),
+    Fournisseur("fdn", "FDN", "sans", ("80.67.169.12", "80.67.169.40"),
+                ("2001:910:800::12", "2001:910:800::40"),
+                "av_asso", "in_petit", "france"),
+    Fournisseur("adguard_brut", "AdGuard (sans filtre)", "sans",
+                ("94.140.14.140", "94.140.14.141"), ("2a10:50c0::1:ff", "2a10:50c0::2:ff"),
+                "av_brut", "in_societe", None),
+    Fournisseur("dns4eu_brut", "DNS4EU (sans filtre)", "sans",
+                ("86.54.11.100", "86.54.11.200"),
+                ("2a13:1001::86:54:11:100", "2a13:1001::86:54:11:200"),
+                "av_europe", "in_recent", "europe"),
+    Fournisseur("yandex", "Yandex", "sans", ("77.88.8.8", "77.88.8.1"),
+                ("2a02:6b8::feed:0ff", "2a02:6b8:0:1::feed:0ff"),
+                "av_proche", "in_russe", "russie"),
+    Fournisseur("alidns", "AliDNS", "sans", ("223.5.5.5", "223.6.6.6"),
+                ("2400:3200::1", "2400:3200:baba::1"), "av_proche", "in_chine", "chine"),
+    Fournisseur("dnspod", "DNSPod", "sans", ("119.29.29.29",), ("2402:4e00::",),
+                "av_proche", "in_chine", "chine"),
+
+    Fournisseur("cloudflare_secu", "Cloudflare anti-malware", "secu", ("1.1.1.2", "1.0.0.2"),
+                ("2606:4700:4700::1112", "2606:4700:4700::1002"),
+                "av_menaces", "in_tort", None),
+    Fournisseur("quad9", "Quad9", "secu", ("9.9.9.9", "149.112.112.112"),
+                ("2620:fe::fe", "2620:fe::9"), "av_menaces", "in_tort", None),
+    Fournisseur("dns4eu_secu", "DNS4EU", "secu", ("86.54.11.1", "86.54.11.201"),
+                ("2a13:1001::86:54:11:1", "2a13:1001::86:54:11:201"),
+                "av_europe", "in_recent", "europe"),
+    Fournisseur("cleanbrowsing_secu", "CleanBrowsing Security", "secu",
+                ("185.228.168.9", "185.228.169.9"), ("2a0d:2a00:1::2", "2a0d:2a00:2::2"),
+                "av_menaces", "in_societe", None),
+    Fournisseur("yandex_secu", "Yandex Safe", "secu", ("77.88.8.88", "77.88.8.2"),
+                ("2a02:6b8::feed:bad", "2a02:6b8:0:1::feed:bad"),
+                "av_menaces", "in_russe", "russie"),
+
+    Fournisseur("adguard", "AdGuard", "pub", ("94.140.14.14", "94.140.15.15"),
+                ("2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"), "av_pub", "in_casse", None),
+    Fournisseur("dns4eu_pub", "DNS4EU", "pub", ("86.54.11.13", "86.54.11.213"),
+                ("2a13:1001::86:54:11:13", "2a13:1001::86:54:11:213"),
+                "av_pub", "in_casse", "europe"),
+
+    Fournisseur("cloudflare_famille", "Cloudflare Family", "famille", ("1.1.1.3", "1.0.0.3"),
+                ("2606:4700:4700::1113", "2606:4700:4700::1003"),
+                "av_adulte", "in_strict", None),
+    Fournisseur("adguard_famille", "AdGuard Family", "famille",
+                ("94.140.14.15", "94.140.15.16"), ("2a10:50c0::bad1:ff", "2a10:50c0::bad2:ff"),
+                "av_adulte_pub", "in_casse", None),
+    Fournisseur("dns4eu_famille", "DNS4EU Child", "famille", ("86.54.11.12", "86.54.11.212"),
+                ("2a13:1001::86:54:11:12", "2a13:1001::86:54:11:212"),
+                "av_adulte", "in_recent", "europe"),
+    Fournisseur("cleanbrowsing_famille", "CleanBrowsing Family", "famille",
+                ("185.228.168.168", "185.228.169.168"), ("2a0d:2a00:1::", "2a0d:2a00:2::"),
+                "av_adulte", "in_strict", None),
+    Fournisseur("yandex_famille", "Yandex Family", "famille", ("77.88.8.7", "77.88.8.3"),
+                ("2a02:6b8::feed:a11", "2a02:6b8:0:1::feed:a11"),
+                "av_adulte", "in_russe", "russie"),
+)
+
+ZONES = {
+    "europe": frozenset("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT "
+                        "RO SK SI ES SE IS LI NO CH GB GF GP MQ RE YT MF".split()),
+    "france": frozenset("FR GF GP MQ RE YT MF BL PM WF PF NC".split()),
+    "russie": frozenset(("RU", "BY")),
+    "chine": frozenset(("CN",)),
+}
+
+
+def pays():
+    """Réglage « Pays ou région » de Windows (deux lettres), sans rien envoyer."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Control Panel\International\Geo") as cle:
+            return str(winreg.QueryValueEx(cle, "Name")[0]).upper()
+    except (ImportError, OSError):
+        return ""
+
+
+def fournisseurs(code):
+    return [f for f in FOURNISSEURS if f.zone is None or code in ZONES[f.zone]]
+
+
+def seconde_adresse(code):
+    """Seconde adresse de contrôle d'Internet, si 1.1.1.1 ne répond pas."""
+    if code in ZONES["chine"]:
+        return "223.5.5.5"
+    return "77.88.8.8" if code in ZONES["russie"] else "8.8.8.8"
+
+
+def references(code):
+    """Serveurs témoins (IPv4, IPv6) : s'ils répondent, le DNS n'est pas filtré."""
+    ids = ["cloudflare", "google"]
+    ids += ["alidns"] if code in ZONES["chine"] else []
+    ids += ["yandex"] if code in ZONES["russie"] else []
+    choisis = [f for f in FOURNISSEURS if f.id in ids]
+    return [f.v4[0] for f in choisis], [f.v6[0] for f in choisis]
+
+
+# ---------- test d'un serveur ----------
+
+def requete(identifiant, nom):
+    """Question DNS « adresse IPv4 de ce nom »."""
+    question = b"".join(bytes([len(p)]) + p.encode("ascii") for p in nom.split("."))
+    return (struct.pack(">6H", identifiant, 0x0100, 1, 0, 0, 0)
+            + question + b"\0" + struct.pack(">2H", 1, 1))
+
+
+def reponse_valide(donnees, identifiant):
+    """Une vraie réponse : sans erreur et avec au moins une adresse. Un refus
+    (service retiré d'un pays, par exemple) ne compte pas."""
+    if len(donnees) < 12:
+        return False
+    recu, drapeaux, _, reponses = struct.unpack(">4H", donnees[:8])
+    return (recu == identifiant and bool(drapeaux & 0x8000)
+            and not drapeaux & 0x000F and reponses > 0)
+
+
+def interroger(serveur, domaines=DOMAINES, delai=1.5, port=53):
+    """Temps de réponse en millisecondes, ou None. Interroge ce serveur et lui seul,
+    sans passer par le cache de Windows."""
+    for nom in domaines:
+        identifiant = int.from_bytes(os.urandom(2), "big")
+        try:
+            famille, _, _, _, adresse = socket.getaddrinfo(
+                serveur, port, type=socket.SOCK_DGRAM, flags=socket.AI_NUMERICHOST)[0]
+            with socket.socket(famille, socket.SOCK_DGRAM) as prise:
+                prise.settimeout(delai)
+                prise.connect(adresse)
+                debut = time.monotonic()
+                prise.send(requete(identifiant, nom))
+                donnees = prise.recv(4096)
+        except OSError:
+            continue
+        if reponse_valide(donnees, identifiant):
+            return max(1, round((time.monotonic() - debut) * 1000))
+    return None
+
+
+def tester(serveurs):
+    """{adresse: millisecondes ou None}, tous les serveurs en même temps."""
+    uniques = list(dict.fromkeys(serveurs))
+    if not uniques:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(32, len(uniques))) as groupe:
+        return dict(zip(uniques, groupe.map(interroger, uniques)))
+
+
+# ---------- réglage de Windows ----------
+
+SCRIPT_CONFIG = r"""$c = Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1
+if ($c) {
+  $i = $c.InterfaceIndex
+  $g = "$($c.NetAdapter.InterfaceGuid)"
+  $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\{0}\Parameters\Interfaces\{1}'
+  $r4 = Get-ItemProperty ($p -f 'Tcpip', $g) -ErrorAction SilentlyContinue
+  $r6 = Get-ItemProperty ($p -f 'Tcpip6', $g) -ErrorAction SilentlyContinue
+  $vpn = [bool](Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -match 'VPN|TAP-|Wintun|WireGuard|AnyConnect|Fortinet|PANGP' }) -or [bool](Get-VpnConnection -ErrorAction SilentlyContinue | Where-Object ConnectionStatus -eq 'Connected')
+  'cfg|' + (@{ guid = $g; indice = $i; carte = "$($c.InterfaceAlias)"
+    v4 = @((Get-DnsClientServerAddress -InterfaceIndex $i -AddressFamily IPv4).ServerAddresses)
+    v6 = @((Get-DnsClientServerAddress -InterfaceIndex $i -AddressFamily IPv6).ServerAddresses)
+    fixe4 = "$($r4.NameServer)"; fixe6 = "$($r6.NameServer)"; dhcp4 = "$($r4.DhcpNameServer)"
+    vpn = $vpn; domaine = [bool](Get-CimInstance Win32_ComputerSystem).PartOfDomain
+  } | ConvertTo-Json -Compress).Replace('%', '\u0025')
+}"""
+
+
+def _liste(texte):
+    return [a for a in re.split(r"[,;\s]+", texte or "") if a]
+
+
+def lire_config(sortie):
+    """Réglage de la carte reliée à la box, ou None s'il n'a pas pu être lu."""
+    ligne = next((l for l in sortie.splitlines() if l.startswith("cfg|")), None)
+    if ligne is None:
+        return None
+    try:
+        brut = json.loads(ligne[4:])
+        v6 = []
+        for a in brut["v6"]:
+            if not a or a.lower().startswith("fec0:"):  # valeurs d'attente de Windows
+                continue
+            if a.lower().startswith("fe80") and "%" not in a:  # adresse de la box
+                a = f"{a}%{int(brut['indice'])}"
+            v6.append(a)
+        return {"guid": brut["guid"], "carte": brut["carte"],
+                "v4": [a for a in brut["v4"] if a], "v6": v6,
+                "fixe4": _liste(brut["fixe4"]), "fixe6": _liste(brut["fixe6"]),
+                "dhcp4": _liste(brut["dhcp4"]),
+                "vpn": bool(brut["vpn"]), "domaine": bool(brut["domaine"])}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _locale(adresse):
+    """Adresse IPv6 du réseau local : joignable même sans Internet en IPv6."""
+    ip = ipaddress.ip_address(adresse.split("%")[0])
+    return ip.is_link_local or ip in ipaddress.ip_network("fc00::/7")
+
+
+def analyser(config, code, sonde=None):
+    """Interroge chaque DNS configuré et les serveurs témoins. « etat » : True si
+    un DNS configuré répond, False s'ils sont tous muets alors que les témoins
+    répondent, None si rien ne permet de conclure."""
+    temoins4, temoins6 = references(code)
+    configures = config["v4"] + config["v6"]
+    resultats = (sonde or tester)(configures + temoins4 + temoins6)
+    ipv6 = any(resultats.get(a) is not None for a in temoins6)
+    testables = [a for a in configures if ":" not in a or ipv6 or _locale(a)
+                 or resultats.get(a) is not None]
+    mesures = [(a, resultats.get(a)) for a in testables]
+    temoins_ok = any(resultats.get(a) is not None for a in temoins4 + temoins6)
+    if any(ms is not None for _, ms in mesures):
+        etat = True
+    else:
+        etat = False if mesures and temoins_ok else None
+    return {"etat": etat, "mesures": mesures, "ipv6": ipv6, "temoins_ok": temoins_ok,
+            "muets": [a for a, ms in mesures if ms is None],
+            "non_testes": [a for a in configures if a not in testables]}
+
+
+def propositions(config, code, ipv6, sonde=None):
+    """Choix proposés, chacun testé : « ms » vaut None s'il ne répond pas."""
+    liste = fournisseurs(code)
+    adresses = [a for f in liste for a in f.v4 + (f.v6 if ipv6 else ())]
+    resultats = (sonde or tester)(adresses + config["dhcp4"])
+
+    def meilleur(groupe):
+        temps = [resultats[a] for a in groupe if resultats.get(a) is not None]
+        return min(temps) if temps else None
+
+    choix = [{"id": f.id, "nom": f.nom, "categorie": f.categorie,
+              "avantage": f.avantage, "inconvenient": f.inconvenient,
+              "adresses": list(f.v4 + (f.v6 if ipv6 else ())),
+              "ms": meilleur(f.v4 + (f.v6 if ipv6 else ()))} for f in liste]
+    # adresses de la box inconnues : le choix reste possible, le contrôle tranchera
+    auto = {"ms": meilleur(config["dhcp4"]), "possible": True}
+    if config["dhcp4"] and auto["ms"] is None:
+        auto["possible"] = False
+    return {"auto": auto, "choix": choix}
+
+
+def adresses_de(identifiant, ipv6):
+    """Adresses à appliquer pour un choix ; [] pour « automatique »."""
+    if identifiant == "auto":
+        return []
+    f = next(f for f in FOURNISSEURS if f.id == identifiant)
+    return list(f.v4 + (f.v6 if ipv6 else ()))
+
+
+def script_reglage(guid, adresses, automatique):
+    """Script PowerShell qui règle les DNS d'une carte puis vérifie la résolution.
+    Les valeurs sont contrôlées avant d'être écrites dans la commande."""
+    if not re.fullmatch(r"\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}", guid):
+        raise ValueError("carte réseau non reconnue")
+    for a in adresses:
+        ipaddress.ip_address(a.split("%")[0])
+        if not re.fullmatch(r"[0-9A-Fa-f:.]+(%\d+)?", a):
+            raise ValueError("adresse non reconnue")
+    lignes = ["try {",
+              f"$i = (Get-NetAdapter | Where-Object InterfaceGuid -eq '{guid}').ifIndex",
+              "if (-not $i) { throw 'carte introuvable' }"]
+    if automatique:
+        lignes.append("Set-DnsClientServerAddress -InterfaceIndex $i "
+                      "-ResetServerAddresses -ErrorAction Stop")
+    if adresses:
+        liste = ",".join(f"'{a}'" for a in adresses)
+        lignes.append("Set-DnsClientServerAddress -InterfaceIndex $i "
+                      f"-ServerAddresses ({liste}) -ErrorAction Stop")
+    lignes += ["Clear-DnsClientCache", "'regle|1'", "} catch { \"$_\"; 'regle|0' }",
+               "Start-Sleep -Seconds 1",
+               "try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile "
+               "-ErrorAction Stop | Out-Null; 'resolu|1' } catch { 'resolu|0' }"]
+    return "\n".join(lignes)
+
+
+# ---------- réglages enregistrés avant changement ----------
+
+def chemin_sauvegarde():
+    return os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX", "dns_precedent.json")
+
+
+def sauvegardes():
+    """{carte : réglage d'avant le premier changement}."""
+    try:
+        with open(chemin_sauvegarde(), encoding="utf-8") as fichier:
+            contenu = json.load(fichier)
+    except (OSError, ValueError):
+        return {}
+    return contenu if isinstance(contenu, dict) else {}
+
+
+def _ecrire(contenu):
+    chemin = chemin_sauvegarde()
+    try:
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin + ".tmp", "w", encoding="utf-8") as fichier:
+            json.dump(contenu, fichier, ensure_ascii=False, indent=1)
+        os.replace(chemin + ".tmp", chemin)
+    except OSError:
+        return False
+    return True
+
+
+def sauvegarder(config):
+    """Enregistre le réglage d'origine. Un second changement par l'appli ne l'écrase
+    pas ; un réglage modifié depuis dans Windows devient le nouvel original."""
+    contenu = sauvegardes()
+    ancien = contenu.get(config["guid"])
+    if ancien and set(ancien.get("applique", ())) == set(config["fixe4"] + config["fixe6"]):
+        return True
+    contenu[config["guid"]] = {"carte": config["carte"], "fixe4": config["fixe4"],
+                               "fixe6": config["fixe6"],
+                               "applique": config["fixe4"] + config["fixe6"]}
+    return _ecrire(contenu)
+
+
+def noter_applique(guid, adresses):
+    """Retient le réglage fixe que l'appli vient de mettre en place."""
+    contenu = sauvegardes()
+    if guid in contenu:
+        contenu[guid]["applique"] = adresses
+        _ecrire(contenu)
+
+
+def oublier(guid):
+    contenu = sauvegardes()
+    if contenu.pop(guid, None) is not None:
+        _ecrire(contenu)

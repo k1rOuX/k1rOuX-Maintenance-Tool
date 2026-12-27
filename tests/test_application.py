@@ -1,20 +1,25 @@
 """Tests sans interface : python -m unittest discover -s tests"""
+import ctypes
+import ipaddress
 import json
 import os
+import socket
 import struct
 import sys
 import tempfile
+import threading
 import unittest
-import ctypes
 from string import Formatter
 from types import SimpleNamespace
 from unittest import mock
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import codes_arret
 import core
 import memoire
+import serveurs_dns
 import demarrage
 import diagnostic
 import gravite
@@ -1083,6 +1088,233 @@ class MessagesReseau(unittest.TestCase):
             coeur._executer = lambda *_, **__: (0, sortie)
             coeur.network_fix()
             self.assertEqual(coeur.reseau, suite, mesures)
+
+
+class FauxServeurDNS:
+    """Serveur UDP local : répond, refuse ou reste muet."""
+    def __init__(self, mode):
+        self.mode = mode
+        self.prise = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.prise.bind(("127.0.0.1", 0))
+        self.port = self.prise.getsockname()[1]
+        threading.Thread(target=self.servir, daemon=True).start()
+
+    def servir(self):
+        while True:
+            try:
+                question, client = self.prise.recvfrom(512)
+            except OSError:
+                return
+            if self.mode == "muet":
+                continue
+            drapeaux, reponses = (0x8180, 1) if self.mode == "ok" else (0x8185, 0)
+            entete = question[:2] + struct.pack(">5H", drapeaux, 1, reponses, 0, 0)
+            self.prise.sendto(entete + question[12:], client)
+
+
+class RequetesDNS(unittest.TestCase):
+    def test_seule_une_vraie_reponse_compte(self):
+        for mode, attendu in (("ok", True), ("refus", False), ("muet", False)):
+            serveur = FauxServeurDNS(mode)
+            try:
+                temps = serveurs_dns.interroger("127.0.0.1", delai=0.2, port=serveur.port)
+            finally:
+                serveur.prise.close()
+            self.assertEqual(temps is not None, attendu, mode)
+
+    def test_adresse_invalide(self):
+        self.assertIsNone(serveurs_dns.interroger("pas une adresse", delai=0.1))
+
+
+class ListeDNS(unittest.TestCase):
+    def test_adresses_valides_et_descriptions_traduites(self):
+        ids = [f.id for f in serveurs_dns.FOURNISSEURS]
+        self.assertEqual(len(ids), len(set(ids)))
+        for f in serveurs_dns.FOURNISSEURS:
+            self.assertIn(f.categorie, serveurs_dns.CATEGORIES)
+            self.assertTrue(f.v4 and f.v6, f.id)
+            self.assertEqual({ipaddress.ip_address(a).version for a in f.v4}, {4})
+            self.assertEqual({ipaddress.ip_address(a).version for a in f.v6}, {6})
+            for cle in (f.avantage, f.inconvenient):
+                self.assertNotEqual(core.t("ko", cle), cle)
+
+    def test_liste_selon_le_pays(self):
+        noms = lambda pays: {f.id for f in serveurs_dns.fournisseurs(pays)}
+        self.assertLessEqual({"fdn", "dns4eu_secu", "cloudflare"}, noms("FR"))
+        self.assertIn("dns4eu_pub", noms("DE"))
+        self.assertNotIn("fdn", noms("DE"))
+        self.assertLessEqual({"yandex", "yandex_famille"}, noms("RU"))
+        self.assertLessEqual({"alidns", "dnspod"}, noms("CN"))
+        for pays in ("US", ""):
+            self.assertFalse({"fdn", "dns4eu_secu", "yandex", "alidns"} & noms(pays))
+        for pays in ("FR", "US", "CN", "RU"):
+            categories = {f.categorie for f in serveurs_dns.fournisseurs(pays)}
+            self.assertEqual(categories, set(serveurs_dns.CATEGORIES))
+
+    def test_seconde_adresse_de_controle(self):
+        self.assertEqual([serveurs_dns.seconde_adresse(p) for p in ("FR", "CN", "RU")],
+                         ["8.8.8.8", "223.5.5.5", "77.88.8.8"])
+
+
+GUID = "{01234567-89ab-cdef-0123-456789abcdef}"
+
+
+def config_windows(**valeurs):
+    base = {"guid": GUID, "indice": 7, "carte": "Ethernet", "v4": ["192.0.2.1"],
+            "v6": ["fec0:0:0:ffff::1", "fe80::1"], "fixe4": "192.0.2.1", "fixe6": "",
+            "dhcp4": "192.168.1.1", "vpn": False, "domaine": False}
+    base.update(valeurs)
+    return "cfg|" + json.dumps(base)
+
+
+class ReglageDNS(unittest.TestCase):
+    def test_lecture(self):
+        config = serveurs_dns.lire_config("bruit\n" + config_windows(fixe4="1.1.1.1,8.8.8.8"))
+        self.assertEqual(config["v6"], ["fe80::1%7"])  # valeur d'attente écartée
+        self.assertEqual(config["fixe4"], ["1.1.1.1", "8.8.8.8"])
+        for illisible in ("", "cfg|{", "cfg|{}"):
+            self.assertIsNone(serveurs_dns.lire_config(illisible))
+
+    def test_etat(self):
+        config = serveurs_dns.lire_config(config_windows(v6=["2001:db8::1"]))
+        for repondent, etat in (({"192.0.2.1", "1.1.1.1"}, True), ({"1.1.1.1"}, False),
+                                (set(), None)):
+            analyse = serveurs_dns.analyser(
+                config, "FR", lambda l: {a: 9 if a in repondent else None for a in l})
+            self.assertEqual(analyse["etat"], etat, repondent)
+            # sans Internet en IPv6, un DNS IPv6 public n'est pas déclaré en panne
+            self.assertEqual(analyse["non_testes"], ["2001:db8::1"])
+
+    def test_script_refuse_les_valeurs_douteuses(self):
+        script = serveurs_dns.script_reglage(GUID, ["1.1.1.1", "2606:4700:4700::1111"], False)
+        self.assertIn("-ServerAddresses ('1.1.1.1','2606:4700:4700::1111')", script)
+        self.assertNotIn("-ResetServerAddresses", script)
+        self.assertIn("-ResetServerAddresses",
+                      serveurs_dns.script_reglage(GUID, [], True))
+        for guid, adresses in (("x'; calc #", []), (GUID, ["1.1.1.1'); calc #"]),
+                               (GUID, ["fe80::1%'; calc #"])):
+            with self.assertRaises(ValueError):
+                serveurs_dns.script_reglage(guid, adresses, False)
+
+
+class LigneDeConfiguration(unittest.TestCase):
+    def test_pas_prise_pour_une_progression(self):
+        self.assertIn(".Replace('%', '\\u0025')", serveurs_dns.SCRIPT_CONFIG)
+        ligne = config_windows(v6=["fe80::1%12"], carte="Wi-Fi 100 %").replace("%", "\\u0025")
+        self.assertIsNone(core.POURCENT.search(ligne))
+        config = serveurs_dns.lire_config(ligne)
+        self.assertEqual((config["v6"], config["carte"]), (["fe80::1%12"], "Wi-Fi 100 %"))
+
+
+class ChangementDNS(unittest.TestCase):
+    """PowerShell et le réseau sont simulés."""
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        for remplacement in (
+                patch.dict(os.environ, {"LOCALAPPDATA": self.dossier.name}),
+                patch.object(serveurs_dns, "pays", lambda: "FR"),
+                patch.object(serveurs_dns, "tester", self.reponses)):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+        self.muets, self.config, self.scripts, self.resolution = {"192.0.2.1", "fe80::1%7"}, {}, [], True
+        self.coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        self.coeur._executer = self.executer
+
+    def reponses(self, adresses):
+        return {a: None if a in self.muets else 12 for a in adresses}
+
+    def executer(self, commande, *_, **__):
+        script = commande[-1]
+        if "Get-NetIPConfiguration | Where-Object IPv4DefaultGateway" in script and "P 'net'" not in script:
+            return 0, config_windows(**self.config)
+        if "P 'net'" in script:
+            return 0, "gw|192.168.1.1|4|2\nnet|1.1.1.1|4|9\ndns|www.microsoft.com|0|-1"
+        self.scripts.append(script)
+        return 0, "regle|1\nresolu|%d" % (self.resolution or len(self.scripts) > 1)
+
+    def test_dns_muets_proposition_sans_preselection(self):
+        succes, message = self.coeur.network_test()
+        self.assertFalse(succes)
+        self.assertEqual((self.coeur.panne, self.coeur.reseau), ("net_dns_ko", "dnschange"))
+        self.assertIn("192.0.2.1", message)
+        self.assertTrue(self.coeur.dns["manuel"])
+        self.assertEqual(self.coeur.dns["actuels"], ["192.0.2.1", "fe80::1"])
+        self.assertTrue(self.coeur.dns["auto"]["possible"])
+        self.assertEqual({c["categorie"] for c in self.coeur.dns["choix"]},
+                         set(serveurs_dns.CATEGORIES))
+        self.assertEqual(self.scripts, [])  # le diagnostic ne modifie rien
+
+    def test_la_reparation_douce_garde_la_proposition(self):
+        self.coeur._executer = lambda c, *a, **k: (
+            (0, "") if c[0] == "ipconfig" else self.executer(c))
+        self.coeur.network_fix()
+        self.assertEqual(self.coeur.reseau, "dnschange")
+
+    def test_un_seul_serveur_muet(self):
+        self.muets = {"192.0.2.1"}
+        succes, message = self.coeur.network_test()
+        self.assertTrue(succes)
+        self.assertTrue(self.coeur.partiel)
+        self.assertIsNone(self.coeur.dns)
+
+    def test_vpn_ou_entreprise_rien_a_changer(self):
+        for reglage in ({"vpn": True}, {"domaine": True}):
+            self.config = reglage
+            self.coeur.network_test()
+            self.assertEqual(self.coeur.reseau, "netfix")
+            self.assertIsNone(self.coeur.dns)
+            self.coeur.selection = {"id": "google", "ipv6": True}
+            self.assertFalse(self.coeur.dns_apply()[0])
+        self.assertEqual(self.scripts, [])
+
+    def test_aucune_reponse_nulle_part_pas_de_proposition(self):
+        self.coeur._config_dns = lambda: serveurs_dns.lire_config(config_windows())
+        with patch.object(serveurs_dns, "tester", dict.fromkeys):
+            self.coeur.network_test()
+        self.assertIsNone(self.coeur.dns)
+
+    def test_application_puis_restauration(self):
+        self.coeur.selection = {"id": "cloudflare_secu", "ipv6": True}
+        succes, message = self.coeur.dns_apply()
+        self.assertTrue(succes, message)
+        self.assertIn("'1.1.1.2','1.0.0.2','2606:4700:4700::1112'", self.scripts[0])
+        self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["192.0.2.1"])
+        # un second changement ne remplace pas le réglage d'origine
+        applique = serveurs_dns.sauvegardes()[GUID]["applique"]
+        self.config = {"fixe4": ",".join(a for a in applique if ":" not in a),
+                       "fixe6": ",".join(a for a in applique if ":" in a)}
+        self.coeur.dns_apply()
+        self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["192.0.2.1"])
+        self.scripts.clear()
+        self.assertTrue(self.coeur.dns_restore()[0])
+        self.assertIn("-ResetServerAddresses", self.scripts[0])
+        self.assertIn("('192.0.2.1')", self.scripts[0])
+        self.assertEqual(serveurs_dns.sauvegardes(), {})
+        self.assertFalse(self.coeur.dns_restaurable)
+
+    def test_reglage_modifie_dans_windows_devient_l_original(self):
+        self.coeur.selection = {"id": "google", "ipv6": True}
+        self.coeur.dns_apply()
+        self.config = {"fixe4": "9.9.9.9"}  # changé à la main depuis
+        self.coeur.dns_apply()
+        self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["9.9.9.9"])
+
+    def test_echec_retour_en_arriere(self):
+        self.resolution = False
+        self.coeur.selection = {"id": "google", "ipv6": False}
+        succes, message = self.coeur.dns_apply()
+        self.assertFalse(succes)
+        self.assertNotIn("2001:4860", self.scripts[0])
+        self.assertEqual(len(self.scripts), 2)
+        self.assertIn("('192.0.2.1')", self.scripts[1])
+        self.assertIn(core.t("fr", "dns_echec").split(" :")[0], message)
+
+    def test_sans_sauvegarde_aucun_changement(self):
+        with patch.object(serveurs_dns, "sauvegarder", lambda config: False):
+            self.coeur.selection = {"id": "google", "ipv6": False}
+            self.assertFalse(self.coeur.dns_apply()[0])
+        self.assertEqual(self.scripts, [])
 
 
 class ReparationReseau(unittest.TestCase):

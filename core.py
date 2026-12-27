@@ -20,6 +20,7 @@ from xml.etree import ElementTree
 from diagnostic import Annulation, Diagnostic, dossiers_temp
 from langues import t
 import memoire
+import serveurs_dns
 from parcours import parcourir
 import smart
 import gravite
@@ -363,6 +364,8 @@ class CoreMaintenance(Diagnostic):
         self.erreurs_disque = None  # None : pas encore analysé
         self.reseau = None  # réparation à proposer ; "" : plus aucune
         self.panne = None  # résumé du dernier diagnostic réseau
+        self.dns = None  # DNS en panne : ce que la fenêtre de choix doit afficher
+        self.dns_restaurable = None  # un réglage DNS d'origine est enregistré
         self.etat = None  # (niveau, nombre) pour la pastille du tableau de bord
         self.rapport = ""
         self.maj_disponibles = None
@@ -571,6 +574,8 @@ class CoreMaintenance(Diagnostic):
         if self.reseau is None:  # le diagnostic n'a rien pu mesurer : ne rien proposer
             return False, message
         lignes = [t(self.langue, "netfix_ko"), message]
+        if self.reseau == "dnschange":
+            return False, "\n".join(lignes)
         if self.panne == "net_box_seule":  # la panne est au-delà du PC
             self.reseau = ""
         else:
@@ -773,10 +778,13 @@ $d = @{}
 $srv = ($c.DNSServer | Where-Object AddressFamily -eq 2).ServerAddresses | Select-Object -First 1
 if ($srv) { $d.Server = $srv }
 if ($g) { P 'gw' $g }
-P 'net' '1.1.1.1'
+$n = P 'net' '1.1.1.1'
+if ($n -like '*|0|-1') { P 'net' 'SECONDE' } else { $n }
 $s = [Diagnostics.Stopwatch]::StartNew()
 try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile @d -ErrorAction Stop | Out-Null; "dns|www.microsoft.com|1|$($s.ElapsedMilliseconds)" }
 catch { "dns|www.microsoft.com|0|-1" }"""
+        pays = serveurs_dns.pays()
+        script = script.replace("SECONDE", serveurs_dns.seconde_adresse(pays))
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             "utf-8-sig")
@@ -785,23 +793,113 @@ catch { "dns|www.microsoft.com|0|-1" }"""
         if "net" not in mesures or "dns" not in mesures:
             return False, t(self.langue, "net_illisible") + "\n" + sortie
         hote_dns, ok, ms_dns = mesures["dns"]
+        config = self._config_dns()
+        analyse = serveurs_dns.analyser(config, pays) if config else None
+        resolu = ok == "1"
+        if analyse and analyse["etat"] is not None:
+            resolu = analyse["etat"]  # ce que disent les serveurs eux-mêmes
         recus = {c: int(mesures[c][1]) for c in ("gw", "net") if c in mesures}
-        self.panne = resume_reseau(recus.get("gw"), recus["net"], ok == "1")
+        internet = recus["net"]
+        if not resolu and analyse and analyse["temoins_ok"]:
+            internet = internet or 4  # le ping est bloqué, mais Internet répond
+        self.panne = resume_reseau(recus.get("gw"), internet, resolu)
         lignes = []
         for cle, n in recus.items():
             hote, _, ms = mesures[cle]
             icone = "✅" if n > 2 else "⚠️"
             # beaucoup de box ignorent le ping : sans importance si Internet répond
-            if cle == "gw" and not n and recus["net"] and ok == "1":
+            if cle == "gw" and not n and recus["net"] and resolu:
                 icone = "🔵"
             lignes.append(t(self.langue, "net_" + cle, icone=icone,
                             hote=hote, recus=n, ms=ms if n else "—"))
-        lignes.append(t(self.langue, "net_dns", icone="✅" if ok == "1" else "❌",
-                        hote=hote_dns, ms=ms_dns if ok == "1" else "—"))
-        self.reseau = "" if ok == "1" else "netfix"
+        self.reseau, self.dns = "" if resolu else "netfix", None
+        self.dns_restaurable = bool(serveurs_dns.sauvegardes())
+        if analyse and analyse["mesures"]:
+            for adresse, temps in analyse["mesures"]:
+                if temps is None:
+                    lignes.append(t(self.langue, "net_serveur_muet", icone="❌",
+                                    hote=adresse.split("%")[0]))
+                else:
+                    lignes.append(t(self.langue, "net_serveur", icone="✅",
+                                    hote=adresse.split("%")[0], ms=temps))
+        else:
+            lignes.append(t(self.langue, "net_dns", icone="✅" if resolu else "❌",
+                            hote=hote_dns, ms=ms_dns if ok == "1" else "—"))
+        if analyse and analyse["non_testes"]:
+            lignes.append(t(self.langue, "net_v6_non_teste"))
         if self.panne in ("net_ping", "net_instable"):
             self.partiel = True
-        return ok == "1", "\n".join([par_phrases(t(self.langue, self.panne))] + lignes)
+        if resolu and analyse and analyse["muets"]:
+            self.partiel = True
+            lignes.append(par_phrases(t(self.langue, "net_dns_un_muet")))
+        if not resolu and analyse and analyse["etat"] is False:
+            if config["vpn"] or config["domaine"]:  # des adresses internes en dépendent
+                lignes.append(par_phrases(t(self.langue, "net_dns_vpn")))
+            else:
+                self.reseau = "dnschange"
+                self.dns = serveurs_dns.propositions(config, pays, analyse["ipv6"])
+                self.dns.update(
+                    carte=config["carte"], ipv6=analyse["ipv6"],
+                    manuel=bool(config["fixe4"] or config["fixe6"]),
+                    actuels=[a.split("%")[0] for a, _ in analyse["mesures"]])
+                lignes.append(par_phrases(t(self.langue, "net_dns_proposer")))
+        return resolu, "\n".join([par_phrases(t(self.langue, self.panne))] + lignes)
+
+    def _config_dns(self):
+        code, sortie = self._powershell(serveurs_dns.SCRIPT_CONFIG)
+        return serveurs_dns.lire_config(sortie)
+
+    def _regler_dns(self, guid, adresses, automatique):
+        """(réglage accepté, résolution des noms fonctionnelle)."""
+        code, sortie = self._powershell(
+            serveurs_dns.script_reglage(guid, adresses, automatique))
+        lignes = sortie.splitlines()
+        return "regle|1" in lignes, "resolu|1" in lignes
+
+    def dns_apply(self):
+        """Change les DNS après sauvegarde ; revient en arrière si cela échoue."""
+        config = self._config_dns()
+        if not config:
+            return False, t(self.langue, "net_illisible")
+        if config["vpn"] or config["domaine"]:
+            return False, t(self.langue, "net_dns_vpn")
+        choix, ipv6 = self.selection["id"], self.selection["ipv6"]
+        adresses = serveurs_dns.adresses_de(choix, ipv6)
+        if not serveurs_dns.sauvegarder(config):
+            return False, t(self.langue, "dns_sauvegarde_ko")
+        self.dns_restaurable = True
+        self.progress(30)
+        regle, resolu = self._regler_dns(config["guid"], adresses, choix == "auto")
+        self.progress(70)
+        if regle and resolu:
+            fixes = adresses if ipv6 or choix == "auto" else adresses + config["fixe6"]
+            serveurs_dns.noter_applique(config["guid"], fixes)
+            self.reseau = ""
+            nom = (t(self.langue, "dns_automatique") if choix == "auto"
+                   else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
+            return True, "\n".join([par_phrases(t(self.langue, "dns_ok", nom=nom))]
+                                   + [a.split("%")[0] for a in adresses])
+        retour, _ = self._regler_dns(config["guid"], config["fixe4"] + config["fixe6"], True)
+        cle = "dns_echec" if retour else "dns_echec_total"
+        return False, par_phrases(t(self.langue, cle))
+
+    def dns_restore(self):
+        """Remet les DNS tels qu'ils étaient avant le premier changement."""
+        rates = 0
+        for guid, reglage in serveurs_dns.sauvegardes().items():
+            try:
+                adresses = reglage["fixe4"] + reglage["fixe6"]
+                regle, _ = self._regler_dns(guid, adresses, True)
+            except (ValueError, KeyError, TypeError):
+                regle = False
+            if regle:
+                serveurs_dns.oublier(guid)
+            else:
+                rates += 1
+        self.dns_restaurable = bool(rates)
+        if rates:
+            return False, par_phrases(t(self.langue, "dns_restaurer_ko"))
+        return True, t(self.langue, "dns_restaures")
 
     def _lecteurs(self):
         """Plusieurs lectures à la fois sur SSD ; une seule sur disque mécanique."""

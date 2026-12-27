@@ -18,7 +18,7 @@ from datetime import datetime
 from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
-    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QListWidget, QListWidgetItem,
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -33,6 +33,7 @@ import erreurs
 import extras
 import reglages
 import perso
+import serveurs_dns
 from diagnostic import redemarrage_en_attente
 import tableau
 import suivi_maj
@@ -229,7 +230,8 @@ CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
 SANS_VEILLE = CRITIQUES | {"upgrade", "memory"}  # la mise en veille couperait l'opération
 METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
             "preview": "measure_cleanup", "purge": "purge_caches",
-            "netfix": "network_fix", "netreset": "network_reset"}
+            "netfix": "network_fix", "netreset": "network_reset",
+            "dnschange": "dns_apply", "dnsrestore": "dns_restore"}
 
 
 def preferences():
@@ -413,6 +415,9 @@ def appliquer_theme(theme):
         " border:none; font-weight:bold; padding:10px; }"
         f"QPushButton#nouveaute:hover {{ background:{QColor(annonce).darker(112).name()}; }}"
         "QPushButton::menu-indicator { image:none; width:0; }"
+        f"QPushButton#categorie:checked {{ background:{accent}; color:{perso.texte_sur(accent)};"
+        f" border-color:{accent}; }}"
+        f"QRadioButton:disabled {{ color:{discret}; }}"
         f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
         f"QPushButton#groupe:hover {{ color:{texte}; }}"
@@ -501,6 +506,8 @@ class Worker(QThread):
         self.cles = cles
         self.erreurs = None
         self.reseau = None
+        self.dns = None
+        self.dns_restaurable = None
         self.maj = None
         self.selection, self.paquets = selection, []
         self.activer_protection = False
@@ -567,6 +574,8 @@ class Worker(QThread):
             self.conclure(cle, libelle, cores[cle], *taches[cle].result(), resultats)
             if cores[cle].reseau is not None:
                 self.reseau = cores[cle].reseau
+                self.dns = cores[cle].dns
+                self.dns_restaurable = cores[cle].dns_restaurable
 
     def run(self):
         resultats = []
@@ -603,6 +612,9 @@ class Worker(QThread):
             self.erreurs = core.erreurs_disque
             if core.reseau is not None:
                 self.reseau = core.reseau
+                self.dns = core.dns
+            if core.dns_restaurable is not None:
+                self.dns_restaurable = core.dns_restaurable
             self.maj = core.maj_disponibles
             self.paquets = core.paquets
             if core.gros_fichiers is not None:
@@ -760,6 +772,11 @@ class MainWindow(QMainWindow):
         self.bouton_reseau.clicked.connect(lambda: self.lancer([self.suite_reseau]))
         self.bouton_reseau.hide()
         principal.addWidget(self.bouton_reseau)
+        self.dns = None  # propositions du dernier diagnostic
+        self.restaurer_dns = QPushButton()
+        self.restaurer_dns.clicked.connect(lambda: self.lancer(["dnsrestore"]))
+        self.restaurer_dns.hide()
+        principal.addWidget(self.restaurer_dns)
 
         self.nettoyer = QPushButton()
         self.nettoyer.setObjectName("principal")
@@ -1028,6 +1045,7 @@ class MainWindow(QMainWindow):
             titre.setText(f"{fleche}  {t(self.langue, groupe).upper()}")
         self.titre_journal.setText(t(self.langue, "journal").upper())
         self.reparer.setText(t(self.langue, "op_repair"))
+        self.restaurer_dns.setText(t(self.langue, "op_dnsrestore"))
         if self.suite_reseau:
             self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
         self.maj.setText(t(self.langue, "op_upgrade"))
@@ -1235,10 +1253,15 @@ class MainWindow(QMainWindow):
             cles = [c for c in cles if c != "bin"]
         if "repair" in cles and not self.confirmer("confirmer_repair"):
             return
-        for cle, question in (("netfix", "confirmer_netfix"), ("netreset", "confirmer_netreset")):
+        for cle, question in (("netfix", "confirmer_netfix"), ("netreset", "confirmer_netreset"),
+                              ("dnsrestore", "confirmer_dns_restaurer")):
             if cle in cles and not self.confirmer(question):
                 return
         selection = None
+        if "dnschange" in cles:
+            selection = self.choisir_dns()
+            if not selection:
+                return
         if "memory" in cles:
             selection = self.choisir_duree_memoire()
             if not selection:
@@ -1287,7 +1310,8 @@ class MainWindow(QMainWindow):
         self.worker.finished.connect(lambda: self.activer(True))
         self.activer(False)
         # des lectures lancées ensemble ne peuvent pas être arrêtées entre deux
-        self.annuler.setVisible(not (len(cles) > 1 and LECTURES.issuperset(cles)))
+        self.annuler.setVisible(not (len(cles) > 1 and LECTURES.issuperset(cles)
+                                     or cles[0] in ("dnschange", "dnsrestore")))
         self.worker.start()
 
     def confirmer(self, cle, avis=""):
@@ -1323,6 +1347,99 @@ class MainWindow(QMainWindow):
         if dialogue.exec_() != QDialog.Accepted:
             return None
         return next(minutes for minutes, case in choix if case.isChecked())
+
+    def choisir_dns(self):
+        """Fenêtre de choix des DNS : {"id", "ipv6"}, ou None si annulé.
+        Rien n'est présélectionné ; les serveurs muets sont grisés."""
+        donnees = self.dns
+        if not donnees:
+            return None
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "op_dnschange"))
+        dialogue.setMinimumWidth(540)
+        disposition = QVBoxLayout(dialogue)
+        mode = t(self.langue, "dns_manuel" if donnees["manuel"] else "dns_auto")
+        avis = QLabel(t(self.langue, "dns_actuels", carte=donnees["carte"], mode=mode)
+                      + "\n" + "\n".join(donnees["actuels"]))
+        avis.setWordWrap(True)
+        disposition.addWidget(avis)
+        groupe, cases = QButtonGroup(dialogue), {}
+
+        def ajouter(ou, identifiant, nom, temps, possible, description, adresses):
+            etat = (f"{temps} ms" if temps is not None
+                    else "—" if possible else t(self.langue, "dns_muet"))
+            case = QRadioButton(f"{nom}  —  {etat}")
+            case.setEnabled(possible)
+            detail = QLabel("\n".join([description] + ([adresses] if adresses else [])))
+            detail.setObjectName("discret")
+            detail.setWordWrap(True)
+            detail.setContentsMargins(24, 0, 0, 6)
+            ou.addWidget(case)
+            ou.addWidget(detail)
+            groupe.addButton(case)
+            cases[case] = (identifiant, nom)
+
+        auto = donnees["auto"]
+        ajouter(disposition, "auto", t(self.langue, "dns_automatique"), auto["ms"],
+                auto["possible"], t(self.langue, "dns_automatique_desc"), "")
+        onglets, boutons_onglets = QHBoxLayout(), QButtonGroup(dialogue)
+        pages = QStackedWidget()
+        for rang, categorie in enumerate(serveurs_dns.CATEGORIES):
+            bouton = QPushButton(t(self.langue, "dns_cat_" + categorie))
+            bouton.setObjectName("categorie")
+            bouton.setCheckable(True)
+            bouton.setAutoDefault(False)
+            bouton.setChecked(rang == 0)
+            boutons_onglets.addButton(bouton)
+            onglets.addWidget(bouton)
+            bouton.clicked.connect(lambda _, i=rang: pages.setCurrentIndex(i))
+            page = QWidget()
+            liste = QVBoxLayout(page)
+            liste.setContentsMargins(0, 0, 0, 0)
+            for c in donnees["choix"]:
+                if c["categorie"] == categorie:
+                    v4 = next(a for a in c["adresses"] if ":" not in a)
+                    v6 = next((a for a in c["adresses"] if ":" in a), "")
+                    ajouter(liste, c["id"], c["nom"], c["ms"], c["ms"] is not None,
+                            f"+ {t(self.langue, c['avantage'])}\n"
+                            f"− {t(self.langue, c['inconvenient'])}",
+                            "   ".join(filter(None, (v4, v6))))
+            liste.addStretch()
+            pages.addWidget(page)
+        disposition.addLayout(onglets)
+        defilement = QScrollArea()
+        defilement.setWidgetResizable(True)
+        defilement.setFrameShape(QScrollArea.NoFrame)
+        defilement.setMinimumHeight(320)
+        defilement.setWidget(pages)
+        disposition.addWidget(defilement)
+        for cle in ("dns_blocage", "dns_sauvegarde"):
+            note = QLabel(t(self.langue, cle))
+            note.setObjectName("discret")
+            note.setWordWrap(True)
+            disposition.addWidget(note)
+        boutons = QDialogButtonBox()
+        appliquer = boutons.addButton(t(self.langue, "perso_appliquer"),
+                                      QDialogButtonBox.AcceptRole)
+        appliquer.setEnabled(False)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        annuler.setDefault(True)
+        groupe.buttonClicked.connect(lambda _: appliquer.setEnabled(True))
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        disposition.addWidget(boutons)
+        if dialogue.exec_() != QDialog.Accepted or groupe.checkedButton() is None:
+            return None
+        identifiant, nom = cases[groupe.checkedButton()]
+        adresses = serveurs_dns.adresses_de(identifiant, donnees["ipv6"])
+        question = t(self.langue, "dns_confirmer", nom=nom, carte=donnees["carte"])
+        if adresses:
+            question += "\n\n" + "\n".join(adresses)
+        reponse = QMessageBox.question(self, self.windowTitle(), question,
+                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if reponse != QMessageBox.Yes:
+            return None
+        return {"id": identifiant, "ipv6": donnees["ipv6"]}
 
     def choisir_composants(self):
         """Options du nettoyage WinSxS, ou None si annulé."""
@@ -1626,6 +1743,7 @@ class MainWindow(QMainWindow):
             self.taches.setVisible(not libre)
         self.reparer.setEnabled(libre)
         self.bouton_reseau.setEnabled(libre)
+        self.restaurer_dns.setEnabled(libre)
         self.maj.setEnabled(libre)
         self.nettoyer.setEnabled(libre)
         if libre:
@@ -1647,8 +1765,11 @@ class MainWindow(QMainWindow):
         texte = "\n".join(f"{icone} {nom}" for nom, _, icone in resultats)
         if self.worker.erreurs is not None:
             self.reparer.setVisible(self.worker.erreurs)
+        if self.worker.dns_restaurable is not None:
+            self.restaurer_dns.setVisible(self.worker.dns_restaurable)
         if self.worker.reseau is not None:
             self.suite_reseau = self.worker.reseau
+            self.dns = self.worker.dns
             if self.suite_reseau:
                 self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
             self.bouton_reseau.setVisible(bool(self.suite_reseau))
