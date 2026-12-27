@@ -794,12 +794,12 @@ A bios { Get-CimInstance Win32_BIOS | ForEach-Object { "$($_.SMBIOSBIOSVersion) 
 A memoire { "{0:N1} / {1:N1} GB" -f ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB) }
 A barrette { Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Capacity/1GB) GB, $($_.ConfiguredClockSpeed) MT/s, $($_.Manufacturer) $($_.PartNumber)".Trim() } }
 A gpu { Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" } }
-A ip { Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | ForEach-Object { "$($_.IPv4Address.IPAddress) ($($_.InterfaceAlias))" } }
+A ip { CARTES | ForEach-Object { "$($_.IPv4Address.IPAddress) ($($_.InterfaceAlias))" } }
 A mac { Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { "$($_.MacAddress) ($($_.Name))" } }
 A secureboot { Confirm-SecureBootUEFI }
 A tpm { (Get-Tpm).TpmReady }
 A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
-"""
+""".replace("CARTES", serveurs_dns.CARTES)
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             "utf-8-sig", limite=8000)
@@ -825,7 +825,7 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
                         v = v.replace(" GB", " Go")
                     else:
                         v = re.sub(r"(\d+) j ", r"\1 d ", v)
-                    lignes.append(f"{t(self.langue, 'si_' + cle):<22}: {v}")
+                    lignes.append(f"{t(self.langue, 'si_' + cle):<23}: {v}")
         return True, "\n".join(lignes)
 
     def network_test(self):
@@ -834,7 +834,7 @@ function P($cle, $hote) { $p = New-Object Net.NetworkInformation.Ping; $ms = @()
   1..4 | ForEach-Object { try { $r = $p.Send($hote, 1500); if ($r.Status -eq 'Success') { $ms += $r.RoundtripTime } } catch {} }
   $moy = if ($ms.Count) { [math]::Round(($ms | Measure-Object -Average).Average) } else { -1 }
   "$cle|$hote|$($ms.Count)|$moy" }
-$c = Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1
+$c = CARTES | Select-Object -First 1
 $g = $c.IPv4DefaultGateway.NextHop
 $d = @{}
 $srv = ($c.DNSServer | Where-Object AddressFamily -eq 2).ServerAddresses | Select-Object -First 1
@@ -847,6 +847,7 @@ try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile @d -ErrorAction 
 catch { "dns|www.microsoft.com|0|-1" }"""
         pays = serveurs_dns.pays()
         script = script.replace("SECONDE", serveurs_dns.seconde_adresse(pays))
+        script = script.replace("CARTES", serveurs_dns.CARTES)
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             "utf-8-sig")

@@ -167,7 +167,12 @@ def tester(serveurs):
 
 # ---------- réglage de Windows ----------
 
-SCRIPT_CONFIG = r"""$c = Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1
+# cartes reliées à une box : une carte déconnectée peut garder une passerelle
+# (Status vide, connexion PPP par exemple : la carte est conservée)
+CARTES = ("Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and "
+          "$_.NetAdapter.Status -notin 'Disconnected','Disabled','Not Present' }")
+
+SCRIPT_CONFIG = r"""$c = CARTES | Select-Object -First 1
 if ($c) {
   $i = $c.InterfaceIndex
   $g = "$($c.NetAdapter.InterfaceGuid)"
@@ -181,7 +186,7 @@ if ($c) {
     fixe4 = "$($r4.NameServer)"; fixe6 = "$($r6.NameServer)"; dhcp4 = "$($r4.DhcpNameServer)"
     vpn = $vpn; domaine = [bool](Get-CimInstance Win32_ComputerSystem).PartOfDomain
   } | ConvertTo-Json -Compress).Replace('%', '\u0025')
-}"""
+}""".replace("CARTES", CARTES)
 
 
 def _liste(texte):

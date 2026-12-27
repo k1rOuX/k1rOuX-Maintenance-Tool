@@ -194,7 +194,7 @@ class Pastille(QPushButton):
 
 
 # « libellé aligné : valeur » (Informations système, mesure des performances)
-LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{22}): ")
+LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{23}): ")
 ARABE = re.compile("[\u0600-\u06ff]")  # ligne écrite de droite à gauche : laissée telle quelle
 
 

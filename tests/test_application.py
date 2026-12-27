@@ -1082,6 +1082,19 @@ class Performances(unittest.TestCase):
         self.assertIn("secteur", texte)
 
 
+class CartesDeconnectees(unittest.TestCase):
+    def test_ecartees_partout(self):
+        scripts = [serveurs_dns.SCRIPT_CONFIG]
+        for operation in ("system_info", "network_test"):
+            coeur = core.CoreMaintenance(langue="fr")
+            coeur._executer = lambda commande, *a, **k: scripts.append(commande[-1]) or (1, "")
+            getattr(coeur, operation)()
+        self.assertEqual(len(scripts), 3)
+        for script in scripts:
+            self.assertIn(serveurs_dns.CARTES, script)
+            self.assertNotIn("Where-Object IPv4DefaultGateway", script)
+
+
 class TestMemoire(unittest.TestCase):
     def zones(self):
         return memoire.reserver(4 * memoire.MIO, morceau=2 * memoire.MIO)
@@ -1335,7 +1348,7 @@ class ChangementDNS(unittest.TestCase):
 
     def executer(self, commande, *_, **__):
         script = commande[-1]
-        if "Get-NetIPConfiguration | Where-Object IPv4DefaultGateway" in script and "P 'net'" not in script:
+        if "'cfg|'" in script:
             return 0, config_windows(**self.config)
         if "'alea|1'" in script:
             self.essais.append(script)
