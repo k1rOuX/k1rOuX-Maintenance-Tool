@@ -1035,6 +1035,13 @@ class TestMemoire(unittest.TestCase):
         self.assertIn("copie de blocs", texte)
 
 
+class MiseEnLignes(unittest.TestCase):
+    def test_une_phrase_par_ligne(self):
+        self.assertEqual(core.par_phrases("Fini. Lancez 1.5 Go ; puis rien."),
+                         "Fini.\nLancez 1.5 Go ;\npuis rien.")
+        self.assertEqual(core.par_phrases("完成。重试。"), "完成。\n重试。")
+
+
 class ReparationReseau(unittest.TestCase):
     def coeur(self, dns_ok=True, codes=(0, 0), sauvegarde="C:/reseau.txt"):
         coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")

@@ -422,6 +422,10 @@ def appliquer_theme(theme):
         "QListWidget::indicator:checked, QTreeWidget::indicator:checked,"
         " QCheckBox::indicator:checked"
         f' {{ border-color:{accent}; image:url("{image_coche(accent)}"); }}'
+        f"QRadioButton::indicator {{ width:14px; height:14px; border:1px solid {discret};"
+        f" border-radius:8px; background:{fond}; }}"
+        f"QRadioButton::indicator:checked {{ width:8px; height:8px; border:4px solid {accent};"
+        f" background:{perso.texte_sur(accent)}; }}"
         "QListWidget::item { padding:2px; }"
         "QTreeWidget::item:selected, QListWidget::item:selected"
         f" {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
@@ -1726,6 +1730,7 @@ def main():
     if sys.platform == "win32" and not est_admin() and relancer_en_admin():
         return
     app = QApplication(sys.argv)  # doit exister avant tout widget
+    app.setAttribute(Qt.AA_DisableWindowContextHelpButton)  # « ? » sans aide derrière
     if sys.platform == "win32":  # icône propre dans la barre des tâches
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("k1rOuX.MaintenanceTool")
     app.setWindowIcon(QIcon(chemin_ressource("icone.ico")))

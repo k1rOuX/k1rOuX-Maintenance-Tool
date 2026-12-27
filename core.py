@@ -306,6 +306,11 @@ def vers_corbeille(chemin):
         raise OSError("corbeille")
 
 
+def par_phrases(texte):
+    """Une phrase par ligne : un renvoi automatique perdrait le retrait du journal."""
+    return re.sub(r"(?<=[.;]) (?=\S)|(?<=[。；])(?=\S)", "\n", texte)
+
+
 class EtatAlimentation(ctypes.Structure):  # SYSTEM_POWER_STATUS
     _fields_ = [("secteur", ctypes.c_ubyte), ("batterie", ctypes.c_ubyte),
                 ("charge", ctypes.c_ubyte), ("economie", ctypes.c_ubyte),
@@ -495,13 +500,13 @@ class CoreMaintenance(Diagnostic):
             return False, "\n".join([
                 gravite.marque(gravite.CRITIQUE, t(self.langue, "mem_erreurs",
                                                    n=erreurs, essais=essais)),
-                "💡 " + t(self.langue, "mem_conseil")])
+                "💡 " + par_phrases(t(self.langue, "mem_conseil"))])
         if not complet:
             self.partiel = True
             return False, t(self.langue, "mem_arrete")
         return True, "\n".join([
             t(self.langue, "mem_ok", taille=testee, totale=self._taille(totale), cycles=cycles),
-            t(self.langue, "mem_limite")])
+            par_phrases(t(self.langue, "mem_limite"))])
 
     def _cycle_memoire(self, cycle, erreurs):
         self.log(t(self.langue, "mem_cycle_ko" if erreurs else "mem_cycle_ok",
@@ -549,7 +554,7 @@ class CoreMaintenance(Diagnostic):
         if self.reseau is None:  # le diagnostic n'a rien pu mesurer : ne rien proposer
             return False, message
         self.reseau = "netreset"  # seulement maintenant : la réparation complète
-        return False, t(self.langue, "netfix_ko") + "\n" + message
+        return False, par_phrases(t(self.langue, "netfix_ko")) + "\n" + message
 
     def network_reset(self):
         """Réinitialise Winsock et TCP/IP, seulement après sauvegarde."""
