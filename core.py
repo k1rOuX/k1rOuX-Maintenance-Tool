@@ -631,7 +631,7 @@ class CoreMaintenance(Diagnostic):
         if succes:
             self.reseau = ""
             return succes, t(self.langue, "netfix_ok") + "\n" + message
-        if self.reseau is None:  # le diagnostic n'a rien pu mesurer : ne rien proposer
+        if not self.reseau:  # rien de mesuré ou plus rien de branché : ne rien proposer
             return False, message
         lignes = [t(self.langue, "netfix_ko"), message]
         if self.reseau == "dnschange":
@@ -844,7 +844,8 @@ $n = P 'net' '1.1.1.1'
 if ($n -like '*|0|-1') { P 'net' 'SECONDE' } else { $n }
 $s = [Diagnostics.Stopwatch]::StartNew()
 try { Resolve-DnsName 'www.microsoft.com' -DnsOnly -NoHostsFile @d -ErrorAction Stop | Out-Null; "dns|www.microsoft.com|1|$($s.ElapsedMilliseconds)" }
-catch { "dns|www.microsoft.com|0|-1" }"""
+catch { "dns|www.microsoft.com|0|-1" }
+try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Status -eq 'Up').Count)" } catch {}"""
         pays = serveurs_dns.pays()
         script = script.replace("SECONDE", serveurs_dns.seconde_adresse(pays))
         script = script.replace("CARTES", serveurs_dns.CARTES)
@@ -879,6 +880,10 @@ catch { "dns|www.microsoft.com|0|-1" }"""
                             hote=hote, recus=n, ms=ms if n else "—"))
         self.reseau, self.dns = "" if resolu else "netfix", None
         self.dns_restaurable = bool(serveurs_dns.sauvegardes())
+        # rien de branché : aucune réparation ne peut agir. Une carte connectée sans
+        # adresse, ou un nombre illisible, laisse la réparation proposée
+        if self.panne == "net_aucune" and "cartes|0" in sortie.splitlines():
+            self.reseau = ""
         if analyse:
             lignes += self._lignes_dns(analyse, "⚠️" if indirect else "❌")
         if not (analyse and analyse["mesures"]):  # réglage illisible : test de Windows

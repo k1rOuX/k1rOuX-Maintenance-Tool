@@ -1546,6 +1546,25 @@ class ReparationReseau(unittest.TestCase):
         coeur.network_fix()
         self.assertIsNone(coeur.reseau)
 
+    def test_aucune_carte_connectee_rien_a_reparer(self):
+        def proposition(*cartes):
+            coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+            sortie = "\n".join(("net|1.1.1.1|0|-1", "dns|www.microsoft.com|0|-1", *cartes))
+            coeur._executer = lambda *a, **k: (0, sortie)
+            coeur._config_dns = lambda: None
+            coeur.network_test()
+            self.assertEqual(coeur.panne, "net_aucune")
+            return coeur.reseau
+
+        self.assertEqual(proposition("cartes|0"), "")
+        self.assertEqual(proposition("cartes|1"), "netfix")  # branchée, sans adresse
+        self.assertEqual(proposition(), "netfix")  # nombre illisible
+
+        coeur = self.coeur(dns_ok=False)  # débranché pendant la réparation
+        coeur.network_test = lambda: (setattr(coeur, "reseau", ""), (False, "débranché"))[1]
+        self.assertEqual(coeur.network_fix(), (False, "débranché"))
+        self.assertEqual(coeur.reseau, "")
+
     def test_rien_sans_sauvegarde(self):
         coeur = self.coeur(sauvegarde=None)
         self.assertFalse(coeur.network_reset()[0])
