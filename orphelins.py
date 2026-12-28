@@ -217,12 +217,18 @@ def identite(e):
 
 
 def supprimer(choisis):
-    """Revérifie, sauvegarde, puis supprime. Retourne (supprimées, fichier .reg, erreurs)."""
+    """Revérifie, sauvegarde, puis supprime. Retourne (supprimées, fichier .reg,
+    échecs [(nom, erreur)], laissées car elles ne sont plus orphelines)."""
     voulus = {identite(e) for e in choisis}
     elements = [e for e in detecter() if identite(e) in voulus]  # toujours orphelines ?
+    restantes = {identite(e) for e in elements}
+    laissees = [e for e in choisis if identite(e) not in restantes]
     if not elements:
-        return [], "", []
-    fichier = sauvegarder(elements)  # en cas d'échec, rien n'est supprimé
+        return [], "", [], laissees
+    try:
+        fichier = sauvegarder(elements)
+    except (OSError, ValueError, TypeError) as erreur:  # rien n'est supprimé
+        raise erreurs.SauvegardeImpossible from erreur
     faites, echecs = [], []
     for e in elements:
         try:
@@ -233,8 +239,8 @@ def supprimer(choisis):
                     winreg.DeleteValue(k, e["valeur"])
             faites.append(e)
         except OSError as erreur:
-            echecs.append(f"{e['nom']} : {erreur}")
-    return faites, fichier, echecs
+            echecs.append((e["nom"], erreur))
+    return faites, fichier, echecs, laissees
 
 
 def ecrire(ruche, chemin, contenu):
@@ -313,7 +319,7 @@ class Analyse(QThread):
             self.fini.emit(detecter(), "")
         except Exception as e:
             erreurs.noter(f"Entrées orphelines : {e!r}")
-            self.fini.emit([], str(e))
+            self.fini.emit([], repr(e))
 
 
 class FenetreOrphelins(QDialog):
@@ -373,7 +379,11 @@ class FenetreOrphelins(QDialog):
             self.lignes.append((ligne, e))
         for i, largeur in enumerate((220, 140, 270)):
             self.arbre.setColumnWidth(i, largeur)
-        self.etat.setText(erreur or ("" if elements else t(self.langue, "orph_rien")))
+        if erreur:  # détail technique : dans erreurs.log
+            self.etat.setText(f"❌ {t(self.langue, 'liste_echec')}\n"
+                              f"💡 {t(self.langue, 'conseil_reessayer')}")
+        else:
+            self.etat.setText("" if elements else t(self.langue, "orph_rien"))
         self.boutons[1].setEnabled(prochaine_sauvegarde() is not None)
         self.boutons[2].setEnabled(True)
         self.actualiser_boutons()
@@ -404,6 +414,19 @@ class FenetreOrphelins(QDialog):
                 lignes += [f"   • {nom}" for nom in noms]
         return lignes
 
+    def non_supprimees(self, echecs, laissees, limite):
+        """Pourquoi des entrées cochées sont encore là : échecs, puis entrées laissées exprès."""
+        lignes = []
+        if echecs:
+            lignes = erreurs.expliquer(self.langue, echecs, "refus_orphelins", limite)
+            lignes.append(t(self.langue, "rapport"))
+        if laissees:
+            lignes.append("🔵 " + t(self.langue, "orph_laissees", n=len(laissees)))
+            lignes += [f"   • {e['nom']}" for e in laissees[:limite]]
+            if limite and len(laissees) > limite:
+                lignes.append("   …")
+        return lignes
+
     def valider(self):
         choisis = self.coches()
         if not choisis:
@@ -411,20 +434,27 @@ class FenetreOrphelins(QDialog):
         if not self.confirmer(t(self.langue, "orph_confirmer", n=len(choisis)), choisis):
             return
         try:
-            faites, fichier, echecs = supprimer(choisis)
-        except (OSError, ValueError, TypeError) as e:
-            erreurs.noter(f"Suppression d'entrées orphelines : {e!r}")
-            self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{e}")
+            faites, fichier, echecs, laissees = supprimer(choisis)
+        except (OSError, ValueError, TypeError, erreurs.SauvegardeImpossible) as e:
+            sans_copie = isinstance(e, erreurs.SauvegardeImpossible)
+            origine = e.__cause__ if sans_copie else e
+            erreurs.noter(f"Suppression d'entrées orphelines : {origine!r}")
+            titre = t(self.langue, "orph_sauvegarde_ko" if sans_copie else "orph_echec")
+            self.annoncer("\n".join([f"❌ {titre}"] + erreurs.suite(self.langue, origine)))
         else:
-            titre = f"{'⚠️' if echecs else '✅'} {t(self.langue, 'orph_supprime', n=len(faites))}"
-            lignes = self.par_type(faites) + [f"❌ {echec}" for echec in echecs]
+            icone = "✅" if faites and not echecs else "⚠️" if faites else "❌" if echecs else "🔵"
+            titre = f"{icone} " + (t(self.langue, "orph_supprime", n=len(faites)) if faites
+                                   else t(self.langue, "orph_aucune"))
+            suite = {limite: self.non_supprimees(echecs, laissees, limite) for limite in (None, 15)}
+            if echecs:
+                self.parent().rapports.append(erreurs.rapport(self.windowTitle(), echecs))
             sauvegarde = []
             if fichier:
                 deux_points = " : " if self.langue == "fr" else ": "
                 sauvegarde = [f"💾 {t(self.langue, 'orph_sauvegarde')}{deux_points}{os.path.basename(fichier)}",
                               f"📁 {os.path.dirname(fichier)}"]
-            self.annoncer("\n".join([titre] + lignes + sauvegarde),
-                          "\n".join([titre] + [f"❌ {e}" for e in echecs] + sauvegarde))
+            self.annoncer("\n".join([titre] + self.par_type(faites) + suite[None] + sauvegarde),
+                          "\n".join([titre] + suite[15] + sauvegarde))
         self.analyser()
 
     def defaire(self):
@@ -438,9 +468,11 @@ class FenetreOrphelins(QDialog):
             remises = restaurer(nom)
         except (OSError, ValueError, KeyError, TypeError) as e:
             erreurs.noter(f"Restauration du registre : {e!r}")
-            detail = (t(self.langue, "orph_modifiee")
-                      if isinstance(e, SauvegardeModifiee) else e)
-            self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{detail}")
+            if isinstance(e, SauvegardeModifiee):
+                lignes = [t(self.langue, "orph_echec"), t(self.langue, "orph_modifiee")]
+            else:
+                lignes = [t(self.langue, "orph_restaurer_ko")] + erreurs.suite(self.langue, e)
+            self.annoncer("❌ " + "\n".join(lignes))
         else:
             titre = f"✅ {t(self.langue, 'orph_restaure', n=len(remises))}"
             suivante = prochaine_sauvegarde()

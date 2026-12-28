@@ -355,17 +355,26 @@ class Registre(Base):
                 mock.patch.object(orphelins, "sauvegarder", return_value="s.reg"), \
                 mock.patch.object(orphelins, "cle"), \
                 mock.patch.object(orphelins, "winreg", create=True) as registre:
-            faites = orphelins.supprimer([entree("b")])[0]
+            faites, _, echecs, laissees = orphelins.supprimer([entree("b")])
         self.assertEqual([e["nom"] for e in faites], ["b"])
+        self.assertEqual((echecs, laissees), ([], []))
         self.assertEqual(registre.DeleteValue.call_count, 1)
 
     def test_rien_sans_sauvegarde(self):
         with mock.patch.object(orphelins, "detecter", return_value=[entree("a")]), \
                 mock.patch.object(orphelins, "sauvegarder", side_effect=OSError), \
                 mock.patch.object(orphelins, "winreg", create=True) as registre:
-            with self.assertRaises(OSError):
+            with self.assertRaises(orphelins.erreurs.SauvegardeImpossible):
                 orphelins.supprimer([entree("a")])
         registre.DeleteValue.assert_not_called()
+
+    def test_entree_plus_orpheline_laissee_et_nommee(self):
+        """Logiciel réinstallé pendant que la fenêtre était ouverte."""
+        with mock.patch.object(orphelins, "detecter", return_value=[]), \
+                mock.patch.object(orphelins, "sauvegarder") as sauvegarde:
+            resultat = orphelins.supprimer([entree("a")])
+        self.assertEqual(resultat, ([], "", [], [entree("a")]))
+        sauvegarde.assert_not_called()
 
     def test_sauvegarde_modifiee_refusee(self):
         octets = b"[]"

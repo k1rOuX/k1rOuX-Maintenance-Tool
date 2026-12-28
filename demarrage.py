@@ -18,9 +18,10 @@ except ImportError:  # hors Windows
     winreg = None
 
 import affichage
-from erreurs import phrase_utile
+import erreurs
 from langues import t
 import maj
+import originaux
 import systeme
 from questions import oui_non
 
@@ -98,6 +99,14 @@ def element(type_, nom, commande, actif, **extra):
     return e
 
 
+def code_powershell(reponse):
+    """Code Windows d'une erreur PowerShell, lu dans son identifiant (jamais traduit)."""
+    if "CmdletizationQuery_NotFound" in reponse:  # tâche supprimée entre-temps
+        return 2
+    code = re.search(r"HRESULT 0x([0-9A-Fa-f]{8})", reponse)
+    return int(code.group(1), 16) if code else None
+
+
 def powershell(script, delai=60, **variables):
     try:
         r = subprocess.run(
@@ -109,8 +118,9 @@ def powershell(script, delai=60, **variables):
     except subprocess.TimeoutExpired:  # traité comme les autres échecs de lecture
         raise OSError(f"PowerShell : timeout ({delai} s)") from None
     if r.returncode:
-        raise OSError(phrase_utile(r.stderr.decode("utf-8", "replace"))
-                      or f"PowerShell : code {r.returncode}")
+        reponse = r.stderr.decode("utf-8", "replace")
+        raise erreurs.EchecWindows(erreurs.phrase_utile(reponse) or f"PowerShell : code {r.returncode}",
+                                   code_powershell(reponse), reponse)
     return r.stdout.decode("utf-8-sig", "replace")
 
 
@@ -136,8 +146,13 @@ def completer_editeurs(elements):
 
 
 def detecter():
-    """Retourne (éléments, erreurs) : une source en échec ne masque pas les autres."""
-    liste, erreurs = [], []
+    """Retourne (éléments, lectures en échec) : une source en échec ne masque pas les autres.
+    Lectures en échec : « tache », « service » ou « memoire » (réglages d'origine abîmés)."""
+    liste, manques = [], []
+
+    def manque(source, erreur):
+        manques.append(source)
+        erreurs.noter(f"Programmes au démarrage, {source} : {erreur!r}")
 
     def approuve(ruche, sous, nom):
         octets = valeurs(ruche, APPROUVE + sous).get(nom)
@@ -194,42 +209,39 @@ def detecter():
             e["microsoft"] = e["microsoft"] or x["p"].startswith("\\Microsoft\\")
             liste.append(e)
     except (OSError, ValueError) as erreur:
-        erreurs.append(str(erreur))
+        manque("tache", erreur)
     try:
         sortie = recherche_services.result()
         for x in json.loads(sortie or "[]"):
             liste.append(element("service", x["n"], x["c"], True, differe=x["d"]))
     except (OSError, ValueError) as erreur:
-        erreurs.append(str(erreur))
+        manque("service", erreur)
     complement.result()
     # les services passés en Manuel ne sont plus « Auto » : on les reprend de la mémoire
     connus = {e["id"] for e in liste}
-    liste += [{**m["element"], "actif": False} for i, m in lire_memoire().items()
-              if i not in connus and m["element"]["type"] == "service"]
-    return liste, erreurs
+    try:
+        memoire = lire_memoire()
+    except originaux.Abimes as erreur:
+        manque("memoire", erreur)
+    else:
+        liste += [{**m["element"], "actif": False} for i, m in memoire.items()
+                  if i not in connus and m["element"]["type"] == "service"]
+    return liste, manques
+
+
+def _valide(souvenir):
+    return (isinstance(souvenir, dict) and "original" in souvenir
+            and isinstance(souvenir.get("element"), dict)
+            and {"id", "type", "nom"} <= souvenir["element"].keys())
 
 
 def lire_memoire():
-    try:
-        with open(MEMOIRE, encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
+    """{identifiant : élément et état d'origine}. originaux.Abimes si elle est illisible."""
+    return originaux.lire(MEMOIRE, _valide)
 
 
 def ecrire_memoire(memoire):
-    os.makedirs(os.path.dirname(MEMOIRE), exist_ok=True)
-    # fichier temporaire puis remplacement : une coupure ne tronque pas la sauvegarde
-    provisoire = MEMOIRE + ".tmp"
-    try:
-        with open(provisoire, "w", encoding="utf-8") as f:
-            json.dump(memoire, f, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(provisoire, MEMOIRE)
-    finally:
-        if os.path.exists(provisoire):
-            os.remove(provisoire)
+    originaux.ecrire(MEMOIRE, memoire)
 
 
 def etat_initial(e):
@@ -270,26 +282,41 @@ def modifier(e, actif, original=None):
         r = subprocess.run([systeme.outil("sc.exe"), "config", e["nom"], "start=", mode], capture_output=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode:
-            raise OSError(f"sc.exe : code {r.returncode}")
+            # les outils en ligne de commande répondent dans l'encodage « oem » de Windows
+            reponse = r.stdout.decode("oem" if winreg else "utf-8", "replace")
+            raise erreurs.EchecWindows(erreurs.phrase_utile(reponse) or f"sc.exe : code {r.returncode}",
+                                       r.returncode, reponse)
 
 
-def appliquer(changements, langue="fr"):
-    memoire, erreurs = lire_memoire(), []
-    for e, actif in changements:
+def appliquer(changements):
+    """Retourne (nombre de changements, échecs [(nom, erreur)]). SauvegardeImpossible si
+    l'état d'origine n'a pas pu être enregistré : aucun changement n'est alors fait."""
+    faisables, echecs = [], []
+    try:
+        memoire = originaux.reprendre(MEMOIRE, _valide)
+        for e, actif in changements:  # tout est mémorisé AVANT de modifier
+            try:
+                if e["id"] not in memoire:
+                    memoire[e["id"]] = {"element": e, "original": etat_initial(e)}
+                faisables.append((e, actif))
+            except OSError as erreur:  # les autres changements sont faits quand même
+                echecs.append((e["nom"], erreur))
+        if faisables:
+            ecrire_memoire(memoire)
+    except OSError as erreur:
+        raise erreurs.SauvegardeImpossible from erreur
+    for e, actif in faisables:
         try:
-            if e["id"] not in memoire:  # mémorisé AVANT de modifier
-                memoire[e["id"]] = {"element": e, "original": etat_initial(e)}
-                ecrire_memoire(memoire)
             modifier(e, actif)
-        except FileNotFoundError:  # les changements suivants sont faits quand même
-            erreurs.append(t(langue, "demarrage_absent", nom=e["nom"]))
         except OSError as erreur:
-            erreurs.append(f"{e['nom']} : {erreur}")
-    return erreurs
+            echecs.append((e["nom"], erreur))
+    return len(changements), echecs
 
 
 def annuler():
-    memoire, erreurs = lire_memoire(), []
+    """Retourne (nombre d'éléments à rétablir, échecs [(nom, erreur)])."""
+    memoire, echecs = lire_memoire(), []
+    total = len(memoire)
     for ident, m in list(memoire.items()):
         e, original = m["element"], m["original"]
         try:
@@ -300,10 +327,10 @@ def annuler():
             del memoire[ident]
         except FileNotFoundError:
             del memoire[ident]  # la valeur n'existe déjà plus
-        except OSError as erreur:
-            erreurs.append(f"{e['nom']} : {erreur}")
+        except (OSError, KeyError, TypeError, ValueError) as erreur:  # les autres sont rétablis
+            echecs.append((e["nom"], erreur))
     ecrire_memoire(memoire)
-    return erreurs
+    return total, echecs
 
 
 def fichier_reel(commande):
@@ -523,7 +550,8 @@ class Analyse(QThread):
         try:
             self.fini.emit(*detecter())
         except Exception as e:
-            self.fini.emit([], [str(e)])
+            erreurs.noter(f"Programmes au démarrage : {e!r}")
+            self.fini.emit([], ["tout"])
 
 
 class FenetreDemarrage(QDialog):
@@ -536,6 +564,7 @@ class FenetreDemarrage(QDialog):
         affichage.dimensionner(self, 1000, 600)
         layout = QVBoxLayout(self)
         self.info = QLabel()
+        self.info.setWordWrap(True)
         layout.addWidget(self.info)
         self.masquer = QCheckBox(t(langue, "masquer_ms"))
         self.masquer.setChecked(True)
@@ -578,7 +607,20 @@ class FenetreDemarrage(QDialog):
         self.details_lus = {}
         self.analyse.start()
 
-    def remplir(self, elements, erreurs):
+    def avis(self, manques):
+        """Aide de la fenêtre, puis ce qui n'a pas pu être lu."""
+        conseil = "💡 " + t(self.langue, "conseil_reessayer")
+        if "tout" in manques:
+            return f"❌ {t(self.langue, 'liste_echec')}\n{conseil}"
+        lignes = [t(self.langue, "aide_fenetre")]
+        sources = [t(self.langue, "src_" + m) for m in manques if m != "memoire"]
+        if sources:
+            lignes += [f"⚠️ {t(self.langue, 'erreurs')} {', '.join(sources)}", conseil]
+        if "memoire" in manques:
+            lignes.append("⚠️ " + t(self.langue, "demarrage_abime"))
+        return "\n".join(lignes)
+
+    def remplir(self, elements, manques):
         self.arbre.setSortingEnabled(False)
         for e in elements:
             sensible = SENSIBLE.search(f"{e['nom']} {e['editeur']} {e['fichier']}")
@@ -595,10 +637,10 @@ class FenetreDemarrage(QDialog):
         for i, largeur in enumerate((270, 180, 160)):
             self.arbre.setColumnWidth(i, largeur)
         self.filtrer()
-        self.info.setText(t(self.langue, "erreurs") + " " + " ; ".join(erreurs)
-                          if erreurs else t(self.langue, "aide_fenetre"))
+        self.info.setText(self.avis(manques))
         for b in self.boutons[:3]:
             b.setEnabled(True)
+        self.boutons[1].setEnabled("memoire" not in manques)  # plus rien à annuler
 
     def element_selectionne(self):
         choix = self.arbre.selectedItems()
@@ -635,7 +677,7 @@ class FenetreDemarrage(QDialog):
             return
         recap = "\n".join(f"{'☑' if a else '☐'} {e['nom']}" for e, a in changements)
         if self.confirmer(t(self.langue, "recap") + "\n\n" + recap):
-            self.terminer(appliquer, changements, self.langue)
+            self.terminer(appliquer, changements)
 
     def defaire(self):
         if self.confirmer(t(self.langue, "confirmer_defaire")):
@@ -643,12 +685,31 @@ class FenetreDemarrage(QDialog):
 
     def terminer(self, fonction, *arguments):
         try:
-            erreurs = fonction(*arguments)
-        except (OSError, ValueError) as e:  # fichier de mémoire illisible
-            erreurs = [str(e)]
-        QMessageBox.information(self, self.windowTitle(),
-                                "\n".join(erreurs) or t(self.langue, "fait"))
+            total, echecs = fonction(*arguments)
+        except originaux.Abimes:
+            self.annoncer(["❌ " + t(self.langue, "demarrage_abime")])
+        except (OSError, erreurs.SauvegardeImpossible) as e:
+            perdu = isinstance(e, erreurs.SauvegardeImpossible)
+            titre = t(self.langue, "dns_sauvegarde_ko" if perdu else "operation_non")
+            erreurs.noter(f"Programmes au démarrage : {e!r} {e.__cause__!r}")
+            self.annoncer([f"❌ {titre}"] + erreurs.suite(self.langue, e.__cause__ if perdu else e))
+        else:
+            if echecs:
+                icone = "❌" if len(echecs) == total else "⚠️"
+                titre = f"{icone} {t(self.langue, 'demarrage_echecs', k=len(echecs), n=total)}"
+                self.parent().rapports.append(erreurs.rapport(self.windowTitle(), echecs))
+                self.annoncer(*([titre] + erreurs.expliquer(self.langue, echecs, "refus_demarrage", n)
+                                + [t(self.langue, "rapport")] for n in (None, 15)))
+            else:
+                QMessageBox.information(self, self.windowTitle(), t(self.langue, "fait"))
         self.analyser()
+
+    def annoncer(self, lignes, resume=None):
+        """Échec : bloc titré dans le journal, puis fenêtre."""
+        fenetre = self.parent()
+        fenetre.ajouter_titre(self.windowTitle())
+        fenetre.ajouter_log("\n".join(lignes))
+        QMessageBox.information(self, self.windowTitle(), "\n".join(resume or lignes))
 
     def done(self, resultat):
         for fil in [self.analyse] + self.lectures:

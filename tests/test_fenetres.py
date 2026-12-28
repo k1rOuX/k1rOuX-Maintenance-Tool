@@ -13,12 +13,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QListWidget, QMessageBox,
+    QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
     QPushButton, QRadioButton, QTextEdit, QWidget)
 
 import demarrage
+import erreurs
 import langues
 import main
+import originaux
 import orphelins
 import serveurs_dns
 
@@ -31,7 +33,7 @@ class Fenetre(QWidget):
     a_cibler = frozenset()
     paquets = [("7-Zip", "7zip.7zip", "23.01", "24.00")]
     dns = {"carte": "Ethernet", "manuel": False, "panne": False, "actuel": "auto",
-           "actuels": ["192.0.2.1"], "inactif6": False, "ipv6": False,
+           "actuels": ["192.0.2.1"], "inactif6": False, "ipv6": False, "abime": False,
            "auto": {"ms": 9, "possible": True},
            "choix": [{"id": f.id, "nom": f.nom, "categorie": f.categorie, "ms": 9,
                       "avantage": f.avantage, "inconvenient": f.inconvenient,
@@ -191,6 +193,39 @@ class ToucheEntree(unittest.TestCase):
             self.assertEqual(main.MainWindow.choisir_mises_a_jour(self.fenetre), {"7zip.7zip"})
             self.assertEqual(main.MainWindow.choisir_composants(self.fenetre),
                              {"resetbase": False})
+
+    def test_mettre_a_jour_grise_quand_rien_n_est_coche(self):
+        etats = []
+
+        def essayer(dialogue):
+            dialogue.show()
+            bouton = next(b for b in dialogue.findChildren(QPushButton) if b.text() == "Mettre à jour")
+            case = dialogue.findChild(QListWidget).item(0)
+            for etat in (Qt.Checked, Qt.Unchecked, Qt.Checked, Qt.Unchecked):
+                case.setCheckState(etat)
+                etats.append(bouton.isEnabled())
+            bouton.click()  # grisé : sans effet
+            dialogue.close()
+            return dialogue.result()
+
+        with mock.patch.object(main.QDialog, "exec_", essayer):
+            self.assertIsNone(main.MainWindow.choisir_mises_a_jour(self.fenetre))
+            with mock.patch.object(self.fenetre, "a_cibler", {"7zip.7zip"}, create=True):
+                self.preparer = lambda d: etats.append(next(
+                    b for b in d.findChildren(QPushButton) if b.text() == "Mettre à jour").isEnabled())
+                self.touche = Qt.Key_Return
+                with mock.patch.object(main.QDialog, "exec_", lambda d: self.ouvrir(d)):
+                    main.MainWindow.choisir_mises_a_jour(self.fenetre)
+        self.assertEqual(etats, [True, False, True, False, False])  # rien de coché à l'ouverture
+
+    def test_dns_d_origine_abimes_signales(self):
+        for abime in (False, True):
+            with mock.patch.dict(self.fenetre.dns, abime=abime):
+                textes = []
+                self.preparer = lambda d: textes.extend(e.text() for e in d.findChildren(QLabel))
+                self.touche = Qt.Key_Return
+                main.MainWindow.choisir_dns(self.fenetre)
+            self.assertEqual("⚠️ " + langues.t("fr", "dns_abime") in textes, abime)
 
 
 class Coeur:
@@ -470,6 +505,223 @@ class Journal(unittest.TestCase):
         self.assertIn("💡", texte)
         self.assertNotIn("division", travail.expliquer(ZeroDivisionError("division by zero")))
 
+
+
+    def test_une_seule_couleur_pour_les_avertissements(self):
+        fenetre = mock.Mock(langue="fr")
+        for signe, attendu in (("⚠️", "alerte"), ("❌", "erreur"), ("✅", "ok")):
+            fenetre.ecrire.reset_mock()
+            main.MainWindow.ajouter_log(fenetre, f"{signe} titre\n{signe} détail")
+            self.assertEqual([a.args[1] for a in fenetre.ecrire.call_args_list], [attendu] * 2)
+
+
+class FenetreEtJournal(QWidget):
+    """Fenêtre principale réduite à son journal."""
+    def __init__(self):
+        super().__init__()
+        self.journal, self.rapports = [], []
+        self.ajouter_titre = self.ajouter_log = self.journal.append
+
+
+class EchecsExpliques(unittest.TestCase):
+    """« Programmes au démarrage » et « Entrées orphelines » : clair pour tous, sans jargon."""
+    def setUp(self):
+        self.parent, self.affiches = FenetreEtJournal(), []
+        self.addCleanup(self.parent.deleteLater)
+        for remplacement in (
+                mock.patch.object(demarrage.Analyse, "start"),
+                mock.patch.object(orphelins.Analyse, "start"),
+                mock.patch.object(orphelins, "prochaine_sauvegarde", return_value=("s", [])),
+                mock.patch.object(erreurs, "noter"),
+                mock.patch.object(demarrage, "oui_non", return_value=True),
+                mock.patch.object(orphelins, "oui_non", return_value=True),
+                mock.patch.object(QMessageBox, "information",
+                                  side_effect=lambda _, __, texte: self.affiches.append(texte))):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def demarrer(self, *noms, langue="fr"):
+        dialogue = demarrage.FenetreDemarrage(self.parent, langue)
+        dialogue.remplir([{"id": n, "type": "tache", "nom": n, "editeur": "", "fichier": "",
+                           "actif": True, "microsoft": False} for n in noms], [])
+        for ligne, _ in dialogue.lignes:
+            ligne.setCheckState(0, Qt.Unchecked)
+        return dialogue
+
+    def test_changement_refuse(self):
+        refus = erreurs.EchecWindows("Accès refusé.", 0x80070005, "sortie complète")
+        for echecs, titre in (([("A", refus)], "⚠️ Changements non faits : 1 sur 2"),
+                              ([("A", refus), ("B", refus)], "❌ Changements non faits : 2 sur 2")):
+            self.parent.journal.clear()
+            with mock.patch.object(demarrage, "appliquer", return_value=(2, echecs)):
+                self.demarrer("A", "B").valider()
+            texte = self.affiches.pop()
+            self.assertTrue(texte.startswith(titre), texte)
+            self.assertEqual(self.parent.journal, ["Programmes au démarrage", texte])
+            self.assertIn("💡 " + langues.t("fr", "refus_demarrage"), texte)
+            self.assertNotIn("sortie complète", texte)
+            self.assertIn("sortie complète", self.parent.rapports.pop())
+
+    def test_tout_a_fonctionne(self):
+        with mock.patch.object(demarrage, "appliquer", return_value=(1, [])):
+            self.demarrer("A").valider()
+        self.assertEqual(self.affiches, [langues.t("fr", "fait")])
+        self.assertEqual(self.parent.journal, [])
+
+    def test_enregistrement_impossible(self):
+        impossible = erreurs.SauvegardeImpossible()
+        impossible.__cause__ = OSError(erreurs.errno.ENOSPC, "x")
+        with mock.patch.object(demarrage, "appliquer", side_effect=impossible):
+            self.demarrer("A").valider()
+        self.assertIn("aucun changement n'a été fait", self.affiches[0])
+        self.assertIn("libérez de la place", self.affiches[0])
+
+    def test_annulation_impossible(self):
+        for erreur, attendu in ((originaux.Abimes("x"), "demarrage_abime"),
+                                (OSError("x"), "operation_non")):
+            with mock.patch.object(demarrage, "annuler", side_effect=erreur):
+                self.demarrer("A").defaire()
+            self.assertIn(langues.t("fr", attendu), self.affiches.pop())
+
+    def test_liste_incomplete_ou_illisible(self):
+        for langue in ["fr", "en", *langues.AUTRES]:
+            dialogue = self.demarrer("A", langue=langue)
+            for manques, presents, absents in (
+                    ([], ["aide_fenetre"], ["erreurs", "demarrage_abime", "liste_echec"]),
+                    (["tache", "service"], ["aide_fenetre", "erreurs", "src_tache", "src_service",
+                                            "conseil_reessayer"], ["demarrage_abime"]),
+                    (["memoire"], ["aide_fenetre", "demarrage_abime"], ["erreurs"]),
+                    (["tout"], ["liste_echec", "conseil_reessayer"], ["aide_fenetre", "erreurs"])):
+                dialogue.remplir([], manques)
+                texte = dialogue.info.text()
+                for cle in presents:
+                    self.assertIn(langues.t(langue, cle), texte, manques)
+                for cle in absents:
+                    self.assertNotIn(langues.t(langue, cle), texte, manques)
+                # rien à annuler si les réglages d'origine sont perdus
+                self.assertEqual(dialogue.boutons[1].isEnabled(), "memoire" not in manques)
+
+    def supprimer(self, resultat):
+        a = {"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": "Alpha",
+             "nom": "Alpha", "fichier": "a.exe"}
+        dialogue = orphelins.FenetreOrphelins(self.parent, "fr")
+        dialogue.remplir([a], "")
+        dialogue.lignes[0][0].setCheckState(0, Qt.Checked)
+        self.parent.journal.clear()
+        with mock.patch.object(orphelins, "supprimer", side_effect=[resultat]):
+            dialogue.valider()
+        return self.affiches.pop(), self.parent.journal[1]
+
+    def test_suppressions(self):
+        a, b = ({"type": "demarrage", "nom": n} for n in ("Alpha", "Beta"))
+        refus = ("Beta", PermissionError(13, "Accès refusé"))
+        laissees = langues.t("fr", "orph_laissees", n=1)
+        for resultat, titre, presents in (
+                (([a], "s.reg", [], []), "✅ 1 entrée(s) supprimée(s).", ["💾"]),
+                (([a], "s.reg", [refus], []), "⚠️ 1 entrée(s) supprimée(s).",
+                 ["Refusé par Windows : 1", "Beta", "💡 Vous pouvez laisser ces entrées", "💾"]),
+                (([], "s.reg", [refus], []), "❌ Aucune entrée n'a été supprimée.", ["Beta"]),
+                (([], "", [], [b]), "🔵 Aucune entrée n'a été supprimée.", [laissees, "Beta"]),
+                (([a], "s.reg", [], [b]), "✅ 1 entrée(s) supprimée(s).", [laissees, "Beta"])):
+            for texte in self.supprimer(resultat):
+                self.assertTrue(texte.startswith(titre), texte)
+                for present in presents:
+                    self.assertIn(present, texte)
+                self.assertNotIn("0 entrée", texte)
+                self.assertNotIn("Errno", texte)
+
+    def test_sauvegarde_impossible(self):
+        impossible = erreurs.SauvegardeImpossible()
+        impossible.__cause__ = OSError("disque absent")
+        texte, _ = self.supprimer(impossible)
+        self.assertIn("rien n'a été supprimé", texte)
+        self.assertIn("Message de Windows : disque absent", texte)
+        self.assertIn("💡", texte)
+
+    def test_restauration_en_echec(self):
+        dialogue = orphelins.FenetreOrphelins(self.parent, "fr")
+        for erreur, attendu in ((orphelins.SauvegardeModifiee("s"), "orph_modifiee"),
+                                (PermissionError(13, "Accès refusé"), "orph_restaurer_ko")):
+            with mock.patch.object(orphelins, "restaurer", side_effect=erreur):
+                dialogue.defaire()
+            self.assertIn(langues.t("fr", attendu), self.affiches.pop())
+
+    def test_recherche_en_echec(self):
+        dialogue = orphelins.FenetreOrphelins(self.parent, "fr")
+        dialogue.remplir([], "KeyError('x')")
+        self.assertIn(langues.t("fr", "liste_echec"), dialogue.etat.text())
+        self.assertNotIn("KeyError", dialogue.etat.text())
+
+
+class DateDeMaintenance(unittest.TestCase):
+    def test_le_cache_dns_seul_ne_compte_pas(self):
+        for cle, succes, attendu in (("dns", True, False), ("clean", True, True), ("bin", True, True),
+                                     ("clean", None, True), ("clean", False, False), ("info", True, False)):
+            reglages = {}
+            faux = mock.Mock(setValue=reglages.__setitem__)
+            travail = main.Worker([cle], "fr")
+            coeur = mock.Mock(etat=None, rapport="")
+            with mock.patch.object(main, "preferences", lambda: faux):
+                travail.conclure(cle, "x", coeur, succes, "", [])
+            self.assertEqual("maintenance" in reglages, attendu, (cle, succes))
+            self.assertIn("dernier/" + main.tableau.TUILES.get(cle, cle), reglages)
+
+
+class FermeturePendantUneLecture(unittest.TestCase):
+    """Windows ne répond pas : la fenêtre se ferme quand même, mais jamais pendant un changement."""
+    def fermer(self, cles):
+        fenetre, evenement = mock.Mock(langue="fr", en_reparation=False), mock.Mock()
+        fenetre.worker = mock.Mock(cles=cles, **{"isRunning.return_value": True})
+        with mock.patch.object(main.QMessageBox, "warning") as avis, \
+                mock.patch.object(main, "preferences"):
+            main.MainWindow.closeEvent(fenetre, evenement)
+        accepte = evenement.accept.called
+        self.assertEqual(evenement.ignore.called, not accepte)
+        self.assertEqual(avis.called, not accepte)
+        self.assertEqual(fenetre.worker.abandonner.called, accepte)
+        return accepte
+
+    def test_lectures_seulement(self):
+        for cles in (["disks"], ["disks", "events", "drivers"], ["space"], ["updates"], ["net"]):
+            self.assertTrue(self.fermer(cles), cles)
+        for cle in set(main.METHODES) - main.FERMABLES:
+            self.assertFalse(self.fermer([cle]), cle)
+            self.assertFalse(self.fermer(["disks", cle]), cle)
+        for cle in ("dism", "sfc", "clean", "upgrade", "dnschange", "dnsrestore", "restore", "delete"):
+            self.assertNotIn(cle, main.FERMABLES)
+
+    def test_fermeture_forcee_en_dernier_recours(self):
+        for finie, forcee in ((True, False), (False, True)):
+            travail = mock.Mock(**{"wait.return_value": finie})
+            with mock.patch.object(main.os, "_exit", side_effect=SystemExit) as sortie:
+                self.assertRaises(SystemExit, main.quitter, 0, travail)
+            self.assertEqual(sortie.called, forcee)
+        self.assertRaises(SystemExit, main.quitter, 0, None)
+
+    def test_lecture_abandonnee(self):
+        """Avec un vrai programme sans fin et un vrai fil d'exécution, seul puis en groupe."""
+        attente = [sys.executable, "-c", "import time; print('debut', flush=True); time.sleep(60)"]
+        for cles in (["disks"], ["disks", "events"]):
+            travail, recus = main.Worker(cles, "fr"), []
+            travail.log.connect(recus.append)
+            travail.bilan.connect(recus.append)
+            lancer = lambda coeur, *_, **__: coeur._executer(attente, "utf-8")
+            with mock.patch.multiple(main.CoreMaintenance, check_disks=lancer, windows_errors=lancer), \
+                    mock.patch.object(main.systeme,
+                                      "commande", lambda c: c), \
+                    mock.patch.object(main, "preferences") as reglages, \
+                    mock.patch.object(main.erreurs, "noter") as notes:
+                travail.start()
+                limite = time.monotonic() + 20
+                while (sum(len(c.processus) for c in travail.cores) < len(cles)
+                       and time.monotonic() < limite):
+                    time.sleep(0.02)
+                travail.abandonner()
+                self.assertTrue(travail.wait(15000), "la fermeture est bloquée")
+                application.processEvents()
+            self.assertEqual(recus, [])
+            notes.assert_not_called()
+            reglages.assert_not_called()  # une lecture interrompue n'est pas un résultat
 
 
 class PointDecoche(unittest.TestCase):

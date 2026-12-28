@@ -21,10 +21,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import codes_arret
 import core
 import memoire
+import originaux
 import serveurs_dns
 import systeme
 import demarrage
 import diagnostic
+import erreurs
 import gravite
 import extras
 import langues
@@ -801,12 +803,107 @@ class SecondAvis(unittest.TestCase):
     def test_sauvegarde_demarrage_intacte_si_ecriture_interrompue(self):
         with tempfile.TemporaryDirectory() as dossier, mock.patch.object(
                 demarrage, "MEMOIRE", os.path.join(dossier, "m.json")):
-            demarrage.ecrire_memoire({"a": 1})
-            with mock.patch.object(demarrage.json, "dump", side_effect=OSError):
+            demarrage.ecrire_memoire({"a": souvenir("a")})
+            with mock.patch.object(originaux.json, "dump", side_effect=OSError):
                 with self.assertRaises(OSError):
-                    demarrage.ecrire_memoire({"b": 2})
-            self.assertEqual(demarrage.lire_memoire(), {"a": 1})
-            self.assertEqual(os.listdir(dossier), ["m.json"])
+                    demarrage.ecrire_memoire({"b": souvenir("b")})
+            self.assertEqual(demarrage.lire_memoire(), {"a": souvenir("a")})
+            self.assertEqual(sorted(os.listdir(dossier)), ["m.json", "m_copie.json"])
+
+
+def souvenir(nom, type_="service", original=True):
+    """Ce que l'application retient d'un programme avant de le modifier."""
+    return {"element": {"id": nom, "type": type_, "nom": nom, "editeur": "", "fichier": nom,
+                        "actif": True, "microsoft": False}, "original": original}
+
+
+def abimer(chemin, texte="{"):
+    with open(chemin, "w", encoding="utf-8") as fichier:
+        fichier.write(texte)
+
+
+class ReglagesOrigineAbimes(unittest.TestCase):
+    """Un fichier abîmé ne vide pas la liste, ne fait rien perdre et n'est jamais écrasé."""
+    ILLISIBLES = ("", "{", "[]", '{"a": 1}', "\0" * 40)
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.dossier = dossier.name
+        self.memoire = os.path.join(self.dossier, "m.json")
+        self.copie = os.path.join(self.dossier, "m_copie.json")
+        for remplacement in (mock.patch.object(demarrage, "MEMOIRE", self.memoire),
+                             mock.patch.object(erreurs, "DOSSIER", self.dossier),
+                             mock.patch.object(erreurs, "FICHIER",
+                                               os.path.join(self.dossier, "erreurs.log"))):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def detecter(self):
+        lu = json.dumps([{"n": "Actif", "c": "a.exe", "d": False}])
+        with mock.patch.object(demarrage, "valeurs", return_value={}), \
+                mock.patch.object(demarrage, "sous_cles", return_value=[]), \
+                mock.patch.object(demarrage, "powershell",
+                                  side_effect=lambda s, **_: lu if "Win32_Service" in s else "[]"), \
+                mock.patch.object(os.path, "isdir", return_value=False):
+            liste, manques = demarrage.detecter()
+        return [e["nom"] for e in liste], manques
+
+    def test_rien_d_enregistre(self):
+        self.assertEqual(demarrage.lire_memoire(), {})
+        self.assertEqual(self.detecter(), (["Actif"], []))
+
+    def test_la_copie_prend_le_relais(self):
+        for abime, autre in ((self.memoire, self.copie), (self.copie, self.memoire)):
+            for texte in self.ILLISIBLES:
+                demarrage.ecrire_memoire({"s": souvenir("s")})
+                abimer(abime, texte)
+                self.assertEqual(self.detecter(), (["Actif", "s"], []), (abime, texte))
+        demarrage.ecrire_memoire({"s": souvenir("s")})
+        os.remove(self.memoire)
+        self.assertEqual(self.detecter(), (["Actif", "s"], []))
+
+    def test_la_liste_reste_affichee(self):
+        for texte in self.ILLISIBLES:
+            abimer(self.memoire, texte)
+            abimer(self.copie, texte)
+            self.assertEqual(self.detecter(), (["Actif"], ["memoire"]), texte)
+
+    def test_fichiers_abimes_conserves_au_changement_suivant(self):
+        abimer(self.memoire, "abîmé 1")
+        abimer(self.copie, "abîmé 2")
+        with mock.patch.object(demarrage, "modifier") as modifier:
+            total, echecs = demarrage.appliquer([(souvenir("s")["element"], False)])
+        self.assertEqual((total, echecs, modifier.call_count), (1, [], 1))
+        self.assertEqual(list(demarrage.lire_memoire()), ["s"])
+        gardes = [n for n in os.listdir(self.dossier) if "_abime_" in n]
+        textes = []
+        for nom in gardes:
+            with open(os.path.join(self.dossier, nom), encoding="utf-8") as fichier:
+                textes.append(fichier.read())
+        self.assertEqual(sorted(textes), ["abîmé 1", "abîmé 2"])
+
+    def test_annuler_ne_touche_pas_au_fichier_abime(self):
+        abimer(self.memoire)
+        with mock.patch.object(demarrage, "modifier") as modifier:
+            self.assertRaises(originaux.Abimes, demarrage.annuler)
+        modifier.assert_not_called()
+        self.assertEqual(os.listdir(self.dossier), ["m.json"])
+
+    def test_rien_n_est_modifie_sans_enregistrement(self):
+        for panne in ("ecrire", "reprendre"):
+            with mock.patch.object(originaux, panne, side_effect=PermissionError), \
+                    mock.patch.object(demarrage, "modifier") as modifier:
+                with self.assertRaises(erreurs.SauvegardeImpossible):
+                    demarrage.appliquer([(souvenir("s")["element"], False)])
+            modifier.assert_not_called()
+
+    def test_une_entree_illisible_ne_bloque_pas_les_autres(self):
+        demarrage.ecrire_memoire({"a": souvenir("a"), "b": souvenir("b")})
+        with mock.patch.object(demarrage, "modifier", side_effect=[ValueError("x"), None]):
+            total, echecs = demarrage.annuler()
+        self.assertEqual((total, [nom for nom, _ in echecs]), (2, ["a"]))
+        self.assertEqual(list(demarrage.lire_memoire()), ["a"])  # réessayable
 
 
 class DetailsDemarrage(unittest.TestCase):
@@ -957,29 +1054,48 @@ class ErreursDeDisque(unittest.TestCase):
         return faux.etat, texte
 
     def test_cle_retiree_simple_information(self):
-        ligne = "disk|11|2026-12-26 02:02|2"
-        etat, texte = self.analyser(ligne, ligne, ligne, "D|0|SSD A", "DISQUES")
+        etat, texte = self.analyser("D|0|SSD A", "DISQUES", "disk|11|2026-12-26 02:02|2|3")
         self.assertEqual(etat, (gravite.INFO, 3))
         self.assertIn("Disque 2, absent actuellement", texte)
         self.assertIn("3 fois", texte)
         self.assertNotIn("💡", texte)
 
     def test_disque_present(self):
-        etat, texte = self.analyser("disk|153|2026-12-25 18:40|1", "D|1|SSD B", "DISQUES")
+        etat, texte = self.analyser("disk|153|2026-12-25 18:40|1|1", "D|1|SSD B", "DISQUES")
         self.assertEqual(etat, (gravite.SURVEILLER, 1))
         self.assertIn("Disque 1, actuellement SSD B", texte)
 
     def test_liste_illisible_rien_n_est_dit_absent(self):
-        etat, texte = self.analyser("disk|11|2026-12-25 18:40|1")
+        etat, texte = self.analyser("disk|11|2026-12-25 18:40|1|1")
         self.assertEqual(etat[0], gravite.SURVEILLER)
         self.assertNotIn("absent", texte)
 
     def test_secteur_et_volume_restent_critiques(self):
-        etat, texte = self.analyser("disk|7|2026-12-23 21:05|2",
-                                    "Ntfs|55|2026-12-22 14:30|D:", "DISQUES")
+        etat, texte = self.analyser("disk|7|2026-12-23 21:05|2|1",
+                                    "Ntfs|55|2026-12-22 14:30|D:|1", "DISQUES")
         self.assertEqual(etat, (gravite.CRITIQUE, 2))
         self.assertIn("Volume D:", texte)
         self.assertIn("sans attendre", texte)
+
+    def test_milliers_d_erreurs(self):
+        """Regroupées par le script, la plus récente en tête : aucune n'est oubliée."""
+        etat, texte = self.analyser(
+            "Microsoft-Windows-WHEA-Logger|17|2026-12-27 09:15||2400",
+            "Microsoft-Windows-WHEA-Logger|18|2026-12-20 08:00||1",
+            "disk|7|2026-12-26 02:02|0|300", "D|0|SSD A", "DISQUES")
+        self.assertEqual(etat, (gravite.CRITIQUE, 2701))
+        self.assertIn("2026-12-27 09:15", texte)
+        self.assertIn("2401", texte)
+        self.assertIn("300 fois", texte)
+
+    def test_regroupement_dans_le_script(self):
+        scripts = []
+        faux = SimpleNamespace(langue="fr", _illisible=lambda *_: "",
+                               _powershell=lambda script: scripts.append(script) or (1, ""))
+        diagnostic.Diagnostic.windows_errors(faux)
+        # une ligne par erreur dépasserait la limite et couperait les plus récentes
+        self.assertIn("$g[$k].n++", scripts[0])
+        self.assertLess(scripts[0].index("} catch"), scripts[0].index("$g.Values"))
 
 
 class NomsDeTests(unittest.TestCase):
@@ -1668,6 +1784,86 @@ class ChangementDNS(unittest.TestCase):
         self.assertEqual(len(self.scripts), 2)
         self.assertIn("('192.0.2.1')", self.scripts[1])
         self.assertIn(core.t("fr", "dns_echec").split(" :")[0], message)
+        # tout est comme avant : rien à restaurer, donc pas de bouton
+        self.assertFalse(self.coeur.dns_restaurable)
+        self.assertEqual(serveurs_dns.sauvegardes(), {})
+
+    def test_echec_apres_un_premier_changement(self):
+        """Le réglage d'avant est remis, et l'original reste restaurable."""
+        self.changer("cloudflare_secu")
+        self.scripts.clear()
+        self.resolution = False
+        self.coeur.selection = {"id": "google", "ipv6": False}
+        self.assertFalse(self.coeur.dns_apply()[0])
+        self.assertTrue(self.coeur.dns_restaurable)
+        self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["192.0.2.1"])
+
+    def test_retour_impossible_le_bouton_reste(self):
+        self.coeur._regler_dns = lambda *_: (False, False)
+        self.coeur.selection = {"id": "google", "ipv6": False}
+        self.assertFalse(self.coeur.dns_apply()[0])
+        self.assertTrue(self.coeur.dns_restaurable)
+
+    def changer(self, choix):
+        """Change les DNS, puis fait lire à Windows le nouveau réglage."""
+        self.coeur.selection = {"id": choix, "ipv6": True}
+        self.assertTrue(self.coeur.dns_apply()[0])
+        applique = serveurs_dns.sauvegardes()[GUID]["applique"]
+        self.config = {"fixe4": ",".join(a for a in applique if ":" not in a),
+                       "fixe6": ",".join(a for a in applique if ":" in a)}
+
+    def test_bouton_seulement_s_il_y_a_quelque_chose_a_restaurer(self):
+        self.coeur.dns_list()
+        self.assertFalse(self.coeur.dns_restaurable)
+        self.changer("google")
+        self.assertTrue(self.coeur.dns_restaurable)
+        for lecture in (self.coeur.dns_list, self.coeur.network_test):
+            self.coeur.dns_restaurable = None
+            lecture()
+            self.assertTrue(self.coeur.dns_restaurable)
+        self.config = {}  # l'original, remis à la main dans Windows
+        for lecture in (self.coeur.dns_list, self.coeur.network_test):
+            lecture()
+            self.assertFalse(self.coeur.dns_restaurable)
+
+    def abimer(self):
+        dossier = os.path.dirname(serveurs_dns.chemin_sauvegarde())
+        os.makedirs(dossier, exist_ok=True)
+        for nom in ("dns_precedent.json", "dns_precedent_copie.json"):
+            abimer(os.path.join(dossier, nom))
+        return dossier
+
+    def test_sauvegarde_abimee_signalee_et_conservee(self):
+        dossier = self.abimer()
+        avis = core.t("fr", "dns_abime")
+        self.coeur.dns_list()
+        self.assertTrue(self.coeur.dns["abime"])
+        self.assertFalse(self.coeur.dns_restaurable)
+        self.assertEqual(self.coeur.dns_restore(), (False, avis))
+        self.assertEqual(self.scripts, [])
+        self.coeur.selection = {"id": "google", "ipv6": True}
+        succes, message = self.coeur.dns_apply()
+        self.assertTrue(succes)
+        self.assertIn("⚠️ " + avis, message)
+        self.assertEqual(sum("_abime_" in n for n in os.listdir(dossier)), 2)
+        # le changement suivant est de nouveau restaurable, sans avertissement
+        self.assertTrue(self.coeur.dns_restaurable)
+        self.coeur.dns_list()
+        self.assertFalse(self.coeur.dns["abime"])
+
+    def test_une_copie_suffit(self):
+        self.changer("google")
+        abimer(serveurs_dns.chemin_sauvegarde())
+        self.assertFalse(serveurs_dns.abimees())
+        self.assertTrue(self.coeur.dns_restore()[0])
+        self.assertIn("('192.0.2.1')", self.scripts[-1])
+
+    def test_fichier_abime_impossible_a_ecarter(self):
+        self.abimer()
+        self.coeur.selection = {"id": "google", "ipv6": True}
+        with patch.object(originaux.os, "replace", side_effect=PermissionError):
+            self.assertFalse(self.coeur.dns_apply()[0])
+        self.assertEqual(self.scripts, [])  # rien n'est changé
 
     def test_sans_sauvegarde_aucun_changement(self):
         with patch.object(serveurs_dns, "sauvegarder", lambda config: False):
@@ -1779,6 +1975,34 @@ class Traductions(unittest.TestCase):
             for code, texte in versions.items():
                 self.assertTrue(texte.strip(), f"vide : {cle} {code}")
                 self.assertEqual(champs(texte), champs(fr), f"{cle} {code}")
+
+
+class AvertissementsComplets(unittest.TestCase):
+    """Un avertissement raccourci dans une langue cache un risque à ceux qui la lisent."""
+    # longueur habituelle d'un texte complet, comparée à l'anglais
+    DENSITE = {"zh": 0.42, "ja": 0.6, "ko": 0.6, "ar": 0.85}
+    ATTENDUS = {"confirmer_reparation": "30", "avis_suppr": "100"}
+
+    def test_meme_contenu_que_l_anglais(self):
+        for cle, (_, anglais) in langues.TEXTES.items():
+            if not cle.startswith(("confirmer_", "avis_", "occupe_critique", "par_corbeille")):
+                continue
+            for code, textes in langues.AUTRES.items():
+                attendue = len(anglais) * self.DENSITE.get(code, 1)
+                self.assertGreater(len(textes[cle]), attendue * 0.55, f"{cle} {code}")
+
+    def test_precisions_importantes(self):
+        for code in ["fr", "en", *langues.AUTRES]:
+            for cle, nombre in self.ATTENDUS.items():
+                self.assertIn(nombre, langues.t(code, cle), f"{cle} {code}")
+            # la question, puis « impossible à annuler »
+            texte = langues.t(code, "confirmer_suppr", n=1, taille="1 Go")
+            self.assertTrue(texte.replace("？", "?").split("?")[-1].strip(), code)
+            self.assertEqual(langues.t(code, "confirmer_reparation").count("\n\n"), 2, code)
+
+    def test_choix_dns_nomme_comme_dans_la_fenetre(self):
+        for code in ["fr", "en", *langues.AUTRES]:
+            self.assertIn(langues.t(code, "dns_automatique"), langues.t(code, "dns_abime"), code)
 
 
 class ProgrammesDeWindows(unittest.TestCase):
@@ -1994,7 +2218,7 @@ class AnnulationStore(unittest.TestCase):
                 mock.patch.object(demarrage, "lire_memoire",
                                   return_value={"i": {"element": element, "original": 2}}), \
                 mock.patch.object(demarrage, "ecrire_memoire") as ecrire:
-            self.assertEqual(demarrage.annuler(), [])
+            self.assertEqual(demarrage.annuler(), (1, []))
         self.assertEqual(ouvertures, [False])
         ecrire.assert_called_once_with({})
 
@@ -2019,19 +2243,140 @@ class ApplicationDisparue(unittest.TestCase):
         with mock.patch.object(demarrage, "cle", cle), \
                 mock.patch.object(demarrage, "valeurs", lambda _, c: registre.get(c, {})), \
                 mock.patch.object(demarrage, "winreg", mock.Mock(SetValueEx=ecrire)), \
-                mock.patch.object(demarrage, "lire_memoire", return_value=memoire), \
+                mock.patch.object(originaux, "reprendre", return_value=memoire), \
                 mock.patch.object(demarrage, "ecrire_memoire"):
-            return demarrage.appliquer(changements, "fr"), registre
+            return demarrage.appliquer(changements), registre
 
     def test_les_autres_changements_sont_faits(self):
         # jamais modifiée auparavant, puis déjà mémorisée par un premier changement
         for memoire in ({}, {"disparu": {"element": {}, "original": 2}}):
-            erreurs, registre = self.appliquer(memoire)
+            (total, echecs), registre = self.appliquer(memoire)
             self.assertEqual(registre, {"present": {"State": 1}})  # aucune clé recréée
-            self.assertEqual(len(erreurs), 1)
-            self.assertIn("disparu : introuvable, peut-être désinstallé", erreurs[0])
+            self.assertEqual((total, len(echecs)), (2, 1))
+            texte = erreurs.expliquer("fr", echecs, "refus_demarrage")
+            self.assertEqual(len(texte), 1)
+            self.assertIn("disparu : introuvable, peut-être désinstallé", texte[0])
             self.assertEqual(memoire["present"]["original"], 2)
 
+
+
+class EchecsDeWindows(unittest.TestCase):
+    """Cause reconnue à son code, jamais au texte, qui dépend de la langue de Windows."""
+    REFUS = ("Disable-ScheduledTask : Zugriff verweigert\nIn Zeile:1 Zeichen:1\n"
+             "+ Disable-ScheduledTask -TaskName $env:TN\n"
+             "    + CategoryInfo          : PermissionDenied: (PS_ScheduledTask) [Disable-ScheduledTask]\n"
+             "    + FullyQualifiedErrorId : HRESULT 0x80070005,Disable-ScheduledTask\n")
+    ABSENTE = ("+ Disable-ScheduledTask\n    + FullyQualifiedErrorId : "
+               "CmdletizationQuery_NotFound_TaskName,Disable-ScheduledTask\n")
+
+    def lancer(self, code, stdout="", stderr="", type_="tache"):
+        element = {"type": type_, "nom": "E", "chemin": "\\"}
+        reponse = mock.Mock(returncode=code, stdout=stdout.encode(), stderr=stderr.encode())
+        with mock.patch.object(demarrage.subprocess, "run", return_value=reponse):
+            with self.assertRaises(erreurs.EchecWindows) as leve:
+                demarrage.modifier(element, False)
+        return leve.exception
+
+    def test_causes(self):
+        for attendue, erreur in (
+                ("refus", self.lancer(1, stderr=self.REFUS)),
+                ("absent", self.lancer(1, stderr=self.ABSENTE)),
+                ("", self.lancer(1, stderr="+ x\n+ FullyQualifiedErrorId : HRESULT 0x80041318,x")),
+                ("refus", self.lancer(5, "[SC] OpenService FAILED 5:\n\nAccess is denied.\n", type_="service")),
+                ("absent", self.lancer(1060, type_="service")),
+                ("", self.lancer(1072, type_="service")),
+                ("refus", PermissionError(13, "Zugriff verweigert")),
+                ("absent", FileNotFoundError(2, "x")),
+                ("", OSError("x"))):
+            self.assertEqual(erreurs.cause(erreur), attendue, repr(erreur))
+
+    def test_message_court(self):
+        refus = self.lancer(1, stderr=self.REFUS)
+        inconnu = self.lancer(1072, "[SC] ChangeServiceConfig FAILED 1072:\n\nMarked for deletion.\n",
+                              type_="service")
+        echecs = [("A", refus), ("B", inconnu), ("C", refus), ("D", inconnu), ("E", inconnu)]
+        for langue in ["fr", "en", *langues.AUTRES]:
+            lignes = erreurs.expliquer(langue, echecs, "refus_demarrage")
+            texte = "\n".join(lignes)
+            for nom, _ in echecs:
+                self.assertEqual(lignes.count(f"   • {nom}"), 1)
+            self.assertEqual(texte.count("Marked for deletion."), 1)  # une seule ligne de Windows
+            self.assertEqual(texte.count("💡"), 2)
+            for technique in ("FullyQualifiedErrorId", "ScheduledTask", "sc.exe", "1072", "0x"):
+                self.assertNotIn(technique, texte)
+        rapport = erreurs.rapport("Titre", echecs)  # pour le journal enregistré
+        self.assertIn("HRESULT 0x80070005", rapport)
+        self.assertIn("1072", rapport)
+
+    def test_liste_limitee_dans_la_fenetre(self):
+        echecs = [(str(i), PermissionError()) for i in range(40)]
+        lignes = erreurs.expliquer("fr", echecs, "refus_orphelins", 15)
+        self.assertEqual(sum("•" in l for l in lignes), 15)
+        self.assertIn("40", lignes[0])
+        self.assertIn("   …", lignes)
+
+    def test_disque_plein(self):
+        plein = OSError(erreurs.errno.ENOSPC, "No space left on device")
+        self.assertIn("Espace disque insuffisant", erreurs.suite("fr", plein)[-1])
+        self.assertIn("Réessayez", erreurs.suite("fr", OSError("x"))[-1])
+
+    def test_aucun_texte_python_attribue_a_windows(self):
+        for lignes in (erreurs.suite("fr", ValueError("bad digit")),
+                       erreurs.expliquer("fr", [("A", ValueError("bad digit"))], "refus_demarrage")):
+            self.assertNotIn("bad digit", "\n".join(lignes))
+
+
+class LectureSansReponse(unittest.TestCase):
+    """De vrais programmes, qui ne répondent pas."""
+    ATTENTE = [sys.executable, "-c", "import time; print('debut', flush=True); time.sleep(60)"]
+
+    def setUp(self):
+        self.coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        remplacement = mock.patch.object(systeme, "commande", lambda c: c)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+        self.debut = time.monotonic()
+        self.addCleanup(lambda: self.assertLess(time.monotonic() - self.debut, 30))
+
+    def test_delai_depasse(self):
+        with self.assertRaises(erreurs.SansReponse):
+            self.coeur._executer(self.ATTENTE, "utf-8", delai=1)
+        self.assertEqual(self.coeur.processus, set())
+        lignes = erreurs.suite("fr", erreurs.SansReponse(5))
+        self.assertIn("5 minutes", lignes[0])
+        self.assertIn("💡", lignes[1])
+
+    def test_reponse_a_temps(self):
+        commande = [sys.executable, "-c", "print('ok')"]
+        for delai in (None, 60):
+            self.assertEqual(self.coeur._executer(commande, "utf-8", delai=delai), (0, "ok"))
+
+    def test_abandon_a_la_fermeture(self):
+        threading.Timer(0.5, self.coeur.abandonner).start()
+        self.assertNotEqual(self.coeur._executer(self.ATTENTE, "utf-8")[0], 0)
+        self.assertNotEqual(self.coeur._executer(self.ATTENTE, "utf-8")[0], 0)  # ni les suivantes
+
+    def test_jamais_de_delai_pour_une_modification(self):
+        delais = {}
+        coeur = core.CoreMaintenance(log=lambda _: None, progress=lambda _: None, langue="fr")
+
+        def executer(commande, *_, delai=None, **__):
+            delais[commande[-1]] = delai
+            return 1, ""
+
+        coeur._executer = executer
+        with mock.patch.object(core, "est_admin", return_value=True, create=True):
+            coeur.create_restore_point()
+            coeur._regler_dns(GUID, ["192.0.2.1"], False)
+            coeur.run_dism()
+            coeur.run_sfc()
+        self.assertGreaterEqual(len(delais), 4)
+        self.assertEqual(set(delais.values()), {None})
+        delais.clear()
+        for lecture in (coeur.check_disks, coeur.system_info, coeur.network_test,
+                        coeur.battery_health, coeur.windows_errors, coeur.device_problems):
+            lecture()
+        self.assertEqual(set(delais.values()), {core.DELAI_LECTURE})
 
 
 class SortieBrute(unittest.TestCase):

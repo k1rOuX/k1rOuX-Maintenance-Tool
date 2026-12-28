@@ -236,6 +236,7 @@ def chemin_ressource(nom):
 
 TOUTES = {**OPERATIONS, **OUTILS}
 LECTURES = {"info", "disks", "net", "events", "drivers", "battery"}  # sans modification : lancées ensemble
+FERMABLES = LECTURES | {"space", "preview", "updates", "dnstool"}  # la fenêtre peut se fermer pendant
 LONGUES = {"dism", "sfc", "upgrade", "winsxs", "memory"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
@@ -583,12 +584,22 @@ class Worker(QThread):
         self.categories = None
         self.continuer, self.repondu = False, threading.Event()
         self.abandon = False  # arrêt choisi faute de point de restauration
+        self.cores = []  # pour arrêter leurs commandes si la fenêtre se ferme
+        self.ferme = False
 
     @staticmethod
     def bloquer_veille(actif):
         # ES_CONTINUOUS, plus ES_SYSTEM_REQUIRED tant que la réparation tourne
         if sys.platform == "win32":
             ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if actif else 0x80000000)
+
+    def abandonner(self):
+        """La fenêtre se ferme pendant une lecture : rien n'est plus affiché ni enregistré."""
+        self.ferme = True
+        self.blockSignals(True)
+        self.requestInterruption()
+        for core in self.cores:
+            core.abandonner()
 
     def executer(self, cle, core):
         """Lance une opération et mesure sa durée. N'émet aucun signal."""
@@ -598,7 +609,8 @@ class Worker(QThread):
             succes, message = getattr(core, METHODES[cle])()
         except Exception as e:  # une étape en échec ne bloque pas les autres
             succes, message = False, self.expliquer(e)
-            erreurs.noter(f"{cle} :\n{traceback.format_exc()}")
+            if not self.ferme:
+                erreurs.noter(f"{cle} :\n{traceback.format_exc()}")
         if core.partiel:
             succes, core.partiel = None, False  # ni réussite ni échec complet
         duree = t(self.langue, "duree", s=nombre(self.langue, time.monotonic() - debut))
@@ -606,13 +618,11 @@ class Worker(QThread):
 
     def expliquer(self, erreur):
         """Message d'une étape interrompue ; le détail technique est dans erreurs.log."""
-        lignes = [t(self.langue, "operation_non")]
-        if isinstance(erreur, OSError):  # sinon le texte vient de Python, pas de Windows
-            lignes.append(t(self.langue, "message_windows",
-                            texte=erreurs.phrase_utile(str(erreur))))
-        return "\n".join(lignes + ["💡 " + t(self.langue, "conseil_reessayer")])
+        return "\n".join([t(self.langue, "operation_non")] + erreurs.suite(self.langue, erreur))
 
     def conclure(self, cle, libelle, core, succes, message, resultats):
+        if self.ferme:
+            return
         icone = tableau.icone(succes, core.etat)
         self.log.emit(f"{icone} {libelle}\n{message}")
         resultats.append((libelle, succes, icone))
@@ -628,7 +638,8 @@ class Worker(QThread):
         if cle not in ("preview", "dnstool") and not hors_diag:
             nom_date = tableau.TUILES.get(cle, cle)
             preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
-        if cle in MAINTENANCE and succes is not False:
+        # vider seulement le cache DNS n'est pas une maintenance du PC
+        if cle in MAINTENANCE - {"dns"} and succes is not False:
             preferences().setValue("maintenance", datetime.now().isoformat())
 
     def titre(self, cle):
@@ -644,6 +655,7 @@ class Worker(QThread):
         journaux = {cle: [] for cle in self.cles}
         cores = {cle: CoreMaintenance(log=journaux[cle].append, langue=self.langue)
                  for cle in self.cles}
+        self.cores = list(cores.values())
         with ThreadPoolExecutor(max_workers=len(self.cles)) as groupe:
             taches = {cle: groupe.submit(self.executer, cle, cores[cle]) for cle in self.cles}
             for i, _ in enumerate(as_completed(taches.values()), 1):
@@ -681,6 +693,7 @@ class Worker(QThread):
             return
         core = CoreMaintenance(log=self.log.emit, progress=self.progress.emit,
                                langue=self.langue)
+        self.cores = [core]
         core.arret = self.isInterruptionRequested
         core.selection = self.selection
         core.activer_protection = self.activer_protection
@@ -1368,9 +1381,9 @@ class MainWindow(QMainWindow):
                 role = "alerte"
             elif ligne.startswith("✅"):
                 role = "ok"
-            elif ligne.startswith(("⚠️", "❌", "🔴")):
+            elif ligne.startswith(("❌", "🔴")):
                 role = "erreur"
-            elif ligne.startswith("🟠"):
+            elif ligne.startswith(("⚠️", "🟠")):  # même couleur qu'un titre en ⚠️
                 role = "alerte"
             else:
                 role = ""
@@ -1596,6 +1609,10 @@ class MainWindow(QMainWindow):
         defilement.setMinimumHeight(min(320, affichage.place(self)[1] - 260))
         defilement.setWidget(pages)
         disposition.addWidget(defilement)
+        if donnees["abime"]:
+            alerte = QLabel("⚠️ " + t(self.langue, "dns_abime"))
+            alerte.setWordWrap(True)
+            disposition.addWidget(alerte)
         notes = ["dns_v6_inactif"] if donnees["inactif6"] else []
         for cle in notes + ["dns_blocage", "dns_sauvegarde"]:
             note = QLabel(t(self.langue, cle))
@@ -1682,11 +1699,15 @@ class MainWindow(QMainWindow):
         total = QLabel()
         total.setWordWrap(True)
         disposition.addWidget(total)
+        boutons = QDialogButtonBox()
+        valider = boutons.addButton(t(self.langue, "mettre_a_jour"), QDialogButtonBox.AcceptRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
 
         def afficher_total():
             coches = [i.data(Qt.UserRole) for i in items if i.checkState() == Qt.Checked]
             total.setText(tailles.resume(
                 [octets_par_ident.get(c, "") for c in coches], self.langue))
+            valider.setEnabled(bool(coches))
 
         def recevoir(ident, octets):
             if recherche.arret.is_set():  # réponse arrivée après la fermeture
@@ -1711,9 +1732,6 @@ class MainWindow(QMainWindow):
                 lambda _, e=etat: [i.setCheckState(e) for i in items])
             ligne.addWidget(bouton)
         ligne.addStretch()
-        boutons = QDialogButtonBox()
-        boutons.addButton(t(self.langue, "mettre_a_jour"), QDialogButtonBox.AcceptRole)
-        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         ligne.addWidget(boutons)
@@ -2016,11 +2034,14 @@ class MainWindow(QMainWindow):
         return super().nativeEvent(type_, message)
 
     def closeEvent(self, event):
-        if self.worker and self.worker.isRunning():
+        occupe = bool(self.worker and self.worker.isRunning())
+        if occupe and not FERMABLES.issuperset(self.worker.cles):
             QMessageBox.warning(self, t(self.langue, "occupe_titre"),
                                 t(self.langue, "occupe_critique" if self.en_reparation else "occupe"))
             event.ignore()
         else:
+            if occupe:  # simple lecture : rien n'est perdu
+                self.worker.abandonner()
             preferences().setValue("geometrie", self.saveGeometry())
             preferences().setValue("geometrie_echelle", affichage.echelle())
             self.verification.wait()  # sans limite : schtasks est déjà borné par son délai
@@ -2040,6 +2061,13 @@ def noter_date(cle, succes):
         preferences().setValue("maintenance", datetime.now().isoformat())
     date = f"{datetime.now():%d/%m %H:%M}"
     preferences().setValue(f"dernier/{cle}", f"{date} {tableau.icone(succes, None)}")
+
+
+def quitter(code, travail):
+    """Une lecture que Windows ne rend pas, même arrêtée, ne retient pas la fermeture."""
+    if travail and not travail.wait(3000):
+        os._exit(code)
+    sys.exit(code)
 
 
 def main():
@@ -2082,7 +2110,7 @@ def main():
     if fenetre.action_demarrage.isChecked():
         # après le premier affichage, pour ne pas retarder la fenêtre
         QTimer.singleShot(300, lambda: fenetre.lancer(["disks", "events", "drivers"]))
-    sys.exit(app.exec_())
+    quitter(app.exec_(), fenetre.worker)
 
 
 if __name__ == "__main__":

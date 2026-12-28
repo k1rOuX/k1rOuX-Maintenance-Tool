@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from langues import t
 
 REPARSE_POINT = 0x400
+DELAI_LECTURE = 300  # secondes : une lecture dure d'ordinaire bien moins d'une minute
 
 NAVIGATEURS = {  # clé : (processus, nom affiché)
     "edge": ("msedge.exe", "Microsoft Edge"),
@@ -154,11 +155,12 @@ class Diagnostic:
     """Complète CoreMaintenance."""
     categories = None  # (clé, octets, blocage) proposées au nettoyage
 
-    def _powershell(self, script):
+    def _powershell(self, script, delai=DELAI_LECTURE):
+        """delai=None pour un script qui modifie quelque chose : il n'est jamais interrompu."""
         return self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command",
              "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n" + script],
-            "utf-8-sig", limite=100_000)
+            "utf-8-sig", limite=100_000, delai=delai)
 
     def _echec(self, message, sortie, outil, conseil="conseil_reessayer", detail=None):
         """Échec expliqué à l'utilisateur : le message, une ligne de Windows et un conseil.
@@ -181,7 +183,9 @@ class Diagnostic:
     # ---------- erreurs récentes ----------
 
     def windows_errors(self):
-        script = r"""try {
+        # regroupées par Windows : même des milliers d'erreurs tiennent en quelques lignes
+        script = r"""$g=[ordered]@{}
+try {
 Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddDays(-7); Id=1,7,11,17,18,19,41,47,51,55,153,154,1001,4101} -ErrorAction Stop |
 ForEach-Object { $e=$_; $c=''
 if ($e.ProviderName -match 'WER-SystemErrorReporting|Kernel-Power') { $c="$($e.Properties[0].Value)" }
@@ -191,10 +195,13 @@ elseif ($e.ProviderName -eq 'disk') { $d=$true
 elseif ($e.ProviderName -match 'Ntfs') {
   $p=($e.Properties | ForEach-Object { "$($_.Value)" }) -join ' '
   if ("$p $($e.Message)" -match '(?<![A-Za-z])([A-Za-z]:)(?![\w\\])') { $c=$Matches[1] } }
-'{0}|{1}|{2:yyyy-MM-dd HH:mm}|{3}' -f $e.ProviderName,$e.Id,$e.TimeCreated,$c }
+$k="$($e.ProviderName)|$($e.Id)|$c"
+if ($g.Contains($k)) { $g[$k].n++ }
+else { $g[$k]=@{ n=1; l='{0}|{1}|{2:yyyy-MM-dd HH:mm}|{3}' -f $e.ProviderName,$e.Id,$e.TimeCreated,$c } } }
 } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $_; exit 1 } }
 if ($d) { try { Get-CimInstance Win32_DiskDrive -ErrorAction Stop |
 ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
+foreach ($x in $g.Values) { "$($x.l)|$($x.n)" }
 'fin'"""
         code, sortie = self._powershell(script)
         lignes = sortie.splitlines()
@@ -209,10 +216,10 @@ ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
             if len(parties) == 3 and parties[0] == "D":
                 presents[parties[1]] = parties[2].strip()
                 continue
-            if len(parties) != 4:
+            if len(parties) != 5:
                 continue
-            source, numero, date, valeur = parties
-            numero = int(numero)
+            source, numero, date, valeur, fois = parties  # la plus récente de ces erreurs
+            numero, fois = int(numero), int(fois)
             if source == "Microsoft-Windows-WER-SystemErrorReporting" and numero == 1001:
                 cat = "bsod"
             elif source == "Microsoft-Windows-Kernel-Power" and numero == 41:
@@ -222,7 +229,7 @@ ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
                 cat = "disque"
                 cible = ("volume" if numero == 55 else "disque", valeur.strip().upper())
                 evenements = disques.setdefault(cible, {})
-                evenements[numero] = evenements.get(numero, 0) + 1
+                evenements[numero] = evenements.get(numero, 0) + fois
             elif source == "Microsoft-Windows-WHEA-Logger":
                 cat = "materiel"
             elif source == "Display" and numero == 4101:
@@ -234,7 +241,7 @@ ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
                 if code and (cat == "bsod" or code not in codes):
                     codes[code] = cat
             total = trouves.setdefault(cat, [0, ""])
-            total[0] += 1
+            total[0] += fois
             total[1] = max(total[1], date)
         message = []
         if redemarrage_en_attente():

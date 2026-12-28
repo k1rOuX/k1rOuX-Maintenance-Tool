@@ -10,6 +10,8 @@ import time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
+import originaux
+
 CATEGORIES = ("sans", "secu", "pub", "famille")
 DOMAINES = ("www.microsoft.com", "example.com")
 
@@ -330,23 +332,28 @@ def chemin_sauvegarde():
     return os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX", "dns_precedent.json")
 
 
+def _valide(reglage):
+    return (isinstance(reglage, dict)
+            and all(isinstance(reglage.get(c), list) for c in ("fixe4", "fixe6")))
+
+
 def sauvegardes():
-    """{carte : réglage d'avant le premier changement}."""
+    """{carte : réglage d'avant le premier changement}. originaux.Abimes s'il est illisible."""
+    return originaux.lire(chemin_sauvegarde(), _valide)
+
+
+def abimees():
+    """Vrai si les réglages d'origine ont existé mais ne peuvent plus être lus."""
     try:
-        with open(chemin_sauvegarde(), encoding="utf-8") as fichier:
-            contenu = json.load(fichier)
-    except (OSError, ValueError):
-        return {}
-    return contenu if isinstance(contenu, dict) else {}
+        sauvegardes()
+    except originaux.Abimes:
+        return True
+    return False
 
 
 def _ecrire(contenu):
-    chemin = chemin_sauvegarde()
     try:
-        os.makedirs(os.path.dirname(chemin), exist_ok=True)
-        with open(chemin + ".tmp", "w", encoding="utf-8") as fichier:
-            json.dump(contenu, fichier, ensure_ascii=False, indent=1)
-        os.replace(chemin + ".tmp", chemin)
+        originaux.ecrire(chemin_sauvegarde(), contenu)
     except OSError:
         return False
     return True
@@ -365,10 +372,30 @@ def _memes_adresses(a, b):
     return formes(a) == formes(b)
 
 
+def a_restaurer(config=None):
+    """Vrai si un réglage d'origine diffère du réglage en place : lu dans Windows pour la
+    carte de config, sinon le dernier que l'application a appliqué."""
+    try:
+        contenu = sauvegardes()
+    except originaux.Abimes:
+        return False
+    for guid, reglage in contenu.items():
+        if config and config["guid"] == guid:
+            en_place = config["fixe4"] + config["fixe6"]
+        else:
+            en_place = reglage.get("applique")
+        if en_place is None or not _memes_adresses(en_place, reglage["fixe4"] + reglage["fixe6"]):
+            return True
+    return False
+
+
 def sauvegarder(config):
     """Enregistre le réglage d'origine. Un second changement par l'appli ne l'écrase
     pas ; un réglage modifié depuis dans Windows devient le nouvel original."""
-    contenu = sauvegardes()
+    try:
+        contenu = originaux.reprendre(chemin_sauvegarde(), _valide)
+    except OSError:  # le fichier abîmé n'a pas pu être mis de côté
+        return False
     ancien = contenu.get(config["guid"])
     if ancien and _memes_adresses(ancien.get("applique", ()), config["fixe4"] + config["fixe6"]):
         return True
@@ -379,11 +406,17 @@ def sauvegarder(config):
 
 
 def noter_applique(guid, adresses):
-    """Retient le réglage fixe que l'appli vient de mettre en place."""
-    contenu = sauvegardes()
-    if guid in contenu:
-        contenu[guid]["applique"] = adresses
-        _ecrire(contenu)
+    """Retient le réglage fixe désormais en place. Si c'est celui d'origine, il n'y a plus
+    rien à restaurer : il est oublié."""
+    contenu = {} if abimees() else sauvegardes()
+    reglage = contenu.get(guid)
+    if reglage is None:
+        return
+    if _memes_adresses(adresses, reglage["fixe4"] + reglage["fixe6"]):
+        del contenu[guid]
+    else:
+        reglage["applique"] = adresses
+    _ecrire(contenu)
 
 
 def oublier(guid):

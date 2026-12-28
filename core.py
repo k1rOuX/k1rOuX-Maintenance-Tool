@@ -4,6 +4,7 @@ Logique de maintenance, sans aucune dépendance à l'interface.
 Chaque opération retourne un tuple (succès: bool, message: str).
 """
 import codecs
+import contextlib
 import ctypes
 import heapq
 import itertools
@@ -14,15 +15,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 from datetime import datetime
 from xml.etree import ElementTree
 
-from diagnostic import Diagnostic, dossiers_temp, est_ancien
-from erreurs import phrase_utile
+from diagnostic import DELAI_LECTURE, Diagnostic, dossiers_temp, est_ancien
+from erreurs import SansReponse, phrase_utile
 from langues import t, lisible, nombre
 import memoire
+import originaux
 import serveurs_dns
 from parcours import parcourir
 import performances
@@ -441,6 +444,8 @@ class CoreMaintenance(Diagnostic):
         self.paquets = []       # (nom, identifiant, version, nouvelle)
         self.selection = None   # identifiants cochés, None : tous
         self.arret = lambda: False  # arrêt demandé par l'interface
+        self.processus = set()  # commandes en cours
+        self.abandonne = False  # fenêtre fermée pendant une lecture
         self.log = log
         self.progress = progress
 
@@ -451,18 +456,26 @@ class CoreMaintenance(Diagnostic):
     a_cibler = frozenset()  # logiciels que winget ne met à jour que si on les désigne
     suivi_octets = False  # activé pendant l'installation d'un logiciel par winget
 
-    def _executer(self, commande, encodage="oem", entree=None, limite=2000):
-        """Lance une commande, suit sa progression, retourne (code, sortie)."""
+    def abandonner(self):
+        """Arrête les commandes en cours et empêche les suivantes. Pour les lectures seulement."""
+        self.abandonne = True
+        for processus in list(self.processus):
+            with contextlib.suppress(OSError):  # elle vient de se terminer
+                processus.kill()
+
+    def _executer(self, commande, encodage="oem", entree=None, limite=2000, delai=None):
+        """Lance une commande, suit sa progression, retourne (code, sortie).
+        delai : secondes laissées à une lecture ; ensuite elle est arrêtée (SansReponse).
+        Jamais pour une modification : interrompre DISM ou SFC en pleine réparation est risqué."""
         decodeur = codecs.getincrementaldecoder(encodage)(errors="replace")
-        sortie = ""
-        # Pas de timeout : interrompre DISM ou SFC en pleine réparation est risqué.
+        sortie, depasse = "", threading.Event()
         with subprocess.Popen(
             systeme.commande(commande),
             stdin=subprocess.PIPE if entree else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ) as processus:
+        ) as processus, self._surveiller(processus, delai, depasse):
             if entree:
                 processus.stdin.write(entree)
                 processus.stdin.close()
@@ -481,10 +494,32 @@ class CoreMaintenance(Diagnostic):
                     total = float(total.replace(",", ".")) * UNITES[u2]
                     if total:  # téléchargé : l'installation ne donne plus de mesure
                         self.progress(int(100 * lu / total) if lu < total else -1)
+        if depasse.is_set():
+            raise SansReponse(delai // 60)
         # DISM peut écrire son verdict à la suite de sa barre : on n'enlève que la barre
         lignes = [BARRE_DISM.sub("", l).strip() for l in re.split(r"[\r\n]+", sortie)]
         utiles = [l for l in lignes if l and not POURCENT.search(l)]
         return processus.returncode, "\n".join(utiles)[-limite:]
+
+    @contextlib.contextmanager
+    def _surveiller(self, processus, delai, depasse):
+        """Le temps de la commande : elle peut être arrêtée par abandonner() ou par le délai."""
+        def couper():
+            depasse.set()
+            processus.kill()
+
+        minuterie = threading.Timer(delai or 0, couper)
+        minuterie.daemon = True  # ne retient jamais la fermeture
+        self.processus.add(processus)
+        if self.abandonne:
+            processus.kill()
+        elif delai:
+            minuterie.start()
+        try:
+            yield
+        finally:
+            minuterie.cancel()
+            self.processus.discard(processus)
 
     def clean_temp(self, age_min_heures=24):
         """Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h."""
@@ -536,7 +571,7 @@ class CoreMaintenance(Diagnostic):
         with tempfile.TemporaryDirectory() as dossier:
             chemin = os.path.join(dossier, "batterie.xml")
             code, sortie = self._executer(
-                ["powercfg", "/batteryreport", "/xml", "/output", chemin])
+                ["powercfg", "/batteryreport", "/xml", "/output", chemin], delai=DELAI_LECTURE)
             try:
                 batteries = lire_batteries(chemin) if code == 0 else None
             except (OSError, ElementTree.ParseError):
@@ -786,7 +821,8 @@ Get-PhysicalDisk | ForEach-Object { $c = $null
 try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
 '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $_.FriendlyName,$_.MediaType,[math]::Round($_.Size/1GB),$_.HealthStatus,$c.Temperature,$c.Wear,$c.PowerOnHours,$_.DeviceId,$_.LogicalSectorSize }"""
         code, sortie = self._executer(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], "utf-8-sig")
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], "utf-8-sig",
+            delai=DELAI_LECTURE)
         disques = [l.split("|") for l in sortie.splitlines() if l.count("|") == 8]
         if code != 0 or not disques:
             return False, self._echec(t(self.langue, "disque_inconnu"), sortie,
@@ -870,7 +906,7 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
 """.replace("CARTES", serveurs_dns.CARTES)
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            "utf-8-sig", limite=8000)
+            "utf-8-sig", limite=8000, delai=DELAI_LECTURE)
         donnees = {}
         for ligne in sortie.splitlines():
             cle, sep, valeur = ligne.partition("|")
@@ -922,7 +958,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         script = script.replace("CARTES", serveurs_dns.CARTES)
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            "utf-8-sig")
+            "utf-8-sig", delai=DELAI_LECTURE)
         mesures = {p[0]: p[1:] for p in (l.split("|") for l in sortie.splitlines())
                    if len(p) == 4}
         if "net" not in mesures or "dns" not in mesures:
@@ -951,7 +987,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             lignes.append(t(self.langue, "net_" + cle, icone=icone,
                             hote=hote, recus=n, ms=ms if n else "—"))
         self.reseau, self.dns = "" if resolu else "netfix", None
-        self.dns_restaurable = bool(serveurs_dns.sauvegardes())
+        self.dns_restaurable = serveurs_dns.a_restaurer(config)
         # rien de branché : aucune réparation ne peut agir. Une carte connectée sans
         # adresse, ou un nombre illisible, laisse la réparation proposée
         if self.panne == "net_aucune" and "cartes|0" in sortie.splitlines():
@@ -1006,7 +1042,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
     def _choix_dns(self, config, pays, analyse, panne):
         """Ce que la fenêtre de choix des DNS doit afficher."""
         dns = serveurs_dns.propositions(config, pays, analyse["ipv6"])
-        dns.update(carte=config["carte"], panne=panne,
+        dns.update(carte=config["carte"], panne=panne, abime=serveurs_dns.abimees(),
                    ipv6=serveurs_dns.regler_ipv6(config, analyse["ipv6"]),
                    inactif6=bool(analyse["inactifs"]),
                    manuel=bool(config["fixe4"] or config["fixe6"]),
@@ -1019,7 +1055,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         config = self._config_dns()
         if not config:
             return False, t(self.langue, "net_illisible")
-        self.dns_restaurable = bool(serveurs_dns.sauvegardes())
+        self.dns_restaurable = serveurs_dns.a_restaurer(config)
         if config["vpn"] or config["domaine"]:  # des adresses internes en dépendent
             self.partiel = True
             return False, par_phrases(t(self.langue, "net_dns_vpn"))
@@ -1046,7 +1082,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
     def _regler_dns(self, guid, adresses, automatique):
         """(réglage accepté, résolution des noms fonctionnelle)."""
         code, sortie = self._powershell(
-            serveurs_dns.script_reglage(guid, adresses, automatique))
+            serveurs_dns.script_reglage(guid, adresses, automatique), delai=None)
         lignes = sortie.splitlines()
         return "regle|1" in lignes, "resolu|1" in lignes
 
@@ -1059,8 +1095,10 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             return False, t(self.langue, "net_dns_vpn")
         choix, ipv6 = self.selection["id"], self.selection["ipv6"]
         adresses = serveurs_dns.adresses_de(choix, ipv6)
+        # d'anciens réglages illisibles ne sont pas remplacés en silence
+        avis = ["⚠️ " + t(self.langue, "dns_abime")] if serveurs_dns.abimees() else []
         if not serveurs_dns.sauvegarder(config):
-            return False, t(self.langue, "dns_sauvegarde_ko")
+            return False, "\n".join([t(self.langue, "dns_sauvegarde_ko")] + avis)
         self.dns_restaurable = True
         self.progress(30)
         regle, resolu = self._regler_dns(config["guid"], adresses, choix == "auto")
@@ -1068,6 +1106,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         if regle and resolu:
             fixes = adresses if ipv6 or choix == "auto" else adresses + config["fixe6"]
             serveurs_dns.noter_applique(config["guid"], fixes)
+            self.dns_restaurable = serveurs_dns.a_restaurer()
             self.reseau = ""
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
                    else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
@@ -1075,15 +1114,24 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             lignes += [lisible(self.langue, a.split("%")[0]) for a in adresses]
             if config["fixe6"] and not config["v6"] and choix != "auto":
                 lignes.append(par_phrases(t(self.langue, "dns_v6_inactif")))
-            return True, "\n".join(lignes)
-        retour, _ = self._regler_dns(config["guid"], config["fixe4"] + config["fixe6"], True)
+            return True, "\n".join(lignes + avis)
+        anciennes = config["fixe4"] + config["fixe6"]
+        retour, _ = self._regler_dns(config["guid"], anciennes, True)
+        if retour:  # le réglage d'avant est de nouveau en place
+            serveurs_dns.noter_applique(config["guid"], anciennes)
+            self.dns_restaurable = serveurs_dns.a_restaurer()
         cle = "dns_echec" if retour else "dns_echec_total"
-        return False, par_phrases(t(self.langue, cle))
+        return False, "\n".join([par_phrases(t(self.langue, cle))] + avis)
 
     def dns_restore(self):
         """Remet les DNS tels qu'ils étaient avant le premier changement."""
         rates = 0
-        for guid, reglage in serveurs_dns.sauvegardes().items():
+        try:
+            reglages = serveurs_dns.sauvegardes()
+        except originaux.Abimes:
+            self.dns_restaurable = False
+            return False, t(self.langue, "dns_abime")
+        for guid, reglage in reglages.items():
             try:
                 adresses = reglage["fixe4"] + reglage["fixe6"]
                 regle, _ = self._regler_dns(guid, adresses, True)
@@ -1466,7 +1514,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                   "Get-Service VSS,swprv -ErrorAction SilentlyContinue | "
                   "Where-Object { $_.StartType -eq 'Disabled' } | "
                   'ForEach-Object { "SERVICE|$($_.DisplayName)" }; $e; exit 1 }')
-        code, sortie = self._powershell(script)
+        code, sortie = self._powershell(script, delai=None)
         if code != 0:
             return False, self._echec_point(code, sortie)
         numeros = re.search(r"^POINT\|([^|\n]*)\|([^|\n]*)$", sortie, re.MULTILINE)
