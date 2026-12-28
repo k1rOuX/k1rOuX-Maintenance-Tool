@@ -634,8 +634,9 @@ class Worker(QThread):
             core.rapport = ""
         date = f"{datetime.now():%d/%m %H:%M}"
         hors_diag = self.depuis_outil and cle == "dnschange"
-        # un aperçu ne nettoie rien ; l'outil DNS n'a pas de date
-        if cle not in ("preview", "dnstool") and not hors_diag:
+        # un aperçu ne nettoie rien ; l'outil DNS n'a pas de date ; remettre les anciens
+        # DNS n'est pas un diagnostic du réseau, même après un changement qu'il a proposé
+        if cle not in ("preview", "dnstool", "dnsrestore") and not hors_diag:
             nom_date = tableau.TUILES.get(cle, cle)
             preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
         # vider seulement le cache DNS n'est pas une maintenance du PC

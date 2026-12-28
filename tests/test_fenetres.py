@@ -667,6 +667,22 @@ class DateDeMaintenance(unittest.TestCase):
             self.assertIn("dernier/" + main.tableau.TUILES.get(cle, cle), reglages)
 
 
+class DateDuDiagnosticReseau(unittest.TestCase):
+    def test_seulement_apres_le_diagnostic_et_ses_reparations(self):
+        for cle, outil, attendu in (("net", False, True), ("netfix", False, True),
+                                    ("netreset", False, True), ("dnschange", False, True),
+                                    ("dnschange", True, False), ("dnstool", False, False),
+                                    ("dnsrestore", False, False), ("dnsrestore", True, False)):
+            for succes in (True, None, False):
+                reglages = {}
+                travail = main.Worker([cle], "fr")
+                travail.depuis_outil = outil
+                with mock.patch.object(main, "preferences",
+                                       lambda: mock.Mock(setValue=reglages.__setitem__)):
+                    travail.conclure(cle, "x", mock.Mock(etat=None, rapport=""), succes, "", [])
+                self.assertEqual(list(reglages), ["dernier/net"] if attendu else [], (cle, outil))
+
+
 class FermeturePendantUneLecture(unittest.TestCase):
     """Windows ne répond pas : la fenêtre se ferme quand même, mais jamais pendant un changement."""
     def fermer(self, cles):
