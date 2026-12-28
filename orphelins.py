@@ -320,7 +320,6 @@ class FenetreOrphelins(QDialog):
             if texte == "orph_restaurer":
                 bas.addStretch()  # suppression et restauration à gauche, le reste à droite
             self.boutons.append(b)
-        self.boutons[0].setObjectName("principal")
         layout.addLayout(bas)
         self.analyse = Analyse()
         self.analyse.fini.connect(self.remplir)

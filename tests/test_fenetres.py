@@ -12,7 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QDialogButtonBox, QMessageBox, QPushButton, QRadioButton, QTextEdit, QWidget
+from PyQt5.QtWidgets import (
+    QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QListWidget, QMessageBox,
+    QPushButton, QRadioButton, QTextEdit, QWidget)
 
 import main
 import serveurs_dns
@@ -31,6 +33,9 @@ class Fenetre(QWidget):
            "choix": [{"id": f.id, "nom": f.nom, "categorie": f.categorie, "ms": 9,
                       "avantage": f.avantage, "inconvenient": f.inconvenient,
                       "adresses": list(f.v4)} for f in serveurs_dns.fournisseurs("FR")]}
+
+    fichiers = [(5, r"D:\film.mkv")]
+    categories = [("temp", 5, "")]
 
     def confirmer(self, *_):
         return True
@@ -85,6 +90,14 @@ class ToucheEntree(unittest.TestCase):
         self.preparer = lambda dialogue: next(
             b for b in dialogue.findChildren(QRadioButton) if b.isEnabled()).click()
         self.verifier(main.MainWindow.choisir_dns)
+
+    def test_suppressions(self):
+        # une case cochée, sinon le bouton est grisé et l'essai ne prouve rien
+        self.preparer = lambda dialogue: dialogue.findChild(
+            QListWidget).item(0).setCheckState(Qt.Checked)
+        self.verifier(main.MainWindow.choisir_fichiers)
+        self.par_defaut.clear()
+        self.verifier(main.MainWindow.choisir_nettoyage)
 
     def test_le_bouton_de_validation_fonctionne_toujours(self):
         def valider(dialogue):
@@ -257,6 +270,54 @@ class SansPointDeRestauration(unittest.TestCase):
 
 
 
+class BoutonParDefaut(unittest.TestCase):
+    """Le bouton coloré est toujours celui que la touche Entrée déclenche."""
+
+    def fond(self, bouton):
+        """Couleur réellement dessinée près du bord gauche, hors du texte."""
+        application.processEvents()
+        return bouton.grab().toImage().pixelColor(6, bouton.height() // 2).name()
+
+    def fenetre(self):
+        dialogue = QDialog()
+        disposition = QHBoxLayout(dialogue)
+        boutons = [QPushButton(texte) for texte in ("Oui", "Non")]
+        for bouton in boutons:
+            disposition.addWidget(bouton)
+        boutons[1].setDefault(True)
+        boutons[1].setFocus()
+        dialogue.show()
+        self.addCleanup(dialogue.deleteLater)
+        return dialogue, boutons
+
+    def test_couleur_du_theme(self):
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        with mock.patch.object(main, "image_coche", return_value=""):
+            for theme, couleurs in main.THEMES.items():
+                main.appliquer_theme(theme)
+                dialogue, (oui, non) = self.fenetre()
+                accent = couleurs[5].lower()
+                self.assertEqual(self.fond(non), accent, theme)
+                self.assertNotEqual(self.fond(oui), accent, theme)
+                taille = oui.size()
+                dialogue.activateWindow()
+                oui.setFocus()  # touche Tab : la couleur suit
+                self.assertEqual(oui.isDefault(), self.fond(oui) == accent, theme)
+                self.assertEqual(oui.size(), taille)
+                non.setEnabled(False)
+                non.setDefault(True)
+                self.assertNotEqual(self.fond(non), accent, theme)
+
+    def test_fenetre_des_couleurs(self):
+        dialogue = main.perso.DialogueCouleurs(None, "fr", "cx", main.THEMES,
+                                               main.COULEURS_JOURNAL)
+        dialogue.show()
+        self.addCleanup(dialogue.deleteLater)
+        self.assertTrue(dialogue.valider.isDefault())
+        self.assertEqual(self.fond(dialogue.valider), "#1976d2")
+
+
 class Journal(unittest.TestCase):
     def forme(self, texte):
         fenetre = mock.Mock(journal=QTextEdit())
@@ -268,7 +329,8 @@ class Journal(unittest.TestCase):
 
     def test_ligne_longue_alignee_sous_son_debut(self):
         retrait = "\u00a0" * 6
-        for debut in (retrait, retrait + "💡 ", retrait + "    ", retrait + "⚠️ "):
+        for debut in (retrait, retrait + "💡 ", retrait + "    ", retrait + "⚠️ ",
+                      "[12:00:00] ", "[12:00:00] 🔵 "):
             marge, suite, largeur = self.forme(debut + "Un conseil assez long.")
             self.assertEqual((marge, suite), (largeur(debut),) * 2, debut)
         # la valeur garde la priorité, l'arabe et les titres ne changent pas
@@ -276,7 +338,7 @@ class Journal(unittest.TestCase):
         marge, _, largeur = self.forme(libelle + "16 Go")
         self.assertEqual(marge, largeur(libelle))
         self.assertEqual(self.forme(retrait + "نص")[:2], (0, 0))
-        self.assertEqual(self.forme("[12:00:00] ❌ SFC")[:2], (0, 0))
+        self.assertEqual(self.forme("━━━━  SFC  ━━━━")[:2], (0, 0))
 
     def test_etape_interrompue_expliquee(self):
         travail = main.Worker(["dns"], "fr")
@@ -284,6 +346,61 @@ class Journal(unittest.TestCase):
         self.assertIn("Fichier introuvable", texte)
         self.assertIn("💡", texte)
         self.assertNotIn("division", travail.expliquer(ZeroDivisionError("division by zero")))
+
+
+
+class PointDecoche(unittest.TestCase):
+    """Le réglage est retenu d'une fois sur l'autre : un rappel, sans nouvelle question."""
+    RAPPEL = "Point de restauration désactivé dans les options"
+
+    def lancer(self, decochees=(), cles=main.OPERATIONS, refus=(), attente=False):
+        """Rend les questions posées et le journal écrit avant la première étape."""
+        questions, journal = [], []
+        fenetre = mock.Mock(langue="fr", worker=None, resultats={}, actions_etapes={
+            c: mock.Mock(**{"isChecked.return_value": c in cles and c not in decochees})
+            for c in main.OPERATIONS})
+        fenetre.windowTitle.return_value = ""
+        fenetre.ajouter_titre, fenetre.ajouter_log = journal.append, journal.append
+        fenetre.confirmer = lambda *a: main.MainWindow.confirmer(fenetre, *a)
+        fenetre.lancer = lambda *a, **k: main.MainWindow.lancer(fenetre, *a, **k)
+
+        def repondre(_, __, texte, *___):
+            questions.append(texte)
+            return not any(mot in texte for mot in refus)
+
+        with mock.patch.object(main, "oui_non", side_effect=repondre), \
+                mock.patch.object(main, "Worker") as worker, \
+                mock.patch.object(main, "protection_desactivee", return_value=False), \
+                mock.patch.object(main, "redemarrage_en_attente", return_value=attente):
+            main.MainWindow.maintenance_complete(fenetre)
+        self.lancee = worker.called
+        return questions, "\n".join(journal)
+
+    def test_rappel_sans_question_de_plus(self):
+        habituelles, journal = self.lancer()
+        self.assertNotIn(self.RAPPEL, journal + "".join(habituelles))
+        questions, journal = self.lancer(decochees=["restore"])
+        self.assertEqual(len(questions), len(habituelles))
+        self.assertIn("🔵 " + self.RAPPEL, questions[0])
+        self.assertTrue(questions[0].endswith(habituelles[0]))
+        self.assertEqual(journal.count(self.RAPPEL), 1)
+        self.assertTrue(self.lancee)
+
+    def test_avec_un_redemarrage_en_attente(self):
+        texte = self.lancer(decochees=["restore"], attente=True)[0][0]
+        self.assertIn(self.RAPPEL, texte)
+        self.assertIn("redémarrage", texte)
+
+    def test_rappel_dans_le_journal_sans_dism_ni_sfc(self):
+        questions, journal = self.lancer(cles=["clean"])
+        self.assertEqual(questions, [])
+        self.assertIn(self.RAPPEL, journal)
+
+    def test_aucun_rappel_inutile(self):
+        for cas in ({"cles": ["disks"]}, {"cles": []},  # lecture seule, ou rien à faire
+                    {"cles": ["bin"], "refus": ["corbeille"]},
+                    {"decochees": ["restore"], "refus": ["DISM"]}):  # maintenance annulée
+            self.assertEqual(self.lancer(**cas)[1], "", cas)
 
 
 if __name__ == "__main__":

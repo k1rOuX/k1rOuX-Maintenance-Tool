@@ -197,8 +197,8 @@ class Pastille(QPushButton):
 
 # « libellé aligné : valeur » (Informations système, mesure des performances)
 LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{23}): ")
-# retrait et symbole d'une ligne du journal : la suite d'une ligne longue s'y aligne
-RETRAIT = re.compile(r"^\u00a0{6}\s*(?:[▸⬆💡✅⚠❌🔴🟠🔵•↳]\ufe0f?\s+)?")
+# retrait ou heure, puis symbole, d'une ligne du journal : la suite d'une ligne longue s'y aligne
+RETRAIT = re.compile(r"^(?:\u00a0{6}\s*|\[\d\d:\d\d:\d\d\] )(?:[▸⬆💡✅⚠❌🔴🟠🔵•↳]\ufe0f?\s+)?")
 ARABE = re.compile("[\u0600-\u06ff]")  # ligne écrite de droite à gauche : laissée telle quelle
 
 
@@ -419,8 +419,14 @@ def appliquer_theme(theme):
         f"QPushButton#principal {{ background:{accent}; color:{perso.texte_sur(accent)};"
         " border:none; }"
         f"QPushButton#principal:hover {{ background:{QColor(accent).darker(115).name()}; }}"
+        # bouton déclenché par la touche Entrée : même couleur, bordure gardée pour que la
+        # taille ne change pas quand la touche Tab en désigne un autre
+        f"QPushButton:default {{ background:{accent}; color:{perso.texte_sur(accent)};"
+        f" border-color:{accent}; }}"
+        f"QPushButton:default:hover {{ background:{QColor(accent).darker(115).name()}; }}"
         # grisé dans la couleur du thème, sans teinte étrangère
-        f"QPushButton#principal:disabled {{ background:{perso.melange(accent, fond)};"
+        f"QPushButton#principal:disabled, QPushButton:default:disabled"
+        f" {{ background:{perso.melange(accent, fond)};"
         f" color:{perso.texte_sur(perso.melange(accent, fond))}; }}"
         f"QPushButton#nouveaute {{ background:{annonce}; color:{perso.texte_sur(annonce)};"
         " border:none; font-weight:bold; padding:10px; }"
@@ -1311,14 +1317,17 @@ class MainWindow(QMainWindow):
         cles = [c for c, a in self.actions_etapes.items() if a.isChecked()]
         if "disks" in self.resultats:  # déjà lus depuis l'ouverture
             cles = [c for c in cles if c != "disks"]
-        self.lancer(cles)
+        self.lancer(cles, sans_point=not self.actions_etapes["restore"].isChecked())
 
-    def lancer(self, cles, outil=False):
+    def lancer(self, cles, outil=False, sans_point=False):
+        """sans_point : maintenance complète dont le point de restauration est décoché."""
         if self.worker and self.worker.isRunning():
             return
         if {"dism", "sfc"} & set(cles):
-            attente = "reboot_attente" if redemarrage_en_attente() else ""
-            if not self.confirmer("confirmer_reparation", attente):
+            avis = ["🔵 " + t(self.langue, "point_decoche")] if sans_point else []
+            if redemarrage_en_attente():
+                avis.append(t(self.langue, "reboot_attente"))
+            if not self.confirmer("confirmer_reparation", *avis):
                 return
         if "bin" in cles and not self.confirmer("confirmer_bin"):
             cles = [c for c in cles if c != "bin"]
@@ -1359,6 +1368,9 @@ class MainWindow(QMainWindow):
             activer = False
         if not cles:
             return
+        if sans_point and MAINTENANCE & set(cles):  # réglage retenu, donc facile à oublier
+            self.ajouter_titre(t(self.langue, "op_restore"))
+            self.ajouter_log("🔵 " + t(self.langue, "point_decoche"))
         self.debut = time.monotonic()
         self.worker = Worker(cles, self.langue, selection)
         self.worker.activer_protection = activer
@@ -1387,10 +1399,8 @@ class MainWindow(QMainWindow):
                                      or cles[0] in ("perf", "dnstool", "dnschange", "dnsrestore")))
         self.worker.start()
 
-    def confirmer(self, cle, avis=""):
-        texte = t(self.langue, cle)
-        if avis:
-            texte = t(self.langue, avis) + "\n\n" + texte
+    def confirmer(self, cle, *avis):
+        texte = "\n\n".join((*avis, t(self.langue, cle)))
         return oui_non(self, self.windowTitle(), texte, self.langue)
 
     def demander_sans_point(self, restantes):
@@ -1676,10 +1686,11 @@ class MainWindow(QMainWindow):
         disposition.addWidget(corbeille)
         boutons = QDialogButtonBox()
         valider = boutons.addButton(t(self.langue, "supprimer"), QDialogButtonBox.AcceptRole)
-        boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         disposition.addWidget(boutons)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
 
         def coches():
             return [liste.item(i) for i in range(liste.count())
@@ -1732,10 +1743,11 @@ class MainWindow(QMainWindow):
         disposition.addWidget(total)
         boutons = QDialogButtonBox()
         valider = boutons.addButton(t(self.langue, "nettoyer"), QDialogButtonBox.AcceptRole)
-        boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         disposition.addWidget(boutons)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
 
         def coches():
             return [liste.item(i) for i in range(liste.count())

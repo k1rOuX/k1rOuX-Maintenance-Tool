@@ -84,7 +84,9 @@ class DialogueCouleurs(QDialog):
             "QWidget { background:#f3f4f6; color:#1f2328; }"
             "QPushButton, QComboBox { background:#ffffff; border:1px solid #9aa0a8;"
             " border-radius:5px; padding:5px 10px; }"
-            "QPushButton:disabled { color:#9aa0a8; }")
+            # touche Entrée : signalée comme ailleurs, avec l'accent du thème « Clair »
+            "QPushButton:default { background:#1976d2; color:#ffffff; border-color:#1976d2; }"
+            "QPushButton:disabled { background:#ffffff; color:#9aa0a8; border-color:#9aa0a8; }")
         principal = QVBoxLayout(self)
 
         ligne = QHBoxLayout()
