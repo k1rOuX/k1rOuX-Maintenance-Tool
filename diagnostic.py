@@ -19,16 +19,18 @@ NAVIGATEURS = {  # clé : (processus, nom affiché)
 
 
 def dossiers_temp():
-    """(dossiers temporaires à nettoyer, dossiers refusés car redirigés).
+    """(dossiers temporaires à nettoyer, dossiers refusés : (texte, dossier)).
 
-    Une jonction à la place d'un dossier Temp ferait effacer, avec les droits
-    administrateur, les fichiers d'un tout autre dossier."""
+    Une jonction à la place d'un dossier Temp, ou une variable TEMP réglée sur un disque
+    ou sur Documents, ferait effacer, avec les droits administrateur, tout autre chose que
+    des fichiers temporaires : seuls les deux emplacements de Windows sont nettoyés."""
     local = os.environ.get("LOCALAPPDATA", "")
     racine = os.environ.get("SystemRoot", "")
-    candidats = (os.environ.get("TEMP", ""), os.path.join(local, "Temp") if local else "",
-                 os.path.join(racine, "Temp") if racine else "")
-    surs, rediriges = {}, {}
-    for d in candidats:
+    candidats = ((os.path.join(local, "Temp") if local else "", True),
+                 (os.path.join(racine, "Temp") if racine else "", True),
+                 (os.environ.get("TEMP", ""), False))  # comparé aux deux premiers
+    surs, refuses = {}, {}
+    for d, habituel in candidats:
         if not d or not os.path.isdir(d):
             continue
         try:
@@ -36,11 +38,27 @@ def dossiers_temp():
             lien = est_lien(os.lstat(os.path.normpath(d)))
         except OSError:
             continue
+        cle = os.path.normcase(os.path.normpath(d))
+        reel = os.path.normcase(os.path.realpath(d))
         if lien:
-            rediriges[os.path.normcase(os.path.normpath(d))] = d
-        else:  # TEMP et LOCALAPPDATA\Temp désignent souvent le même dossier
-            surs[os.path.normcase(os.path.realpath(d))] = d
-    return list(surs.values()), list(rediriges.values())
+            refuses[cle] = ("temp_redirige", d)
+        elif habituel:
+            surs[reel] = d
+        # TEMP désigne d'ordinaire l'un des deux, ou un de ses sous-dossiers (Bureau à distance)
+        elif not any(reel == s or reel.startswith(s + os.sep) for s in surs):
+            refuses[cle] = ("temp_inhabituel", d)
+    return list(surs.values()), list(refuses.values())
+
+
+def date_creation(infos):
+    """Date d'arrivée du fichier sur ce disque (st_ctime sous Windows avant Python 3.12)."""
+    return getattr(infos, "st_birthtime", infos.st_ctime)
+
+
+def est_ancien(infos, limite):
+    """Créé et modifié avant la limite : un fichier extrait à l'instant d'une archive
+    garde sa date de modification d'origine, parfois vieille de plusieurs années."""
+    return infos.st_mtime < limite and date_creation(infos) < limite
 
 
 def details_disques(langue, disques, presents):
@@ -316,7 +334,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                     continue
                 if stat.S_ISDIR(infos.st_mode):
                     total += self._peser(entree.path, limite, non_lus)
-                elif infos.st_mtime < limite:
+                elif est_ancien(infos, limite):
                     total += infos.st_size
             except FileNotFoundError:  # supprimé pendant la mesure
                 pass
@@ -355,9 +373,9 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         if non_lus:
             self.partiel = True
             lignes.insert(0, t(self.langue, "apercu_incomplet", n=len(non_lus)))
-        for d in dossiers_temp()[1]:
+        for cle, d in dossiers_temp()[1]:
             self.partiel = True
-            lignes.insert(0, "🟠 " + t(self.langue, "temp_redirige", d=d))
+            lignes.insert(0, "🟠 " + t(self.langue, cle, d=d))
         return True, "\n".join([t(self.langue, "apercu_total", taille=self._taille(total))]
                                + lignes)
 
@@ -369,9 +387,9 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         dossiers = self._dossiers_nettoyage()
         lignes, total, ignores = [], 0, 0
         if "temp" in (self.selection or ()):
-            for d in dossiers_temp()[1]:
+            for cle, d in dossiers_temp()[1]:
                 self.partiel = True
-                lignes.append("🟠 " + t(self.langue, "temp_redirige", d=d))
+                lignes.append("🟠 " + t(self.langue, cle, d=d))
         for i, (cle, (chemins, age)) in enumerate(dossiers.items(), 1):
             if cle not in (self.selection or ()):
                 continue

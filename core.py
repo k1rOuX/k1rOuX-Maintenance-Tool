@@ -18,7 +18,7 @@ import unicodedata
 from datetime import datetime
 from xml.etree import ElementTree
 
-from diagnostic import Diagnostic, dossiers_temp
+from diagnostic import Diagnostic, dossiers_temp, est_ancien
 from langues import t, lisible, nombre
 import memoire
 import serveurs_dns
@@ -453,9 +453,9 @@ class CoreMaintenance(Diagnostic):
         return processus.returncode, "\n".join(utiles)[-limite:]
 
     def clean_temp(self, age_min_heures=24):
-        """Supprime les fichiers temporaires non modifiés depuis 24 h."""
-        uniques, rediriges = dossiers_temp()
-        refus = ["🟠 " + t(self.langue, "temp_redirige", d=d) for d in rediriges]
+        """Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h."""
+        uniques, refuses = dossiers_temp()
+        refus = ["🟠 " + t(self.langue, cle, d=d) for cle, d in refuses]
         self.partiel = bool(refus)
         limite = time.time() - age_min_heures * 3600
         compte = {"supprimes": 0, "ignores": 0, "octets": 0}
@@ -488,9 +488,9 @@ class CoreMaintenance(Diagnostic):
                     if dossier_de_l_application(entree.path):
                         continue
                     self._vider(entree.path, limite, compte)
-                    if infos.st_mtime < limite and not os.listdir(entree.path):
+                    if est_ancien(infos, limite) and not os.listdir(entree.path):
                         os.rmdir(entree.path)
-                elif infos.st_mtime < limite:
+                elif est_ancien(infos, limite):
                     os.remove(entree.path)
                     compte["supprimes"] += 1
                     compte["octets"] += infos.st_size

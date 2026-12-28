@@ -639,11 +639,12 @@ class SecondAvis(unittest.TestCase):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None,
                                      langue="fr")
         with tempfile.TemporaryDirectory(prefix="MiXte") as dossier, \
-                mock.patch.dict(os.environ, {"TEMP": dossier}, clear=True), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": dossier}, clear=True), \
                 mock.patch.object(os.path, "normcase", str.lower), \
                 mock.patch.object(coeur, "_vider") as vider:
+            os.mkdir(os.path.join(dossier, "Temp"))
             coeur.clean_temp()
-        self.assertEqual(vider.call_args[0][0], dossier)
+        self.assertEqual(vider.call_args[0][0], os.path.join(dossier, "Temp"))
 
     def test_schtasks_trop_lent(self):
         with mock.patch.object(extras.subprocess, "run",
@@ -842,7 +843,7 @@ class ErreursDeDisque(unittest.TestCase):
 
 class NomsDeTests(unittest.TestCase):
     def test_aucun_groupe_n_en_masque_un_autre(self):
-        for fichier in ("test_application.py", "test_suppressions.py"):
+        for fichier in ("test_application.py", "test_fenetres.py", "test_suppressions.py"):
             chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), fichier)
             with open(chemin, encoding="utf-8") as f:
                 noms = [l.split("(")[0] for l in f if l.startswith("class ")]
@@ -1259,6 +1260,8 @@ class ListeDNS(unittest.TestCase):
             for cle in (f.avantage, f.inconvenient):
                 self.assertNotEqual(core.t("ko", cle), cle)
             self.assertNotIn("sans", f.nom.lower())  # un nom s'affiche tel quel partout
+            for a in f.v4 + f.v6:  # écrite comme Windows la rend, donc sans zéro de tête
+                self.assertEqual(str(ipaddress.ip_address(a)), a)
 
     def test_liste_selon_le_pays(self):
         noms = lambda pays: {f.id for f in serveurs_dns.fournisseurs(pays)}
@@ -1490,6 +1493,22 @@ class ChangementDNS(unittest.TestCase):
         self.assertIn("('192.0.2.1')", self.scripts[0])
         self.assertEqual(serveurs_dns.sauvegardes(), {})
         self.assertFalse(self.coeur.dns_restaurable)
+
+    def test_yandex_garde_l_original_au_changement_suivant(self):
+        # Windows rend « feed:ff » ; la v1.40 a pu enregistrer « feed:0ff »
+        for ecriture in ("feed:ff", "feed:0ff"):
+            self.config = {}
+            self.coeur.selection = {"id": "yandex", "ipv6": True}
+            self.assertTrue(self.coeur.dns_apply()[0])
+            applique = [a.replace("feed:ff", ecriture)
+                        for a in serveurs_dns.sauvegardes()[GUID]["applique"]]
+            serveurs_dns.noter_applique(GUID, applique)
+            self.config = {"fixe4": "77.88.8.8,77.88.8.1",
+                           "fixe6": "2a02:6b8::feed:ff,2a02:6b8:0:1::feed:ff"}
+            self.coeur.selection = {"id": "google", "ipv6": True}
+            self.assertTrue(self.coeur.dns_apply()[0])
+            self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["192.0.2.1"], ecriture)
+            serveurs_dns.oublier(GUID)
 
     def test_reglage_modifie_dans_windows_devient_l_original(self):
         self.coeur.selection = {"id": "google", "ipv6": True}
@@ -1814,7 +1833,7 @@ class FichiersEpargnes(unittest.TestCase):
                 os.utime(chemin, (0, 0))
             with mock.patch.object(core.sys, "_MEIPASS", os.path.dirname(chemins[0]),
                                    create=True):
-                coeur._vider(temp, time.time(), {"supprimes": 0, "ignores": 0, "octets": 0})
+                coeur._vider(temp, time.time() + 60, {"supprimes": 0, "ignores": 0, "octets": 0})
             self.assertEqual([os.path.exists(c) for c in chemins], [True, False])
 
 

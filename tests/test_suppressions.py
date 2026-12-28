@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import core
+import diagnostic
 import orphelins
 
 ANCIEN = time.time() - 3 * 86400
@@ -42,6 +43,12 @@ class Base(unittest.TestCase):
         self.coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None,
                                           langue="fr")
 
+    def creation_comme_modification(self):
+        """Un fichier créé par un test vient de naître : sa création suit ici la date choisie."""
+        remplacement = mock.patch.object(diagnostic, "date_creation", lambda infos: infos.st_mtime)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+
 
 class GrosFichiers(Base):
     def test_seuls_les_fichiers_choisis(self):
@@ -71,6 +78,7 @@ class GrosFichiers(Base):
 
 class Nettoyage(Base):
     def test_recents_et_fichiers_hors_dossier_epargnes(self):
+        self.creation_comme_modification()
         temp = os.path.join(self.dossier, "temp")
         ancien = creer(temp, "ancien.tmp", ancien=True)
         recent = creer(temp, "recent.tmp")
@@ -83,7 +91,23 @@ class Nettoyage(Base):
         self.assertTrue(os.path.exists(dehors))
         self.assertEqual(compte["supprimes"], 1)
 
+    def test_fichiers_qui_viennent_d_etre_extraits_epargnes(self):
+        # une archive extraite à l'instant rend aux fichiers leur date d'origine
+        temp = os.path.join(self.dossier, "temp")
+        extrait = creer(temp, "installation", "pilote.dll", ancien=True)
+        vide = os.path.join(temp, "installation", "vide")
+        os.mkdir(vide)
+        os.utime(vide, (ANCIEN, ANCIEN))
+        limite = time.time() - 86400
+        compte = {"supprimes": 0, "ignores": 0, "octets": 0}
+        self.coeur._vider(temp, limite, compte)
+        self.assertTrue(os.path.exists(extrait))
+        self.assertTrue(os.path.isdir(vide))
+        self.assertEqual(compte["supprimes"], 0)
+        self.assertEqual(self.coeur._peser(temp, limite, []), 0)  # l'aperçu dit la même chose
+
     def test_categorie_non_cochee_intacte(self):
+        self.creation_comme_modification()
         coche = creer(self.dossier, "temp", "a.tmp", ancien=True)
         non_coche = creer(self.dossier, "edge", "b.tmp", ancien=True)
         dossiers = {"temp": ([os.path.dirname(coche)], 24),
@@ -203,6 +227,54 @@ class DossierTempRedirige(Base):
         self.assertTrue(self.coeur.partiel)
         self.assertIn("jonction", message)
         self.assertTrue(os.path.exists(dehors))
+
+
+class DossierTempInhabituel(Base):
+    def setUp(self):
+        super().setUp()
+        self.creation_comme_modification()
+        self.temporaire = creer(self.dossier, "local", "Temp", "ancien.tmp", ancien=True)
+        self.document = creer(self.dossier, "Documents", "photos", "a.jpg", ancien=True)
+        self.documents = os.path.join(self.dossier, "Documents")
+
+    def environnement(self, temp):
+        return mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.dossier, "local"),
+                                            "TEMP": temp}, clear=True)
+
+    def test_documents_intacts_et_signales(self):
+        with self.environnement(self.documents):
+            succes, message = self.coeur.clean_temp()
+        self.assertTrue(succes)
+        self.assertTrue(self.coeur.partiel)
+        self.assertIn(core.t("fr", "temp_inhabituel", d=self.documents), message)
+        self.assertTrue(os.path.exists(self.document))
+        self.assertFalse(os.path.exists(self.temporaire))  # le dossier habituel est nettoyé
+
+    def test_nettoyage_choisi_et_apercu(self):
+        self.coeur.selection = ["temp"]
+        with self.environnement(self.documents), \
+                mock.patch.object(self.coeur, "_processus", return_value=""):
+            apercu = self.coeur.measure_cleanup()[1]
+            message = self.coeur.purge_caches()[1]
+        for texte in (apercu, message):
+            self.assertIn(core.t("fr", "temp_inhabituel", d=self.documents), texte)
+        self.assertTrue(os.path.exists(self.document))
+        self.assertFalse(os.path.exists(self.temporaire))
+
+    def test_emplacements(self):
+        habituel = os.path.dirname(self.temporaire)
+        session = os.path.join(habituel, "2")  # Bureau à distance
+        os.mkdir(session)
+        for temp in (habituel, habituel + os.sep, session):
+            with self.environnement(temp):
+                self.assertEqual(diagnostic.dossiers_temp(), ([habituel], []), temp)
+        # racine du disque, profil, et nom qui commence seulement comme le bon
+        voisin = habituel + "orairement"
+        os.mkdir(voisin)
+        for temp in (os.path.abspath(os.sep), self.dossier, voisin):
+            with self.environnement(temp):
+                self.assertEqual(diagnostic.dossiers_temp(),
+                                 ([habituel], [("temp_inhabituel", temp)]))
 
 
 class SauvegardeIncomplete(Base):

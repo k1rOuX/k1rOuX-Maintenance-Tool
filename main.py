@@ -1376,10 +1376,10 @@ class MainWindow(QMainWindow):
         boutons = QDialogButtonBox()
         boutons.addButton(t(self.langue, "mem_lancer"), QDialogButtonBox.AcceptRole)
         annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
-        annuler.setDefault(True)
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         disposition.addWidget(boutons)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
         if dialogue.exec_() != QDialog.Accepted:
             return None
         return next(minutes for minutes, case in choix if case.isChecked())
@@ -1467,11 +1467,11 @@ class MainWindow(QMainWindow):
                                       QDialogButtonBox.AcceptRole)
         appliquer.setEnabled(False)
         annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
-        annuler.setDefault(True)
         groupe.buttonClicked.connect(lambda _: appliquer.setEnabled(True))
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         disposition.addWidget(boutons)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
         if dialogue.exec_() != QDialog.Accepted or groupe.checkedButton() is None:
             return None
         identifiant, nom = cases[groupe.checkedButton()]
@@ -1503,10 +1503,10 @@ class MainWindow(QMainWindow):
         boutons = QDialogButtonBox()
         boutons.addButton(t(self.langue, "nettoyer"), QDialogButtonBox.AcceptRole)
         annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
-        annuler.setDefault(True)
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         disposition.addWidget(boutons)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
         if dialogue.exec_() != QDialog.Accepted:
             return None
         if case.isChecked() and not self.confirmer("confirmer_resetbase"):
@@ -1573,11 +1573,12 @@ class MainWindow(QMainWindow):
         ligne.addStretch()
         boutons = QDialogButtonBox()
         boutons.addButton(t(self.langue, "mettre_a_jour"), QDialogButtonBox.AcceptRole)
-        boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
         boutons.accepted.connect(dialogue.accept)
         boutons.rejected.connect(dialogue.reject)
         ligne.addWidget(boutons)
         disposition.addLayout(ligne)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
         reponse = dialogue.exec_()
         recherche.arret.set()
         if reponse != QDialog.Accepted:

@@ -45,7 +45,7 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 |---|---|
 | Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer |
 | Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont déjà été lus depuis l'ouverture |
-| Nettoyage temporaire | Supprime les fichiers temporaires non modifiés depuis 24 h |
+| Nettoyage temporaire | Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
 | CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
@@ -98,7 +98,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Mesure des performances** : note le processeur, la mémoire et le disque système (sur 9,9, avec les débits mesurés) à l'aide de WinSAT, l'outil intégré à Windows. Chaque mesure est comparée à la précédente et signale une baisse de débit de plus de 20 %. Compter 1 à 3 minutes ; un PC portable doit être sur secteur. La note graphique n'est pas affichée, Windows ne la mesurant plus.
 - **Test de la mémoire** : pendant 5, 15 ou 30 minutes au choix, enchaîne en boucle sur la mémoire libre des motifs fixes, des bits baladeurs, des données aléatoires, des copies de blocs et un essai de rétention, avec plusieurs cœurs. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire occupée par Windows et vos logiciels.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
-- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Un dossier temporaire remplacé par une jonction n'est pas nettoyé, et l'application le signale.
+- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Seuls les deux dossiers temporaires habituels de Windows sont vidés (`%LOCALAPPDATA%\Temp` et `C:\Windows\Temp`). Si la variable `TEMP` désigne un autre emplacement, ou si l'un de ces dossiers est remplacé par une jonction, il n'est pas nettoyé et l'application le signale.
 
 ## Rapport, maintenance planifiée et aide
 
@@ -189,7 +189,7 @@ Le `.exe` n'est pas encore signé, et SmartScreen se méfie des programmes qu'il
 ### L'application supprime-t-elle quelque chose sans demander ?
 
 - **Nettoyage**, **Suppression de fichiers** et **Entrées orphelines** : seul ce que vous cochez est supprimé, et rien n'est coché au départ.
-- **Maintenance complète** : les fichiers temporaires non modifiés depuis 24 h sont supprimés sans autre question. La corbeille n'est vidée qu'après confirmation. Chaque étape peut être décochée dans ⚙️.
+- **Maintenance complète** : les fichiers temporaires créés et modifiés il y a plus de 24 h sont supprimés sans autre question. La corbeille n'est vidée qu'après confirmation. Chaque étape peut être décochée dans ⚙️.
 - **Maintenance mensuelle planifiée**, si vous l'activez : les mêmes fichiers temporaires sont supprimés automatiquement.
 
 ### Pourquoi une mise à jour de logiciel échoue-t-elle ?

@@ -45,7 +45,7 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 |---|---|
 |Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on|
 |Disk health|Shows the status of the physical disks; skipped if they were already read since the app opened|
-|Temp cleanup|Deletes temporary files not modified in the last 24 hours|
+|Temp cleanup|Deletes temporary files created and last modified more than 24 hours ago|
 |Empty recycle bin|Permanent deletion, after confirmation|
 |Flush DNS cache|`ipconfig /flushdns`|
 |CHKDSK|Scans `C:` without restarting (`chkdsk C: /scan`)|
@@ -98,7 +98,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Performance measurement**: rates the processor, memory and system disk (out of 9.9, with measured speeds) using WinSAT, the tool built into Windows. Each measurement is compared with the previous one and flags a speed drop of more than 20%. Takes 1 to 3 minutes; a laptop must be plugged in. No graphics score is shown, as Windows no longer measures it.
 * **Memory test**: for 5, 15 or 30 minutes, repeatedly runs fixed patterns, walking bits, random data, block copies and a retention test on free memory, using several cores. An error points to a real problem; no error guarantees nothing for the memory used by Windows and your programs.
 * **Pending restart**: flagged at startup and before DISM or SFC.
-* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. A temporary folder replaced by a junction is not cleaned, and the app says so.
+* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. Only the two usual Windows temporary folders are emptied (`%LOCALAPPDATA%\Temp` and `C:\Windows\Temp`). If the `TEMP` variable points somewhere else, or if one of these folders is replaced by a junction, it is not cleaned and the app says so.
 
 ## Report, scheduled maintenance and help
 
@@ -189,7 +189,7 @@ The `.exe` is not signed yet, and SmartScreen is wary of programs it does not kn
 ### Does the app delete anything without asking?
 
 - **Cleanup**, **Deleting files** and **Orphaned entries**: only what you tick is deleted, and nothing is ticked at first.
-- **Full maintenance**: temporary files not modified in the last 24 hours are deleted without a further question. The recycle bin is emptied only after confirmation. Each step can be unticked in ⚙️.
+- **Full maintenance**: temporary files created and last modified more than 24 hours ago are deleted without a further question. The recycle bin is emptied only after confirmation. Each step can be unticked in ⚙️.
 - **Monthly scheduled maintenance**, if you turn it on: the same temporary files are deleted automatically.
 
 ### Why does a software update fail?

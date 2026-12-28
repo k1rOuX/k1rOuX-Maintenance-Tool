@@ -32,7 +32,7 @@ FOURNISSEURS = (
                 ("2a13:1001::86:54:11:100", "2a13:1001::86:54:11:200"),
                 "av_europe", "in_recent", "europe"),
     Fournisseur("yandex", "Yandex", "sans", ("77.88.8.8", "77.88.8.1"),
-                ("2a02:6b8::feed:0ff", "2a02:6b8:0:1::feed:0ff"),
+                ("2a02:6b8::feed:ff", "2a02:6b8:0:1::feed:ff"),
                 "av_proche", "in_russe", "russie"),
     Fournisseur("alidns", "AliDNS", "sans", ("223.5.5.5", "223.6.6.6"),
                 ("2400:3200::1", "2400:3200:baba::1"), "av_proche", "in_chine", "chine"),
@@ -352,12 +352,25 @@ def _ecrire(contenu):
     return True
 
 
+def _memes_adresses(a, b):
+    """Compare des adresses et non leur écriture : « feed:0ff » et « feed:ff » sont la même."""
+    def formes(adresses):
+        resultat = set()
+        for adresse in adresses:
+            try:
+                resultat.add(str(ipaddress.ip_address(adresse)))
+            except ValueError:
+                resultat.add(adresse)
+        return resultat
+    return formes(a) == formes(b)
+
+
 def sauvegarder(config):
     """Enregistre le réglage d'origine. Un second changement par l'appli ne l'écrase
     pas ; un réglage modifié depuis dans Windows devient le nouvel original."""
     contenu = sauvegardes()
     ancien = contenu.get(config["guid"])
-    if ancien and set(ancien.get("applique", ())) == set(config["fixe4"] + config["fixe6"]):
+    if ancien and _memes_adresses(ancien.get("applique", ()), config["fixe4"] + config["fixe6"]):
         return True
     contenu[config["guid"]] = {"carte": config["carte"], "fixe4": config["fixe4"],
                                "fixe6": config["fixe6"],
