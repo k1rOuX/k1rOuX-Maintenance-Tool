@@ -1,7 +1,12 @@
-"""Affichage : échelle de Windows, taille des fenêtres et listes à cocher."""
-from PyQt5.QtCore import QEvent, QSize, Qt
-from PyQt5.QtGui import QGuiApplication, QPixmap
-from PyQt5.QtWidgets import QApplication, QListWidget, QStyle, QStyledItemDelegate
+"""Affichage : échelle de Windows, taille des fenêtres, listes à cocher, menus et journal."""
+import re
+
+from PyQt5.QtCore import QEvent, QMimeData, QRect, QSize, Qt
+from PyQt5.QtGui import (
+    QGuiApplication, QIcon, QPainter, QPixmap, QTextCharFormat, QTextCursor, QTextDocument,
+    QTextDocumentFragment, QTextFormat)
+from PyQt5.QtWidgets import (
+    QApplication, QListWidget, QMenu, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit)
 
 
 def suivre_echelle():
@@ -104,3 +109,105 @@ class ListeACocher(QListWidget):
     def __init__(self, chemins=False):
         super().__init__()
         self.setItemDelegate((LigneChemin if chemins else LigneACocher)(self))
+
+
+def cale():
+    """Image vide, de la largeur d'une case : dans un menu, le texte d'une option sans case
+    s'aligne sur celui des autres."""
+    image = QPixmap(13, 13)
+    image.fill(Qt.transparent)
+    return QIcon(image)
+
+
+class MenuImages(QMenu):
+    """Un seul choix possible, une image par option : Qt n'y dessine pas le rond, on l'ajoute."""
+
+    def paintEvent(self, evenement):
+        super().paintEvent(evenement)
+        pinceau = QPainter(self)
+        for action in self.actions():
+            option = QStyleOptionMenuItem()
+            self.initStyleOption(option, action)
+            ligne = self.actionGeometry(action)
+            rond = QRect(ligne.x() + 8, ligne.y() + (ligne.height() - 16) // 2, 16, 16)
+            option.rect = QStyle.visualRect(self.layoutDirection(), ligne, rond)
+            self.style().drawPrimitive(QStyle.PE_IndicatorMenuCheckMark, option, pinceau, self)
+
+
+# début d'une ligne de l'analyse du disque : « 12.    2,17 Go   » ou retrait, puis un chemin
+AVANT_CHEMIN = re.compile(r"\u00a0{6}(?:\s*\d+\.\s+\S+ \S+\s{3}|\s{4})(?=[A-Za-z]:\\)")
+
+
+class Journal(QTextEdit):
+    """Les chemins des listes y tiennent sur une ligne, abrégés selon la largeur.
+    Le chemin entier reste dans l'info-bulle, la copie et le journal enregistré."""
+    OMIS = QTextFormat.UserProperty + 1  # sur le « … » : la partie du chemin qu'il remplace
+
+    def resizeEvent(self, evenement):
+        super().resizeEvent(evenement)
+        if evenement.size().width() != evenement.oldSize().width():
+            self.abreger_chemins()
+
+    def abreger_chemins(self):
+        bloc = self.document().begin()
+        while bloc.isValid():
+            self.abreger_chemin(bloc)
+            bloc = bloc.next()
+
+    def abreger_chemin(self, bloc):
+        debut = AVANT_CHEMIN.match(bloc.text())
+        if not debut:
+            return
+        curseur = QTextCursor(bloc)
+        curseur.setPosition(bloc.position() + debut.end())
+        curseur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        affiche, forme = curseur.selectedText(), curseur.charFormat()
+        chemin = forme.toolTip() or affiche
+        mesurer = self.fontMetrics().horizontalAdvance
+        largeur = (self.viewport().width() - 2 * self.document().documentMargin()
+                   - mesurer(debut.group()) - 2)
+        court = abreger(chemin, largeur, mesurer)
+        if court == chemin.rpartition("\\")[2]:  # trop étroit : ici, la suite passe à la ligne
+            court = "\\".join([chemin[:2], "…", court]) if chemin.count("\\") > 1 else chemin
+        if court == affiche:
+            return
+        avant, coupe, apres = court.partition("\\…\\") if court != chemin else (chemin, "", "")
+        forme.setToolTip(chemin if coupe else "")
+        curseur.beginEditBlock()
+        curseur.insertText(avant + coupe[:1], forme)
+        if coupe:
+            points = QTextCharFormat(forme)
+            points.setProperty(self.OMIS, chemin[len(avant) + 1:len(chemin) - len(apres) - 1])
+            curseur.insertText("…", points)
+            curseur.insertText("\\" + apres, forme)
+        curseur.endEditBlock()
+
+    def entier(self, selection):
+        """Document à part, où chaque « … » a retrouvé la partie du chemin qu'il remplace."""
+        copie = QTextDocument()
+        QTextCursor(copie).insertFragment(selection)
+        points, bloc = [], copie.begin()
+        while bloc.isValid():
+            morceaux = bloc.begin()
+            while not morceaux.atEnd():
+                morceau = morceaux.fragment()
+                if morceau.charFormat().hasProperty(self.OMIS):
+                    points.append((morceau.position(), morceau.charFormat()))
+                morceaux += 1
+            bloc = bloc.next()
+        for position, forme in reversed(points):  # par la fin : les positions restent justes
+            curseur = QTextCursor(copie)
+            curseur.setPosition(position)
+            curseur.movePosition(QTextCursor.NextCharacter, QTextCursor.KeepAnchor)
+            curseur.insertText(forme.property(self.OMIS))
+        return copie
+
+    def texte_entier(self):
+        return self.entier(QTextDocumentFragment(self.document())).toPlainText()
+
+    def createMimeDataFromSelection(self):
+        copie = self.entier(self.textCursor().selection())
+        donnees = QMimeData()
+        donnees.setText(copie.toPlainText())
+        donnees.setHtml(copie.toHtml())
+        return donnees

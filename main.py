@@ -21,7 +21,7 @@ from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, Qt, QEvent, QSettings,
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
-    QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
 try:  # progression dans la barre des tâches, absente de certaines installations
@@ -412,7 +412,26 @@ def appliquer_theme(theme):
         f" {{ background:{zone}; color:{texte}; border:1px solid {bord}; }}"
         "QProgressBar { text-align:center; }"
         f"QProgressBar::chunk {{ background:{barre}; }}"
+        # menus : une case par option, un rond quand un seul choix est possible
+        "QMenu { padding:3px 0; }"
+        "QMenu::item { padding:5px 28px 5px 14px; min-height:16px; }"
+        "MenuImages::item { padding-left:36px; }"  # la place du rond, avant l'image
+        "MenuImages::icon { left:30px; }"
+        f"QMenu::item:disabled {{ color:{discret}; }}"
         f"QMenu::item:selected {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
+        f"QMenu::indicator {{ left:8px; width:14px; height:14px; border:1px solid {discret};"
+        f" border-radius:3px; background:{fond}; }}"
+        "QMenu::indicator:exclusive { border-radius:8px; }"
+        f"QMenu::indicator:disabled {{ border-color:{bord}; }}"
+        "QMenu::indicator:non-exclusive:checked"
+        f' {{ border-color:{accent}; image:url("{image_coche(accent)}"); }}'
+        f"QMenu::indicator:exclusive:checked {{ width:8px; height:8px; border:4px solid {accent};"
+        f" background:{perso.texte_sur(accent)}; }}"
+        # sur la ligne désignée, de la même couleur que la case cochée
+        "QMenu::indicator:selected, QMenu::indicator:non-exclusive:checked:selected"
+        f" {{ border-color:{perso.texte_sur(accent)}; }}"
+        "QMenu::indicator:exclusive:checked:selected"
+        f" {{ border-color:{perso.texte_sur(accent)}; background:{accent}; }}"
         f"QPushButton {{ background:{zone}; border:1px solid {bord};"
         " border-radius:6px; padding:7px 14px; }"
         f"QPushButton:hover {{ border-color:{accent}; }}"
@@ -826,7 +845,7 @@ class MainWindow(QMainWindow):
             case.clicked.connect(lambda _, c=cle: self.lancer([c]))
             rangee.addWidget(case, 1)
         principal.insertLayout(0, rangee)  # au-dessus du journal
-        self.journal = QTextEdit()
+        self.journal = affichage.Journal()
         self.journal.setReadOnly(True)
         self.journal.setLayoutDirection(Qt.LeftToRight)  # chemins et commandes
         self.journal.setFont(QFont("Consolas", 11))
@@ -935,7 +954,9 @@ class MainWindow(QMainWindow):
                 f"etape/{c}", "oui" if actif else "non"))
             self.actions_etapes[cle] = action
         for reglage, options in choix.items():
-            sous_menu = self.sous_menus[reglage] = menu.addMenu("")
+            sous_menu = (affichage.MenuImages if reglage == "langue" else QMenu)(menu)
+            self.sous_menus[reglage] = sous_menu
+            menu.addMenu(sous_menu)
             groupe = QActionGroup(self)
             actuel = preferences().value(reglage, options[0][0])
             for valeur, nom in options:
@@ -976,6 +997,9 @@ class MainWindow(QMainWindow):
         self.action_apropos = menu.addAction("")
         self.action_apropos.triggered.connect(
             lambda: extras.a_propos(self, self.langue, chemin_ressource))
+        for action in menu.actions():
+            if not action.isCheckable():
+                action.setIcon(affichage.cale())
         self.reglages.setMenu(menu)
 
     def regles_reglages(self):
@@ -1274,12 +1298,14 @@ class MainWindow(QMainWindow):
             f'<div style="white-space:pre-wrap; {style}">{escape(texte)}</div>')
         # marge fixée à chaque ligne : sinon la suivante hériterait de la précédente
         self.aligner(self.journal.document().lastBlock(), 24 if retrait else 0)
+        self.journal.abreger_chemin(self.journal.document().lastBlock())
 
     def aligner(self, bloc, marge=None):
         """Une ligne trop longue reprend sous la valeur (« libellé : valeur »), sinon
         sous le début de son texte."""
         texte = bloc.text()
-        debut = None if ARABE.search(texte) else LIBELLE.match(texte) or RETRAIT.match(texte)
+        debut = None if ARABE.search(texte) else (
+            LIBELLE.match(texte) or affichage.AVANT_CHEMIN.match(texte) or RETRAIT.match(texte))
         if not debut and marge is None:
             return
         largeur = self.journal.fontMetrics().horizontalAdvance(debut.group()) if debut else 0
@@ -1294,6 +1320,7 @@ class MainWindow(QMainWindow):
         while bloc.isValid():
             self.aligner(bloc)
             bloc = bloc.next()
+        self.journal.abreger_chemins()
 
     def ajouter_titre(self, nom):
         self.ecrire(f"\n━━━━  {nom.upper()}  ━━━━", "titre")
@@ -1803,7 +1830,7 @@ class MainWindow(QMainWindow):
             return
         try:
             with open(chemin, "w", encoding="utf-8-sig") as fichier:
-                fichier.write("\n\n".join([self.journal.toPlainText()] + self.rapports))
+                fichier.write("\n\n".join([self.journal.texte_entier()] + self.rapports))
         except OSError as e:
             QMessageBox.warning(self, "", t(self.langue, "erreur_fichier", e=e))
 

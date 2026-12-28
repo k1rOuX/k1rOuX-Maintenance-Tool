@@ -11,13 +11,17 @@ if sys.platform != "win32":
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
 
-from PyQt5.QtCore import QPoint, QSettings, Qt
+from PyQt5.QtCore import QEvent, QPoint, QSettings, Qt
+from PyQt5.QtGui import QHelpEvent, QTextCursor
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QWidget)
+    QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QToolTip,
+    QWidget)
 
 import affichage
+import core
 import demarrage
+import langues
 import main
 import orphelins
 
@@ -266,6 +270,185 @@ class CheminsLisibles(unittest.TestCase):
         # abrégé à l'écran seulement : la question et la suppression gardent le chemin entier
         self.assertEqual(choisis[0], [chemins[1]])
         self.assertIn(chemins[1], question.call_args.args[2])
+
+
+class JournalLisible(unittest.TestCase):
+    """Analyse « Espace disque » : un long chemin s'étalait sur trois lignes mal alignées."""
+    FICHIERS = [(7 * 1024 ** 3, r"C:\pagefile.sys")] + [
+        (rang * 1024 ** 3, CheminsLisibles.DOSSIER + f"\\{lieu}\\bin.zip")
+        for rang, lieu in ((3, "nurburgring"), (2, "rio"), (1, "spa"))]
+    DOSSIERS = [(9 * 1024 ** 3, r"C:\Program Files (x86)\Microsoft Visual Studio")]
+    NON_LU = CheminsLisibles.DOSSIER + r"\illisible.bin"
+
+    def analyser(self, langue):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue=langue)
+        resultat = ([self.DOSSIERS, self.DOSSIERS], self.FICHIERS, [], (0, 1, [self.NON_LU]))
+        with mock.patch.object(coeur, "_lecteurs", return_value=8), \
+                mock.patch.object(core, "parcourir", return_value=resultat), \
+                mock.patch.object(core.shutil, "disk_usage",
+                                  return_value=mock.Mock(used=1, free=1, total=2)):
+            return coeur.analyze_space()[1]
+
+    def elargir(self, journal, part):
+        """Largeur en proportion du chemin le plus long : chaque PC a sa police."""
+        ligne = "\u00a0" * 6 + " 1.     3,00 Go   " + self.FICHIERS[1][1]
+        journal.resize(round(part * journal.fontMetrics().horizontalAdvance(ligne)), 400)
+        application.processEvents()
+
+    def ouvrir(self, langue="fr"):
+        """Le journal, à part, rempli comme dans la fenêtre principale."""
+        journal = affichage.Journal()
+        self.addCleanup(journal.deleteLater)
+        self.elargir(journal, 0.8)
+        journal.show()
+        fenetre = mock.Mock(journal=journal, langue=langue, lignes=[])
+        for nom in ("ecrire", "afficher", "aligner", "realigner", "redessiner"):
+            setattr(fenetre, nom, getattr(main.MainWindow, nom).__get__(fenetre))
+        reglages = mock.Mock(value=lambda cle, defaut=None: defaut)
+        remplacement = mock.patch.object(main, "preferences", return_value=reglages)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+        main.MainWindow.ajouter_log(fenetre, "✅ Espace disque\n" + self.analyser(langue))
+        application.processEvents()
+        return fenetre
+
+    def lignes(self, journal):
+        """Les lignes affichées qui se terminent par un chemin, dans l'ordre."""
+        bloc, trouvees = journal.document().begin(), []
+        while bloc.isValid():
+            if ":\\" in bloc.text():
+                trouvees.append(bloc)
+            bloc = bloc.next()
+        return trouvees
+
+    def test_une_ligne_par_element_dans_toutes_les_langues(self):
+        chemins = [c for _, c in self.DOSSIERS * 2 + self.FICHIERS] + [self.NON_LU]
+        for langue in ["fr", "en", *langues.AUTRES]:
+            journal = self.ouvrir(langue).journal
+            for largeur in (0.8, 0.6, 1.3):  # rétrécie, puis assez large pour tout montrer
+                self.elargir(journal, largeur)
+                lignes = self.lignes(journal)
+                self.assertEqual(len(lignes), len(chemins))
+                for bloc, chemin in zip(lignes, chemins):
+                    with self.subTest(langue=langue, largeur=largeur, chemin=chemin):
+                        self.assertEqual(bloc.layout().lineCount(), 1, bloc.text())
+                        self.assertTrue(bloc.text().endswith(chemin.rpartition("\\")[2]))
+                        self.assertEqual(bloc.text().endswith(chemin), "…" not in bloc.text())
+                self.assertEqual("…" in lignes[-1].text(), largeur < 1)
+
+    def test_chemin_entier_retrouve(self):
+        fenetre = self.ouvrir()
+        journal, chemin = fenetre.journal, self.FICHIERS[2][1]
+        bloc = self.lignes(journal)[4]
+        self.assertIn("…", bloc.text())
+        # info-bulle
+        curseur = QTextCursor(bloc)
+        curseur.movePosition(QTextCursor.EndOfBlock)
+        curseur.movePosition(QTextCursor.PreviousCharacter, QTextCursor.MoveAnchor, 3)
+        point = journal.cursorRect(curseur).center()
+        application.sendEvent(journal.viewport(), QHelpEvent(
+            QEvent.ToolTip, point, journal.viewport().mapToGlobal(point)))
+        self.assertEqual(QToolTip.text(), chemin)
+        QToolTip.hideText()
+        # copie d'une seule ligne, puis d'une partie sans les points de suspension
+        curseur.setPosition(bloc.position())
+        curseur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        journal.setTextCursor(curseur)
+        donnees = journal.createMimeDataFromSelection()
+        self.assertTrue(donnees.text().endswith("Go   " + chemin), donnees.text())
+        self.assertIn("rio\\bin.zip", donnees.html())
+        curseur.setPosition(curseur.position() - len("bin.zip"), QTextCursor.MoveAnchor)
+        curseur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        journal.setTextCursor(curseur)
+        self.assertEqual(journal.createMimeDataFromSelection().text(), "bin.zip")
+        # journal enregistré : le même qu'avant, sans rien d'abrégé
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        fichier = os.path.join(dossier.name, "log.txt")
+        fenetre.rapports = []
+        with mock.patch.object(main.QFileDialog, "getSaveFileName", return_value=(fichier, "")):
+            main.MainWindow.enregistrer_journal(fenetre)
+        with open(fichier, encoding="utf-8-sig") as ouvert:
+            self.assertEqual(ouvert.read(), "\n".join(
+                texte for texte, *_ in fenetre.lignes).replace("\u00a0", " "))
+
+    def test_texte_agrandi_ou_theme_change(self):
+        fenetre = self.ouvrir()
+        journal = fenetre.journal
+        police = journal.font()
+        police.setPointSize(police.pointSize() + 2)
+        journal.setFont(police)
+        fenetre.realigner()
+        application.processEvents()
+        plus_court = [bloc.text() for bloc in self.lignes(journal)]
+        self.assertEqual({bloc.layout().lineCount() for bloc in self.lignes(journal)}, {1})
+        fenetre.redessiner()
+        self.assertEqual([bloc.text() for bloc in self.lignes(journal)], plus_court)
+        # trop étroit pour une ligne : la suite s'aligne sous le chemin, le nom reste entier
+        self.elargir(journal, 0.25)
+        bloc = self.lignes(journal)[3]
+        self.assertTrue(bloc.text().endswith("C:\\…\\bin.zip"), bloc.text())
+        debut = affichage.AVANT_CHEMIN.match(bloc.text()).group()
+        self.assertEqual(bloc.blockFormat().leftMargin(),
+                         journal.fontMetrics().horizontalAdvance(debut))
+
+
+class MenuReglages(unittest.TestCase):
+    """Rien ne montrait qu'une étape décochée pouvait se cocher, ni la langue choisie."""
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        reglages = QSettings(os.path.join(dossier.name, "r.ini"), QSettings.IniFormat)
+        reglages.setValue("langue", "de")
+        reglages.setValue("etape/sfc", "non")
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        for remplacement in (mock.patch.object(main, "preferences", lambda: reglages),
+                             mock.patch.object(main.VerifPlanification, "start"),
+                             mock.patch.object(main, "image_coche", return_value="")):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+        self.fenetre = main.MainWindow()
+        self.addCleanup(self.fenetre.deleteLater)
+        self.fenetre.traduire()
+
+    def points(self, menu, action, couleur, designee=None):
+        """Points de cette couleur, au lissage près, à l'endroit de la case ou du rond."""
+        voulue = main.QColor(couleur).getRgb()
+        menu.ensurePolished()
+        menu.resize(menu.sizeHint())
+        menu.setActiveAction(designee)
+        image = menu.grab(menu.actionGeometry(action)).toImage()
+        return sum(max(abs(a - b) for a, b in zip(image.pixelColor(x, y).getRgb(), voulue)) < 50
+                   for x in range(round(26 * image.devicePixelRatio()))
+                   for y in range(image.height()))
+
+    def test_cases_et_ronds_dans_tous_les_themes(self):
+        etapes, langue = self.fenetre.menu_etapes, self.fenetre.sous_menus["langue"]
+        cochee, decochee = (self.fenetre.actions_etapes[c] for c in ("dism", "sfc"))
+        allemand, francais = (next(a for a in langue.actions() if a.text() == nom)
+                              for nom in ("Deutsch", "Français"))
+        for theme, (_, _, _, discret, _, accent, _) in main.THEMES.items():
+            main.appliquer_theme(theme)
+            inverse = main.perso.texte_sur(accent)
+            for menu, choisie, autre in ((etapes, cochee, decochee), (langue, allemand, francais)):
+                with self.subTest(theme=theme, menu=menu.title()):
+                    self.assertGreater(self.points(menu, choisie, accent), 10)
+                    self.assertGreater(self.points(menu, autre, discret), 10)
+                    # sur la ligne désignée, qui a la couleur de la case cochée
+                    for action in (choisie, autre):
+                        self.assertGreater(
+                            self.points(menu, action, inverse, designee=action), 10)
+
+    def test_un_appui_coche_sans_fermer(self):
+        etapes, action = self.fenetre.menu_etapes, self.fenetre.actions_etapes["sfc"]
+        etapes.popup(QPoint(0, 0))
+        self.addCleanup(etapes.hide)
+        for attendu in (True, False):
+            QTest.mouseClick(etapes, Qt.LeftButton, pos=etapes.actionGeometry(action).center())
+            self.assertEqual(action.isChecked(), attendu)
+            self.assertTrue(etapes.isVisible())
 
 
 class ListeACocher(unittest.TestCase):
