@@ -15,8 +15,6 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 
 ![Démonstration : mises à jour, thèmes et langues](captures/demo.gif)
 
-![Fenêtre principale : santé des disques, erreurs récentes, pilotes](captures/principale.png)
-
 ![Choix des logiciels à mettre à jour, avec leur taille](captures/mises_a_jour.png)
 
 ![Changement de DNS, chaque serveur testé en direct](captures/changer_dns.png)
