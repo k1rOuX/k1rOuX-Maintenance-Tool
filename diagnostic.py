@@ -5,6 +5,7 @@ import sys
 import time
 import codes_arret
 import gravite
+from erreurs import phrase_utile
 from concurrent.futures import ThreadPoolExecutor
 
 from langues import t
@@ -159,6 +160,24 @@ class Diagnostic:
              "[Console]::OutputEncoding=[Text.Encoding]::UTF8\n" + script],
             "utf-8-sig", limite=100_000)
 
+    def _echec(self, message, sortie, outil, conseil="conseil_reessayer", detail=None):
+        """Échec expliqué à l'utilisateur : le message, une ligne de Windows et un conseil.
+        La sortie complète va dans le rapport, jamais dans le journal affiché."""
+        lignes = [message]
+        detail = phrase_utile(sortie) if detail is None else detail
+        if detail:
+            lignes.append(t(self.langue, "message_windows", texte=detail))
+        lignes.append("💡 " + t(self.langue, conseil))
+        if sortie.strip():
+            bloc = f"===== {outil} =====\n{sortie}"
+            self.rapport = f"{self.rapport}\n{bloc}" if self.rapport else bloc
+            lignes.append(t(self.langue, "rapport"))
+        return "\n".join(lignes)
+
+    def _illisible(self, sortie, code, outil):
+        return self._echec(t(self.langue, "lecture_non", code=code), sortie,
+                           f"{outil} (code {code})")
+
     # ---------- erreurs récentes ----------
 
     def windows_errors(self):
@@ -180,7 +199,7 @@ ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
         code, sortie = self._powershell(script)
         lignes = sortie.splitlines()
         if code != 0 or "fin" not in lignes:
-            return False, sortie
+            return False, self._illisible(sortie, code, "Get-WinEvent")
         trouves = {}  # catégorie : [nombre, dernière date]
         codes = {}  # code d'arrêt : catégorie
         disques = {}  # (genre, numéro ou lettre) : {événement : nombre}
@@ -258,7 +277,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         code, sortie = self._powershell(script)
         lignes = sortie.splitlines()
         if code != 0 or "fin" not in lignes:
-            return False, sortie
+            return False, self._illisible(sortie, code, "Win32_PnPEntity")
         problemes, inactifs = [], []
         for ligne in lignes:
             nom, _, numero = ligne.rpartition("|")

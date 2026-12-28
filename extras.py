@@ -253,6 +253,9 @@ def maintenance_auto(langue, noter_date):
             succes, message = False, str(e)
             erreurs.noter(f"Maintenance automatique, {methode} : {e!r}")
         lignes.append(f"{'✅' if succes else '❌'} {message}")
+        if core.rapport:  # aucun journal à enregistrer ici : la sortie complète suit
+            lignes.append(core.rapport)
+            core.rapport = ""
         noter_date({"clean_temp": "clean", "run_chkdsk": "chkdsk"}[methode], succes)
     try:
         os.makedirs(erreurs.DOSSIER, exist_ok=True)

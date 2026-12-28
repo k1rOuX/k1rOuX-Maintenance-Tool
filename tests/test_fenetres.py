@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QDialogButtonBox, QMessageBox, QPushButton, QRadioButton, QWidget
+from PyQt5.QtWidgets import QApplication, QDialogButtonBox, QMessageBox, QPushButton, QRadioButton, QTextEdit, QWidget
 
 import main
 import serveurs_dns
@@ -254,6 +254,36 @@ class SansPointDeRestauration(unittest.TestCase):
                     mock.patch.object(main, "oui_non", return_value=False):
                 main.MainWindow.demander_sans_point(fenetre, ["clean"])
             self.assertEqual(fenetre.signaler.call_count, attendues)
+
+
+
+class Journal(unittest.TestCase):
+    def forme(self, texte):
+        fenetre = mock.Mock(journal=QTextEdit())
+        fenetre.journal.setPlainText(texte)
+        bloc = fenetre.journal.document().firstBlock()
+        main.MainWindow.aligner(fenetre, bloc, 0)
+        largeur = fenetre.journal.fontMetrics().horizontalAdvance
+        return bloc.blockFormat().leftMargin(), -bloc.blockFormat().textIndent(), largeur
+
+    def test_ligne_longue_alignee_sous_son_debut(self):
+        retrait = "\u00a0" * 6
+        for debut in (retrait, retrait + "💡 ", retrait + "    ", retrait + "⚠️ "):
+            marge, suite, largeur = self.forme(debut + "Un conseil assez long.")
+            self.assertEqual((marge, suite), (largeur(debut),) * 2, debut)
+        # la valeur garde la priorité, l'arabe et les titres ne changent pas
+        libelle = retrait + f"{'Mémoire':<18}: "
+        marge, _, largeur = self.forme(libelle + "16 Go")
+        self.assertEqual(marge, largeur(libelle))
+        self.assertEqual(self.forme(retrait + "نص")[:2], (0, 0))
+        self.assertEqual(self.forme("[12:00:00] ❌ SFC")[:2], (0, 0))
+
+    def test_etape_interrompue_expliquee(self):
+        travail = main.Worker(["dns"], "fr")
+        texte = travail.expliquer(FileNotFoundError(2, "Fichier introuvable"))
+        self.assertIn("Fichier introuvable", texte)
+        self.assertIn("💡", texte)
+        self.assertNotIn("division", travail.expliquer(ZeroDivisionError("division by zero")))
 
 
 if __name__ == "__main__":

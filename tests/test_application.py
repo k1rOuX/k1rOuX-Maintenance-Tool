@@ -199,7 +199,8 @@ class SfcComplet(unittest.TestCase):
         with mock.patch.object(coeur, "_executer", return_value=(0, "texte brut")), \
                 mock.patch.object(core, "lire_depuis", return_value=(perdu, False)):
             texte = coeur.run_sfc()[1]
-        self.assertEqual(texte, langues.t("fr", "sfc_non_repare"))
+        self.assertEqual(texte.splitlines(), [langues.t("fr", "sfc_non_repare"),
+                                              langues.t("fr", "rapport")])
         self.assertIn("texte brut", coeur.rapport)
 
     def test_journal_et_console(self):
@@ -388,7 +389,7 @@ class TableauDeBord(unittest.TestCase):
             outil = core.CoreMaintenance.__new__(core.CoreMaintenance)
             outil.langue, outil.activer_protection = "fr", accord
             commandes = []
-            outil._executer = lambda c: commandes.append(c[-1]) or (0, "POINT||1")
+            outil._executer = lambda c, *_, **__: commandes.append(c[-1]) or (0, "POINT||1")
             self.assertTrue(outil.create_restore_point()[0])
             self.assertEqual("Enable-ComputerRestore" in commandes[0], accord)
 
@@ -602,8 +603,9 @@ class Version131(unittest.TestCase):
                                     ("POINT|?|?", "point_ok", True)):
             coeur = self.coeur()
             with mock.patch.object(coeur, "_executer", return_value=(0, sortie)):
-                self.assertEqual(coeur.create_restore_point(),
-                                 (succes, langues.t("fr", cle)), sortie)
+                ok, texte = coeur.create_restore_point()
+                self.assertEqual((ok, texte.splitlines()[0]), (succes, langues.t("fr", cle)),
+                                 sortie)
             # seul un point récent, gardé par Windows, dispense de poser la question
             self.assertEqual(coeur.partiel, cle == "point_existant", sortie)
 
@@ -1008,7 +1010,8 @@ class Batterie(unittest.TestCase):
 
     def test_echec_de_powercfg(self):
         _, (succes, texte) = self.rapport(code=1)
-        self.assertEqual((succes, texte), (False, "erreur powercfg"))
+        self.assertFalse(succes)
+        self.assertIn("erreur powercfg", texte)
 
 
 class Performances(unittest.TestCase):
@@ -1858,6 +1861,92 @@ class AnnulationStore(unittest.TestCase):
             self.assertEqual(demarrage.annuler(), [])
         self.assertEqual(ouvertures, [False])
         ecrire.assert_called_once_with({})
+
+
+
+class SortieBrute(unittest.TestCase):
+    """Un échec est expliqué dans le journal ; la sortie technique reste dans le rapport."""
+    # réponse réelle d'un Windows 11 en français
+    POWERSHELL = """Checkpoint-Computer : Impossible d'exécuter cette commande en raison de l'erreur suivante: le service ne peut pas
+démarrer car il est désactivé ou aucun des périphériques associés n'est activé.
+Au caractère Ligne:1 : 155
++ ...  }; $a = N; Checkpoint-Computer -Description 'Maintenance Windows' -R ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++ CategoryInfo          : InvalidOperation : (:) [Checkpoint-Computer], ArgumentException
++ FullyQualifiedErrorId : ServiceDisabled,Microsoft.PowerShell.Commands.CheckpointComputerCommand"""
+
+    def coeur(self, sortie, code=1, langue="fr"):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue=langue)
+        coeur._executer = lambda *_, **__: (code, sortie)
+        return coeur
+
+    def test_une_seule_phrase(self):
+        phrase = core.phrase_utile(self.POWERSHELL)
+        self.assertTrue(phrase.startswith("Impossible d'exécuter"), phrase)
+        self.assertTrue(phrase.endswith("n'est activé."), phrase)
+        self.assertEqual(core.phrase_utile("cpu|x\n" + self.POWERSHELL), phrase)
+        self.assertEqual(core.phrase_utile("Titre\n\nAccès refusé.\n"), "Accès refusé.")
+        self.assertEqual(core.phrase_utile(""), "")
+        self.assertEqual(len(core.phrase_utile("x" * 900)), 200)
+
+    def test_aucune_operation_ne_recopie_la_sortie(self):
+        disque = mock.Mock(free=1, total=2, used=1)
+        for methode in ("create_restore_point", "check_disks", "flush_dns", "run_chkdsk",
+                        "run_dism", "run_sfc", "clean_components", "system_info",
+                        "performance_test", "network_test", "windows_errors",
+                        "device_problems", "battery_health", "check_updates", "update_all",
+                        "network_reset"):
+            coeur = self.coeur(self.POWERSHELL)
+            coeur.sauvegarder_reseau = lambda: "reseau.txt"
+            with mock.patch.object(core.shutil, "disk_usage", return_value=disque), \
+                    mock.patch.object(core, "lire_depuis", return_value=("", False)), \
+                    mock.patch.object(core, "sur_batterie", return_value=False), \
+                    mock.patch.object(core.performances, "derniere", return_value=None):
+                succes, message = getattr(coeur, methode)()
+            self.assertFalse(succes, methode)
+            for technique in ("FullyQualifiedErrorId", "~~~", "Au caractère"):
+                self.assertNotIn(technique, message, methode)
+            self.assertIn("FullyQualifiedErrorId", coeur.rapport, methode)
+            self.assertIn("💡", message, methode)
+            self.assertIn(langues.t("fr", "rapport"), message, methode)
+            self.assertLessEqual(len(message.splitlines()), 6, methode)
+
+    def point(self, identifiant, *services, protection=False, accord=False, langue="fr"):
+        sortie = "\n".join([f"ERREUR|{identifiant}|Texte de Windows."]
+                           + [f"SERVICE|{s}" for s in services] + [self.POWERSHELL])
+        coeur = self.coeur(sortie, langue=langue)
+        coeur.activer_protection = accord
+        with mock.patch.object(core, "protection_desactivee", return_value=protection):
+            return coeur.create_restore_point()[1]
+
+    def test_cause_du_point_de_restauration(self):
+        def attendu(cle, **valeurs):
+            return langues.t("fr", cle, **valeurs)
+
+        desactive = "ServiceDisabled"
+        service = self.point(desactive, "Cliché instantané", protection=True)
+        self.assertIn(attendu("point_service", nom="Cliché instantané"), service)
+        self.assertNotIn("Texte de Windows", service)  # la cause est déjà expliquée
+        self.assertIn(attendu("point_protection"), self.point(desactive, protection=True))
+        # l'activation vient d'être acceptée : ne pas conseiller de l'accepter
+        for cas in ({"protection": True, "accord": True}, {}):
+            self.assertIn(attendu("point_desactive"),
+                          self.point("CheckpointComputerServiceDisabled", **cas))
+        inconnu = self.point("COMException", "Cliché instantané", protection=True)
+        self.assertIn(attendu("point_inconnu"), inconnu)
+        self.assertIn(attendu("message_windows", texte="Texte de Windows."), inconnu)
+
+    def test_reponse_du_conseil_identique_au_bouton(self):
+        for code in ("fr", "en", *langues.AUTRES):
+            self.assertIn(langues.t(code, "oui"), langues.t(code, "point_protection_conseil"))
+
+    def test_winget_a_jour_garde_une_ligne(self):
+        coeur = self.coeur("Conditions du magasin\nAucune mise à jour disponible.", code=0)
+        succes, message = coeur.check_updates()
+        self.assertTrue(succes)
+        self.assertIn("Aucune mise à jour disponible.", message)
+        self.assertNotIn("Conditions", message)
+        self.assertIn("Conditions", coeur.rapport)
 
 
 if __name__ == "__main__":

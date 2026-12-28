@@ -17,6 +17,7 @@ try:
 except ImportError:  # hors Windows
     winreg = None
 
+from erreurs import phrase_utile
 from langues import t
 import maj
 import systeme
@@ -107,7 +108,8 @@ def powershell(script, delai=60, **variables):
     except subprocess.TimeoutExpired:  # traité comme les autres échecs de lecture
         raise OSError(f"PowerShell : timeout ({delai} s)") from None
     if r.returncode:
-        raise OSError(r.stderr.decode("utf-8", "replace")[:300])
+        raise OSError(phrase_utile(r.stderr.decode("utf-8", "replace"))
+                      or f"PowerShell : code {r.returncode}")
     return r.stdout.decode("utf-8-sig", "replace")
 
 

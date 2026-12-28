@@ -1,5 +1,6 @@
 """Journal d'erreurs automatique (le .exe n'a pas de console)."""
 import os
+import re
 import sys
 import threading
 import traceback
@@ -21,6 +22,22 @@ def noter(texte):
             f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] v{VERSION}\n{texte}\n")
     except OSError:
         pass
+
+
+def phrase_utile(sortie, longueur=200):
+    """Une seule ligne tirée de la réponse d'un outil, quelle que soit la langue de Windows.
+    PowerShell écrit son message, sa position, puis des lignes « + » ; les autres outils
+    terminent par leur conclusion."""
+    lignes = [l.strip() for l in sortie.splitlines() if l.strip()]
+    signe = next((i for i, l in enumerate(lignes) if l.startswith("+ ")), None)
+    if signe:
+        message = lignes[:max(signe - 1, 1)]
+        donnees = [i for i, l in enumerate(message) if "|" in l]  # lignes de nos scripts
+        message = message[donnees[-1] + 1:] if donnees else message
+        texte = re.sub(r"^[A-Za-z]+-[A-Za-z]+ : ", "", " ".join(message))
+    else:
+        texte = lignes[-1] if lignes else ""
+    return texte if len(texte) <= longueur else texte[:longueur - 1].rstrip() + "…"
 
 
 def installer():

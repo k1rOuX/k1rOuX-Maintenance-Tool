@@ -197,6 +197,8 @@ class Pastille(QPushButton):
 
 # « libellé aligné : valeur » (Informations système, mesure des performances)
 LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{23}): ")
+# retrait et symbole d'une ligne du journal : la suite d'une ligne longue s'y aligne
+RETRAIT = re.compile(r"^\u00a0{6}\s*(?:[▸⬆💡✅⚠❌🔴🟠🔵•↳]\ufe0f?\s+)?")
 ARABE = re.compile("[\u0600-\u06ff]")  # ligne écrite de droite à gauche : laissée telle quelle
 
 
@@ -541,12 +543,20 @@ class Worker(QThread):
         try:
             succes, message = getattr(core, METHODES[cle])()
         except Exception as e:  # une étape en échec ne bloque pas les autres
-            succes, message = False, str(e)
+            succes, message = False, self.expliquer(e)
             erreurs.noter(f"{cle} :\n{traceback.format_exc()}")
         if core.partiel:
             succes, core.partiel = None, False  # ni réussite ni échec complet
         duree = t(self.langue, "duree", s=nombre(self.langue, time.monotonic() - debut))
         return succes, f"{message}\n{duree}"
+
+    def expliquer(self, erreur):
+        """Message d'une étape interrompue ; le détail technique est dans erreurs.log."""
+        lignes = [t(self.langue, "operation_non")]
+        if isinstance(erreur, OSError):  # sinon le texte vient de Python, pas de Windows
+            lignes.append(t(self.langue, "message_windows",
+                            texte=erreurs.phrase_utile(str(erreur))))
+        return "\n".join(lignes + ["💡 " + t(self.langue, "conseil_reessayer")])
 
     def conclure(self, cle, libelle, core, succes, message, resultats):
         icone = tableau.icone(succes, core.etat)
@@ -1243,9 +1253,10 @@ class MainWindow(QMainWindow):
         self.aligner(self.journal.document().lastBlock(), 24 if retrait else 0)
 
     def aligner(self, bloc, marge=None):
-        """Une ligne « libellé : valeur » trop longue reprend sous la valeur."""
+        """Une ligne trop longue reprend sous la valeur (« libellé : valeur »), sinon
+        sous le début de son texte."""
         texte = bloc.text()
-        debut = None if ARABE.search(texte) else LIBELLE.match(texte)
+        debut = None if ARABE.search(texte) else LIBELLE.match(texte) or RETRAIT.match(texte)
         if not debut and marge is None:
             return
         largeur = self.journal.fontMetrics().horizontalAdvance(debut.group()) if debut else 0

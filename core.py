@@ -19,6 +19,7 @@ from datetime import datetime
 from xml.etree import ElementTree
 
 from diagnostic import Diagnostic, dossiers_temp, est_ancien
+from erreurs import phrase_utile
 from langues import t, lisible, nombre
 import memoire
 import serveurs_dns
@@ -33,6 +34,8 @@ POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
 # téléchargement winget : « 9.00 MB / 83.2 MB », sans pourcentage
 OCTETS = re.compile(r"(\d+(?:[.,]\d+)?)\s*([KMG]?B)\s*/\s*(\d+(?:[.,]\d+)?)\s*([KMG]?B)")
 UNITES = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3}
+# identifiants d'erreur de Checkpoint-Computer, identiques dans toutes les langues
+POINT_DESACTIVE = {"ServiceDisabled", "CheckpointComputerServiceDisabled"}
 REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
 # « Oui » attendu par chkdsk selon la langue principale de Windows (sinon Y)
 OUI_CHKDSK = {0x07: "J", 0x0A: "S", 0x0C: "O", 0x10: "S", 0x15: "T", 0x16: "S"}
@@ -76,8 +79,8 @@ def message_dism(sortie):
                     break
                 suite.append(texte)
             if suite:
-                return "\n".join(suite[:3])
-    return "\n".join(lignes[-3:])
+                return phrase_utile(" ".join(suite[:3]))
+    return phrase_utile(sortie)
 
 
 DECIMALE_GB = re.compile(r"(\d+)[.,](\d+)(?= (?:GB|/))")  # « 15.9 » dans « 15.9 GB »
@@ -508,7 +511,7 @@ class CoreMaintenance(Diagnostic):
             except (OSError, ElementTree.ParseError):
                 batteries = None
         if batteries is None:
-            return False, sortie
+            return False, self._illisible(sortie, code, "powercfg /batteryreport")
         if not batteries:
             return True, t(self.langue, "bat_aucune")
         lignes, niveaux = [], []
@@ -552,9 +555,8 @@ class CoreMaintenance(Diagnostic):
             code, sortie = -1, str(e)
         apres = performances.derniere(repertoire) if code == 0 else None
         if not apres or apres[0] < debut - 2:  # jamais un ancien résultat présenté comme neuf
-            self.rapport = f"===== WinSAT (code {code}) =====\n{sortie}"
-            fin = "\n".join(sortie.splitlines()[-5:])
-            return False, t(self.langue, "perf_echec", code=code & 0xFFFFFFFF) + "\n" + fin
+            return False, self._echec(t(self.langue, "perf_echec", code=code & 0xFFFFFFFF),
+                                      sortie, f"WinSAT (code {code})")
 
         _, notes, debits = apres
 
@@ -680,7 +682,7 @@ class CoreMaintenance(Diagnostic):
             self.log("> " + " ".join(commande))
             code, sortie = self._executer(commande)
             codes.append(code)
-            sorties.append(sortie)
+            sorties.append(f"> {' '.join(commande)} (code {code})\n{sortie}")
             self.progress(len(codes) * 50)
         if codes == [0, 0]:
             self.reseau = ""
@@ -688,8 +690,10 @@ class CoreMaintenance(Diagnostic):
         if 0 in codes:
             # « accès refusé » sur un élément de TCP/IP : le reste est réinitialisé
             self.partiel, self.reseau = True, ""
-            return False, "\n".join([t(self.langue, "netreset_partiel")] + sorties)
-        return False, "\n".join([t(self.langue, "netreset_echec")] + sorties)
+            self.rapport = "===== netsh =====\n" + "\n".join(sorties)
+            return False, t(self.langue, "netreset_partiel") + "\n" + t(self.langue, "rapport")
+        return False, self._echec(t(self.langue, "netreset_echec"), "\n".join(sorties),
+                                  "netsh", detail=phrase_utile(sortie))
 
     def run_chkdsk(self):
         """Analyse en ligne : pas de redémarrage ni de question O/N."""
@@ -711,7 +715,7 @@ class CoreMaintenance(Diagnostic):
             lignes.append(t(self.langue, "secteurs", icone="⚠️" if ko else "✅", ko=ko))
         if code or (secteurs and int(secteurs.group(1))):
             lignes += gravite.conseil(self.langue, [gravite.SURVEILLER])
-        lignes.append(sortie[-2000:] if code else t(self.langue, "rapport"))
+        lignes.append(t(self.langue, "rapport"))
         return code == 0, "\n".join(lignes)
 
     def planifier_chkdsk(self):
@@ -737,7 +741,10 @@ class CoreMaintenance(Diagnostic):
 
     def flush_dns(self):
         code, sortie = self._executer(["ipconfig", "/flushdns"])
-        return code == 0, t(self.langue, "dns_ok") if code == 0 else sortie
+        if code == 0:
+            return True, t(self.langue, "dns_ok")
+        return False, self._echec(t(self.langue, "dns_non", code=code), sortie,
+                                  f"ipconfig /flushdns (code {code})")
 
     def check_disks(self):
         script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
@@ -748,7 +755,8 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], "utf-8-sig")
         disques = [l.split("|") for l in sortie.splitlines() if l.count("|") == 8]
         if code != 0 or not disques:
-            return False, t(self.langue, "disque_inconnu") + "\n" + sortie
+            return False, self._echec(t(self.langue, "disque_inconnu"), sortie,
+                                      f"Get-PhysicalDisk (code {code})")
         lignes, alertes, niveaux = [], 0, []
         for nom, type_, go, etat, temp, usure, heures, numero, secteur in disques:
             # lecture directe du disque : elle complète et prime sur les compteurs de Windows
@@ -835,7 +843,7 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
             if sep:
                 donnees.setdefault(cle, []).append(valeur.strip())
         if "os" not in donnees:
-            return False, sortie
+            return False, self._illisible(sortie, code, "PowerShell")
         lignes = []
         for section, cles in (("si_systeme", ("os", "version", "installe", "allume", "nom")),
                               ("si_materiel", ("cpu", "carte", "bios", "memoire", "barrette", "gpu")),
@@ -884,7 +892,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         mesures = {p[0]: p[1:] for p in (l.split("|") for l in sortie.splitlines())
                    if len(p) == 4}
         if "net" not in mesures or "dns" not in mesures:
-            return False, t(self.langue, "net_illisible") + "\n" + sortie
+            return False, self._echec(t(self.langue, "net_illisible"), sortie,
+                                      f"PowerShell (code {code})")
         hote_dns, ok, ms_dns = mesures["dns"]
         config = self._config_dns()
         analyse = serveurs_dns.analyser(config, pays) if config else None
@@ -1156,15 +1165,21 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         if noms:  # une seule ligne, et pas plus de six noms
             note.append("   " + ", ".join(noms[:6]) + (", …" if len(noms) > 6 else ""))
         self.maj_disponibles = any(l.startswith("----------") for l in lignes)
+        texte = "\n".join(lignes)
+        # la ligne sur les versions inconnues est déjà expliquée par la note
+        conclusion = phrase_utile("\n".join(l for l in lignes if "--include-unknown" not in l))
+        if not self.maj_disponibles and code != 0:
+            return False, self._echec(t(self.langue, "maj_echec"), texte,
+                                      f"winget upgrade (code {code & 0xFFFFFFFF:#010x})",
+                                      "conseil_internet", conclusion)
+        self.rapport = "===== winget upgrade =====\n" + texte
         if not self.maj_disponibles:
-            if code != 0:
-                return False, "\n".join(lignes)
             # le message de winget reste visible : rien n'est conclu sans lui
-            return True, "\n".join([t(self.langue, "maj_non")] + note + lignes)
-        self.rapport = "===== winget upgrade =====\n" + "\n".join(lignes)
+            return True, "\n".join([t(self.langue, "maj_non")] + note
+                                   + ([conclusion] if conclusion else []))
         paquets = self.paquets = self._lire_mises_a_jour(lignes)
-        if not paquets:  # format inattendu : on montre la sortie brute
-            return True, "\n".join([t(self.langue, "maj_illisible")] + lignes)
+        if not paquets:  # format inattendu : la réponse complète est dans le rapport
+            return True, "\n".join([t(self.langue, "maj_illisible"), t(self.langue, "rapport")])
         resume = [t(self.langue, "maj_nombre", n=len(paquets))]
         for nom, _, ancienne, nouvelle in paquets:
             nom = nom_affiche(nom, ancienne)
@@ -1195,13 +1210,18 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         self.paquets = tous
         if not tous and traits:  # un tableau est là, mais il n'a pas pu être lu
             self.partiel = True
-            return False, "\n".join([t(self.langue, "maj_illisible")] + lignes)
+            self.rapport = "===== winget upgrade =====\n" + "\n".join(lignes)
+            return False, "\n".join([t(self.langue, "maj_illisible"), t(self.langue, "rapport")])
         if not paquets:
             self.maj_disponibles = bool(tous)
             if tous:  # des mises à jour existent, mais aucune n'est à installer
                 self.partiel = True
                 return False, t(self.langue, "maj_sans_selection", n=len(tous))
-            return code == 0, "\n".join(lignes) if code else t(self.langue, "maj_non")
+            if code == 0:
+                return True, t(self.langue, "maj_non")
+            return False, self._echec(t(self.langue, "maj_echec"), "\n".join(lignes),
+                                      f"winget upgrade (code {code & 0xFFFFFFFF:#010x})",
+                                      "conseil_internet")
 
         avancer, total = self.progress, len(paquets)
         reussis, echecs, journal, faits = 0, [], [], set()
@@ -1342,9 +1362,10 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         if code in ERREURS_DISM:
             lignes.append("💡 " + t(self.langue, ERREURS_DISM[code]))
         else:
-            lignes += ["💡 " + t(self.langue, "dism_inconnue"), message_dism(sortie)]
+            lignes += [t(self.langue, "dism_inconnue") + " " + message_dism(sortie),
+                       "💡 " + t(self.langue, "conseil_reessayer")]
         affiche = f"0x{code:08X}" if code > 0xFFFF else str(code)
-        lignes.append(t(self.langue, "dism_code", code=affiche))
+        lignes += [t(self.langue, "dism_code", code=affiche), t(self.langue, "rapport")]
         return "\n".join(lignes)
 
     def clean_components(self):
@@ -1382,10 +1403,13 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         if ok:
             return ok, t(self.langue, cle)
         lignes = [t(self.langue, cle)]
-        if cle == "sfc_inconnu":  # rien à expliquer : la réponse de SFC reste visible
-            lignes.append(sortie)
+        if cle == "sfc_inconnu":  # rien à expliquer : la conclusion de SFC reste visible
+            if phrase_utile(sortie):
+                lignes.append(t(self.langue, "message_windows", texte=phrase_utile(sortie)))
+            lignes.append("💡 " + t(self.langue, "conseil_reessayer"))
         if code != 0:
             lignes.append(t(self.langue, "dism_code", code=code & 0xFFFFFFFF))
+        lignes.append(t(self.langue, "rapport"))
         return ok, "\n".join(lignes)
 
     activer_protection = False  # accepté par l'utilisateur avant le lancement
@@ -1394,16 +1418,23 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         # numéro du dernier point avant et après : Windows peut ne rien créer sans échouer
         activation = ("Enable-ComputerRestore -Drive ($env:SystemDrive + '\\'); "
                       if self.activer_protection else "")
-        script = ("$ErrorActionPreference='Stop'; " + activation +
+        # en cas d'échec : l'identifiant de l'erreur, son message sur une ligne, puis les
+        # services désactivés dont dépend la restauration (cliché instantané)
+        script = ("$ErrorActionPreference='Stop'; "
                   "function N { try { [string](@(Get-ComputerRestorePoint) | "
                   "Select-Object -Last 1).SequenceNumber } catch { '?' } }; "
+                  "try { " + activation +
                   "$a = N; Checkpoint-Computer -Description 'Maintenance Windows' "
                   "-RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue; "
-                  '"POINT|$a|$(N)"')
-        code, sortie = self._executer(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
+                  '"POINT|$a|$(N)" } catch { $e = $_; '
+                  '"ERREUR|$(($e.FullyQualifiedErrorId -split \',\')[0])|'
+                  '$($e.Exception.Message -replace \'\\s+\', \' \')"; '
+                  "Get-Service VSS,swprv -ErrorAction SilentlyContinue | "
+                  "Where-Object { $_.StartType -eq 'Disabled' } | "
+                  'ForEach-Object { "SERVICE|$($_.DisplayName)" }; $e; exit 1 }')
+        code, sortie = self._powershell(script)
         if code != 0:
-            return False, t(self.langue, "point_non", code=code) + "\n" + sortie
+            return False, self._echec_point(code, sortie)
         numeros = re.search(r"^POINT\|([^|\n]*)\|([^|\n]*)$", sortie, re.MULTILINE)
         if not numeros or "?" in numeros.groups():  # liste illisible : rien n'est affirmé
             return True, t(self.langue, "point_ok")
@@ -1411,9 +1442,28 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         if apres and apres != avant:
             return True, t(self.langue, "point_cree")
         if not apres:  # rien de créé et aucun point dans la liste : un vrai échec
-            return False, t(self.langue, "point_aucun")
+            return False, (t(self.langue, "point_aucun") + "\n💡 "
+                           + t(self.langue, "point_aucun_conseil"))
         self.partiel = True
         return False, t(self.langue, "point_existant")
+
+    def _echec_point(self, code, sortie):
+        """Cause reconnue à l'identifiant de l'erreur, jamais au texte de Windows."""
+        titre, outil = t(self.langue, "point_non", code=code), f"Checkpoint-Computer (code {code})"
+        erreur = re.search(r"^ERREUR\|([^|\n]*)\|(.*)$", sortie, re.MULTILINE)
+        if not erreur or erreur.group(1) not in POINT_DESACTIVE:
+            return self._echec(titre + "\n" + t(self.langue, "point_inconnu"), sortie, outil,
+                               detail=phrase_utile(erreur.group(2)) if erreur else None)
+        # le même identifiant couvre un service arrêté et la protection désactivée
+        services = re.findall(r"^SERVICE\|(.+)$", sortie, re.MULTILINE)
+        if services:
+            cause = t(self.langue, "point_service", nom=", ".join(services))
+            conseil = "point_service_conseil"
+        elif protection_desactivee() and not self.activer_protection:
+            cause, conseil = t(self.langue, "point_protection"), "point_protection_conseil"
+        else:
+            cause, conseil = t(self.langue, "point_desactive"), "point_desactive_conseil"
+        return self._echec(titre + "\n" + cause, sortie, outil, conseil, detail="")
 
 
 # clé : méthode, dans l'ordre de la maintenance complète
