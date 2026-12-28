@@ -1,0 +1,193 @@
+"""Tests de l'affichage : échelle de Windows, petits écrans, listes à cocher au doigt."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+if sys.platform != "win32":
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RACINE)
+
+from PyQt5.QtCore import QPoint, QSettings, Qt
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication, QDialog, QListWidgetItem, QScrollArea, QWidget
+
+import affichage
+import main
+
+application = QApplication.instance() or QApplication([])
+
+
+class Echelle(unittest.TestCase):
+    """À 250 %, seuls les textes grandissaient : ils sortaient de la colonne et des boutons."""
+
+    def essayer(self, pourcent):
+        # un processus à part : l'échelle se règle avant de créer QApplication
+        code = ("import affichage; affichage.suivre_echelle();"
+                "from PyQt5.QtWidgets import QApplication; a = QApplication([]);"
+                "image = affichage.image_nette(24, 16);"
+                "print(affichage.echelle(), round(a.primaryScreen().logicalDotsPerInch()),"
+                " image.width(), image.devicePixelRatio())")
+        resultat = subprocess.run(
+            [sys.executable, "-c", code], cwd=RACINE, capture_output=True, text=True, timeout=60,
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen",
+                 "QT_FONT_DPI": str(96 * pourcent // 100)})
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+        return [float(valeur) for valeur in resultat.stdout.split()]
+
+    def test_tout_grandit_avec_les_textes(self):
+        for pourcent in (100, 125, 150, 250):
+            with self.subTest(pourcent):
+                echelle = pourcent / 100
+                # échelle exacte, textes à leur taille normale, dessins à la bonne finesse
+                self.assertEqual(self.essayer(pourcent), [echelle, 96, 24 * echelle, echelle])
+
+    def test_reglee_avant_de_creer_l_application(self):
+        class Arret(Exception):
+            pass
+
+        ordre = mock.Mock()
+        ordre.application.side_effect = Arret
+        with mock.patch.object(main.affichage, "suivre_echelle", ordre.echelle), \
+                mock.patch.object(main, "QApplication", ordre.application), \
+                mock.patch.object(main.erreurs, "installer"), \
+                mock.patch.object(main, "est_admin", return_value=True), \
+                mock.patch.object(sys, "argv", ["main.py"]), \
+                self.assertRaises(Arret):
+            main.main()
+        self.assertEqual([appel[0] for appel in ordre.mock_calls], ["echelle", "application"])
+
+
+class PetitEcran(unittest.TestCase):
+    """Les boutons du bas restent visibles, même sur un petit écran très agrandi."""
+
+    def taille(self, place):
+        dialogue = QDialog()
+        self.addCleanup(dialogue.deleteLater)
+        with mock.patch.object(affichage, "place", return_value=place):
+            affichage.dimensionner(dialogue, 1000, 600)
+        return dialogue.width(), dialogue.height()
+
+    def test_taille_des_fenetres(self):
+        self.assertEqual(self.taille((1900, 980)), (1000, 600))
+        self.assertEqual(self.taille((940, 442)), (940, 442))
+
+    def test_place_sans_la_barre_des_taches(self):
+        zone = application.primaryScreen().availableGeometry()
+        fenetre = QWidget()
+        self.addCleanup(fenetre.deleteLater)
+        for parent in (None, fenetre):
+            largeur, hauteur = affichage.place(parent)
+            self.assertLess(largeur, zone.width())
+            self.assertLess(hauteur, zone.height())
+
+
+class FenetrePrincipale(unittest.TestCase):
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.reglages = QSettings(os.path.join(dossier.name, "r.ini"), QSettings.IniFormat)
+        for remplacement in (mock.patch.object(main, "preferences", lambda: self.reglages),
+                             mock.patch.object(main.VerifPlanification, "start")):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def ouvrir(self):
+        fenetre = main.MainWindow()
+        self.addCleanup(fenetre.deleteLater)
+        return fenetre
+
+    def test_la_colonne_ne_glisse_pas(self):
+        fenetre = self.ouvrir()
+        fenetre.titres["grp_nettoyage"].setText("M" * 80)  # bien plus large que la colonne
+        fenetre.show()
+        application.processEvents()
+        zone = fenetre.findChild(QScrollArea)
+        self.assertLessEqual(zone.widget().width(), zone.viewport().width())
+        zone.horizontalScrollBar().setValue(50)
+        self.assertEqual(zone.widget().x(), 0)
+
+    def test_taille_memorisee(self):
+        """Reprise seulement si l'échelle de Windows est la même qu'à la fermeture."""
+        self.assertFalse(self.ouvrir().taille_retrouvee)
+        fenetre = self.ouvrir()
+        fenetre.close()
+        self.assertEqual(float(self.reglages.value("geometrie_echelle")), affichage.echelle())
+        self.assertTrue(self.ouvrir().taille_retrouvee)
+        self.reglages.setValue("geometrie_echelle", affichage.echelle() + 0.5)
+        self.assertFalse(self.ouvrir().taille_retrouvee)
+        # avant la v1.43, l'échelle n'était pas notée : la taille était en pixels de l'écran
+        self.reglages.remove("geometrie_echelle")
+        with mock.patch.object(affichage, "echelle", return_value=1.25):
+            self.assertFalse(self.ouvrir().taille_retrouvee)
+        with mock.patch.object(affichage, "echelle", return_value=1.0):
+            self.assertTrue(self.ouvrir().taille_retrouvee)
+
+
+class ListeACocher(unittest.TestCase):
+    """Un appui sur le texte coche la ligne, au doigt comme à la souris."""
+
+    def setUp(self):
+        self.liste = affichage.ListeACocher()
+        self.addCleanup(self.liste.deleteLater)
+        for _ in range(3):
+            ligne = QListWidgetItem("Cache de Mozilla Firefox", self.liste)
+            ligne.setFlags(ligne.flags() | Qt.ItemIsUserCheckable)
+            ligne.setCheckState(Qt.Unchecked)
+        self.grisee = self.liste.item(1)
+        self.grisee.setFlags(self.grisee.flags() & ~Qt.ItemIsEnabled)
+        self.liste.resize(400, 200)
+        self.liste.show()
+        application.processEvents()
+
+    def zone(self, rang):
+        return self.liste.visualItemRect(self.liste.item(rang))
+
+    def appuyer(self, rang, x, bouton=Qt.LeftButton):
+        zone = self.zone(rang)
+        QTest.mouseClick(self.liste.viewport(), bouton,
+                         pos=QPoint(zone.left() + x, zone.center().y()))
+        return self.liste.item(rang).checkState() == Qt.Checked
+
+    def test_texte_ou_case(self):
+        for x in (150, 8):  # sur le texte, puis sur la case : une seule bascule à chaque appui
+            self.assertTrue(self.appuyer(0, x))
+            self.assertFalse(self.appuyer(0, x))
+
+    def test_rien_d_autre_ne_coche(self):
+        self.assertFalse(self.appuyer(0, 150, Qt.RightButton))
+        self.assertFalse(self.appuyer(1, 150))  # ligne grisée
+        self.assertFalse(self.appuyer(1, 8))
+        # doigt posé sur une ligne et levé sur une autre
+        QTest.mousePress(self.liste.viewport(), Qt.LeftButton, pos=self.zone(0).center())
+        QTest.mouseRelease(self.liste.viewport(), Qt.LeftButton, pos=self.zone(2).center())
+        self.assertEqual({self.liste.item(i).checkState() for i in range(3)}, {Qt.Unchecked})
+
+    def test_barre_d_espace(self):
+        self.liste.setCurrentRow(0)
+        QTest.keyClick(self.liste, Qt.Key_Space)
+        self.assertEqual(self.liste.item(0).checkState(), Qt.Checked)
+
+    def test_ligne_impossible_a_cocher_est_grisee(self):
+        """La flèche du clavier la saute : sans différence visible, elle semble bloquée."""
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        def image():
+            application.processEvents()
+            return self.liste.viewport().grab(self.zone(1)).toImage()
+
+        actif = self.grisee.flags() | Qt.ItemIsEnabled
+        with mock.patch.object(main, "image_coche", return_value=""):
+            for theme in main.THEMES:
+                main.appliquer_theme(theme)
+                self.grisee.setFlags(actif & ~Qt.ItemIsEnabled)
+                impossible = image()
+                self.grisee.setFlags(actif)
+                self.assertNotEqual(impossible, image(), theme)
+
+
+if __name__ == "__main__":
+    unittest.main()

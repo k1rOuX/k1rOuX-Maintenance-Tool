@@ -12,6 +12,7 @@ from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMessageBox,
                              QPushButton, QTextBrowser, QVBoxLayout)
 
+import affichage
 import erreurs
 import maj
 import systeme
@@ -68,7 +69,7 @@ def suivre_lien(url):
 def montrer_texte(parent, titre, texte, markdown=False):
     dialogue = QDialog(parent)
     dialogue.setWindowTitle(titre)
-    dialogue.resize(800, 600)
+    affichage.dimensionner(dialogue, 800, 600)
     disposition = QVBoxLayout(dialogue)
     zone = QTextBrowser()
     zone.setOpenLinks(False)  # sinon Qt cherche la page dans la fenêtre

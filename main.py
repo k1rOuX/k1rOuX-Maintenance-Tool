@@ -17,8 +17,8 @@ from html import escape
 from ctypes import wintypes
 from datetime import datetime
 
-from PyQt5.QtCore import QLocale, QPoint, QObject, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF, QTextCursor
+from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
@@ -31,6 +31,7 @@ except ImportError:
 
 from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, batterie_presente, nom_affiche,
                   taille_lisible, protection_desactivee)
+import affichage
 import erreurs
 import extras
 import reglages
@@ -269,7 +270,7 @@ LANGUES = {
 def drapeau(code):
     """Dessiné ici : Windows n'affiche pas les drapeaux emoji."""
     bandes = LANGUES[code][1]
-    image = QPixmap(24, 16)
+    image = affichage.image_nette(24, 16)
     image.fill(QColor(bandes[0]))
     p = QPainter(image)
     p.setRenderHint(QPainter.Antialiasing)
@@ -316,7 +317,7 @@ def drapeau(code):
                             for i, a in enumerate(angles)])
     else:
         p.setPen(QColor("#ffffff"))
-        p.drawText(image.rect(), Qt.AlignCenter, "ع")
+        p.drawText(QRect(0, 0, 24, 16), Qt.AlignCenter, "ع")
     p.end()
     return QIcon(image)
 
@@ -362,7 +363,7 @@ def image_coche(accent):
     dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
     os.makedirs(dossier, exist_ok=True)
     chemin = os.path.join(dossier, f"coche_{accent[1:]}.png")
-    image = QPixmap(14, 14)
+    image = affichage.image_nette(14, 14)
     image.fill(QColor(accent))
     pinceau = QPainter(image)
     pinceau.setRenderHint(QPainter.Antialiasing)
@@ -448,7 +449,10 @@ def appliquer_theme(theme):
         f" border-radius:8px; background:{fond}; }}"
         f"QRadioButton::indicator:checked {{ width:8px; height:8px; border:4px solid {accent};"
         f" background:{perso.texte_sur(accent)}; }}"
-        "QListWidget::item { padding:2px; }"
+        "QListWidget::item { padding:6px 2px; }"  # assez haute pour le doigt
+        # un élément qu'on ne peut pas cocher se voit : la flèche du clavier le saute
+        f"QListWidget::item:disabled {{ color:{discret}; }}"
+        f"QListWidget::indicator:disabled {{ border-color:{bord}; }}"
         "QTreeWidget::item:selected, QListWidget::item:selected"
         f" {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
         # barres de défilement fines, aux couleurs du thème
@@ -701,8 +705,10 @@ class MainWindow(QMainWindow):
         self.categories = []
         self.etats = {}  # résultats de cette session seulement
         self.setWindowTitle(f"k1rOuX Maintenance Tool v{VERSION}")
-        self.setMinimumSize(1000, 500)
         ecran = QApplication.primaryScreen().availableGeometry()
+        # jamais plus grande que l'écran, même petit ou très agrandi
+        largeur, hauteur = affichage.place()
+        self.setMinimumSize(min(1000, largeur), min(500, hauteur))
         # à la première ouverture : taille choisie par l'auteur, au centre de l'écran
         self.taille_depart = (min(1000, int(ecran.width() * 0.9)),
                               min(640, int(ecran.height() * 0.9)))
@@ -710,8 +716,11 @@ class MainWindow(QMainWindow):
         self.move(ecran.x() + (ecran.width() - self.width()) // 2,
                   ecran.y() + (ecran.height() - self.height()) // 2)
         geometrie = preferences().value("geometrie")
-        if geometrie:
-            self.restoreGeometry(geometrie)
+        # mémorisée avec une autre échelle de Windows, la taille ne convient plus
+        # (avant la v1.43, elle l'était toujours en pixels de l'écran : échelle 1)
+        self.taille_retrouvee = bool(
+            geometrie and float(preferences().value("geometrie_echelle", 1)) == affichage.echelle()
+            and self.restoreGeometry(geometrie))
         self.langue = preferences().value("langue", "fr")
 
         central = QWidget()
@@ -736,6 +745,9 @@ class MainWindow(QMainWindow):
         colonne.addLayout(haut)
 
         contenu = QWidget()
+        # jamais plus large que la colonne : sinon le contenu glisse vers la gauche dès
+        # qu'une opération démarre, et le début des textes disparaît
+        contenu.setMinimumWidth(1)
         liste = QVBoxLayout(contenu)
         liste.setContentsMargins(0, 0, 4, 0)
         liste.setSpacing(6)
@@ -1528,7 +1540,8 @@ class MainWindow(QMainWindow):
         defilement = QScrollArea()
         defilement.setWidgetResizable(True)
         defilement.setFrameShape(QScrollArea.NoFrame)
-        defilement.setMinimumHeight(320)
+        # moins haute sur un petit écran : le reste de la fenêtre prend environ 260
+        defilement.setMinimumHeight(min(320, affichage.place(self)[1] - 260))
         defilement.setWidget(pages)
         disposition.addWidget(defilement)
         notes = ["dns_v6_inactif"] if donnees["inactif6"] else []
@@ -1592,12 +1605,12 @@ class MainWindow(QMainWindow):
         """Retourne les identifiants cochés, ou None si annulé."""
         dialogue = QDialog(self)
         dialogue.setWindowTitle(t(self.langue, "op_upgrade"))
-        dialogue.resize(780, 550)
+        affichage.dimensionner(dialogue, 780, 550)
         disposition = QVBoxLayout(dialogue)
         avis = QLabel(t(self.langue, "confirmer_upgrade"))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
-        liste = QListWidget()
+        liste = affichage.ListeACocher()
         exclus = set(str(preferences().value("maj_exclues", "")).split("|"))
         for nom, ident, ancienne, nouvelle in self.paquets:
             nom = nom_affiche(nom, ancienne)
@@ -1670,12 +1683,12 @@ class MainWindow(QMainWindow):
         """Retourne (chemins, corbeille, proposés), ou None sans confirmation."""
         dialogue = QDialog(self)
         dialogue.setWindowTitle(t(self.langue, "op_delete"))
-        dialogue.resize(950, 600)
+        affichage.dimensionner(dialogue, 950, 600)
         disposition = QVBoxLayout(dialogue)
         avis = QLabel(t(self.langue, "avis_suppr"))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
-        liste = QListWidget()
+        liste = affichage.ListeACocher()
         for octets, chemin in self.fichiers:
             item = QListWidgetItem(
                 f"{taille_lisible(octets, self.langue):>10}    {chemin}", liste)
@@ -1727,12 +1740,12 @@ class MainWindow(QMainWindow):
         """Retourne les catégories cochées et confirmées, ou None."""
         dialogue = QDialog(self)
         dialogue.setWindowTitle(t(self.langue, "op_purge"))
-        dialogue.resize(700, 420)
+        affichage.dimensionner(dialogue, 700, 420)
         disposition = QVBoxLayout(dialogue)
         avis = QLabel(t(self.langue, "avis_nettoyage"))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
-        liste = QListWidget()
+        liste = affichage.ListeACocher()
         for cle, octets, blocage in self.categories:
             texte = f"{t(self.langue, 'cat_' + cle)}    {taille_lisible(octets, self.langue)}"
             if blocage:
@@ -1957,6 +1970,7 @@ class MainWindow(QMainWindow):
             event.ignore()
         else:
             preferences().setValue("geometrie", self.saveGeometry())
+            preferences().setValue("geometrie_echelle", affichage.echelle())
             self.verification.wait()  # sans limite : schtasks est déjà borné par son délai
             self.tray.hide()  # pas d'icône fantôme après la fermeture
             event.accept()
@@ -1983,6 +1997,7 @@ def main():
         return
     if sys.platform == "win32" and not est_admin() and relancer_en_admin():
         return
+    affichage.suivre_echelle()  # avant QApplication, sinon sans effet
     app = QApplication(sys.argv)  # doit exister avant tout widget
     app.setAttribute(Qt.AA_DisableWindowContextHelpButton)  # « ? » sans aide derrière
     if sys.platform == "win32":  # icône propre dans la barre des tâches
@@ -2009,7 +2024,7 @@ def main():
     app.installEventFilter(titres)
     fenetre = MainWindow()
     fenetre.show()
-    if not preferences().value("geometrie"):  # première ouverture : taille réaffirmée
+    if not fenetre.taille_retrouvee:  # première ouverture : taille réaffirmée
         fenetre.resize(*fenetre.taille_depart)
     QTimer.singleShot(1200, fenetre.demander_maj)
     if fenetre.action_demarrage.isChecked():

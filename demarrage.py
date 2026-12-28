@@ -17,6 +17,7 @@ try:
 except ImportError:  # hors Windows
     winreg = None
 
+import affichage
 from erreurs import phrase_utile
 from langues import t
 import maj
@@ -473,7 +474,7 @@ class FenetreDetails(QDialog):
         self.langue, self.element, self.lecture, self.fichier = langue, e, lecture, ""
         self.setWindowTitle(f"{t(langue, 'details')} — {e['nom']}")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-        self.resize(720, 480)
+        affichage.dimensionner(self, 720, 480)
         disposition = QVBoxLayout(self)
         self.zone = QTextEdit()
         self.zone.setReadOnly(True)
@@ -532,7 +533,7 @@ class FenetreDemarrage(QDialog):
         # détails déjà lus (jusqu'à « Actualiser ») et toutes les lectures lancées
         self.details_lus, self.lectures = {}, []
         self.setWindowTitle(t(langue, "op_startup"))
-        self.resize(1000, 600)
+        affichage.dimensionner(self, 1000, 600)
         layout = QVBoxLayout(self)
         self.info = QLabel()
         layout.addWidget(self.info)

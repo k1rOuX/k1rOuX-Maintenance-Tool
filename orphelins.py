@@ -18,6 +18,7 @@ try:
 except ImportError:  # hors Windows
     winreg = None
 
+import affichage
 import erreurs
 from demarrage import CV, CV32, cle, sous_cles, valeurs
 from langues import t
@@ -321,7 +322,7 @@ class FenetreOrphelins(QDialog):
         self.langue, self.lignes = langue, []
         self.setWindowTitle(t(langue, "op_orphans"))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-        self.resize(900, 500)
+        affichage.dimensionner(self, 900, 500)
         layout = QVBoxLayout(self)
         avis = QLabel(t(langue, "orph_info"))
         avis.setWordWrap(True)
