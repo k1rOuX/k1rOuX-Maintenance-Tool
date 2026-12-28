@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
 
 import demarrage
 import erreurs
+import extras
 import icones
 import langues
 import main
@@ -962,6 +963,129 @@ class PanneauDeGauche(unittest.TestCase):
                     dessines = [c for c in points if c != fond.name()]
                     lisibles = sum(main.perso.contraste(c, fond.name()) >= 1.9 for c in dessines)
                     self.assertGreater(lisibles, 0.5 * len(dessines))
+
+
+class JournalDErreurs(unittest.TestCase):
+    """« À propos » → « Journal d'erreurs » : « Effacer » ne supprime rien sans un Oui."""
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.fichier = os.path.join(dossier.name, "erreurs.log")
+        self.ancien = self.fichier + ".ancien"
+        for remplacement in (mock.patch.object(erreurs, "FICHIER", self.fichier),
+                             mock.patch.object(erreurs, "DOSSIER", dossier.name)):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def remplir(self):
+        for chemin, texte in ((self.fichier, "récente"), (self.ancien, "ancienne")):
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write(texte)
+
+    def ouvrir(self, action, langue="fr", reponse=True):
+        """Ouvre la fenêtre, puis lance action(dialogue, zone, effacer, fermer, dossier)."""
+        self.questions, vus = [], []
+
+        def executer(dialogue):
+            dialogue.show()
+            application.processEvents()
+            boutons = {b.text(): b for b in dialogue.findChildren(QPushButton)}
+            vus.append(action(dialogue, dialogue.findChild(QTextEdit),
+                              *(boutons[langues.t(langue, c)] for c in ("effacer", "fermer", "ouvrir_dossier"))))
+            dialogue.hide()
+
+        def repondre(*arguments, **options):
+            self.questions.append((arguments, options))
+            return reponse
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        with mock.patch.object(extras.QDialog, "exec_", executer), \
+                mock.patch.object(extras, "oui_non", repondre):
+            extras.montrer_erreurs(parent, langue)
+        return vus[0]
+
+    def test_oui_supprime_les_deux_fichiers(self):
+        self.remplir()
+
+        def action(dialogue, zone, effacer, fermer, dossier):
+            self.assertEqual(zone.toPlainText(), "récente")
+            effacer.click()
+            return zone.toPlainText(), effacer.isEnabled()
+        self.assertEqual(self.ouvrir(action), (langues.t("fr", "aucune_erreur"), False))
+        self.assertEqual(erreurs.journaux(), [])
+        self.assertNotIn("defaut_oui", self.questions[0][1])  # « Non » par défaut
+
+    def test_non_garde_tout(self):
+        self.remplir()
+
+        def action(dialogue, zone, effacer, fermer, dossier):
+            effacer.click()
+            return zone.toPlainText(), effacer.isEnabled()
+        self.assertEqual(self.ouvrir(action, reponse=False), ("récente", True))
+        self.assertEqual(erreurs.journaux(), [self.fichier, self.ancien])
+
+    def test_rien_a_effacer(self):
+        self.assertFalse(self.ouvrir(lambda d, zone, effacer, fermer, dossier: effacer.isEnabled()))
+
+    def test_refus_de_windows_explique(self):
+        self.remplir()
+
+        def action(dialogue, zone, effacer, fermer, dossier):
+            with mock.patch.object(erreurs.os, "remove", side_effect=PermissionError(13, "Refus")), \
+                    mock.patch.object(extras.QMessageBox, "warning") as avis:
+                effacer.click()
+            return avis.call_args.args[2], zone.toPlainText(), effacer.isEnabled()
+        message, texte, actif = self.ouvrir(action)
+        self.assertIn(langues.t("fr", "operation_non"), message)
+        self.assertIn("💡", message)
+        self.assertEqual((texte, actif), ("récente", True))
+
+    def test_entree_ferme_sans_rien_effacer(self):
+        self.remplir()
+
+        def action(dialogue, zone, effacer, fermer, dossier):
+            self.assertLess(effacer.x(), dossier.x())
+            self.assertLess(dossier.x(), fermer.x())
+            self.assertEqual(fermer.objectName(), "principal")
+            zone.setFocus()
+            QTest.keyClick(zone, Qt.Key_Return)
+            return dialogue.isVisible()
+        self.assertFalse(self.ouvrir(action))
+        self.assertEqual((self.questions, len(erreurs.journaux())), ([], 2))
+
+    def test_dossier_ouvert_sur_le_fichier(self):
+        def cible():
+            with mock.patch.object(demarrage.subprocess, "Popen") as lancer, \
+                    mock.patch.object(demarrage.systeme, "outil", lambda nom: f"C:/Windows/{nom}.exe"):
+                self.assertTrue(self.ouvrir(lambda *a: (a[4].isEnabled(), a[4].click())[0]))
+            return lancer.call_args.args[0]
+        explorateur = '"C:/Windows/explorer.exe" '
+        # rien d'enregistré : le dossier seul, et le bouton reste actif
+        self.assertEqual(cible(), f'{explorateur}"{erreurs.DOSSIER}"')
+        self.remplir()
+        self.assertEqual(cible(), f'{explorateur}/select,"{self.fichier}"')
+        self.assertEqual(self.questions, [])
+
+    def test_dossier_absent(self):
+        with mock.patch.object(erreurs, "DOSSIER", self.fichier + " absent"):
+            self.assertFalse(self.ouvrir(lambda *a: a[4].isEnabled()))
+
+    def test_boutons_entiers_dans_les_12_langues(self):
+        for langue in ("fr", "en", *langues.AUTRES):
+            for bouton in self.ouvrir(lambda *a: a[2:], langue):
+                self.assertGreaterEqual(bouton.width(), bouton.sizeHint().width(), langue)
+
+    def test_readme_avec_fermer_seulement(self):
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        dialogue, zone, actions = extras.fenetre_texte(parent, "fr", "README", "texte")
+        dialogue.show()
+        self.assertEqual(actions, [])
+        self.assertEqual([b.text() for b in dialogue.findChildren(QPushButton)],
+                         [langues.t("fr", "fermer")])
+        zone.setFocus()
+        QTest.keyClick(zone, Qt.Key_Return)
+        self.assertFalse(dialogue.isVisible())
 
 
 if __name__ == "__main__":

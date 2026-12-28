@@ -18,6 +18,7 @@ import maj
 import systeme
 import tableau
 from core import CoreMaintenance, est_admin
+from demarrage import montrer_dans_explorateur
 from langues import t
 from questions import oui_non
 from version import AUTEUR, VERSION
@@ -66,7 +67,9 @@ def suivre_lien(url):
         maj.ouvrir(adresse)
 
 
-def montrer_texte(parent, titre, texte, markdown=False):
+def fenetre_texte(parent, langue, titre, texte="", markdown=False, actions=()):
+    """Texte à lire, avec « Fermer » à droite ; actions : (clé du texte, fonction) des boutons
+    de gauche. Rend la fenêtre, sa zone de texte et ces boutons."""
     dialogue = QDialog(parent)
     dialogue.setWindowTitle(titre)
     affichage.dimensionner(dialogue, 800, 600)
@@ -79,6 +82,50 @@ def montrer_texte(parent, titre, texte, markdown=False):
     else:
         zone.setPlainText(texte)
     disposition.addWidget(zone)
+    bas, boutons = QHBoxLayout(), []
+    for cle, action in (*actions, ("fermer", dialogue.accept)):
+        if cle == "fermer":
+            bas.addStretch()
+        bouton = QPushButton(t(langue, cle))
+        bouton.setAutoDefault(False)
+        bouton.clicked.connect(action)
+        bas.addWidget(bouton)
+        boutons.append(bouton)
+    boutons[-1].setObjectName("principal")
+    boutons[-1].setDefault(True)  # Entrée ferme la fenêtre, sans rien faire d'autre
+    disposition.addLayout(bas)
+    return dialogue, zone, boutons[:-1]
+
+
+def montrer_erreurs(parent, langue):
+    """Journal d'erreurs : « Effacer » supprime ses fichiers, après une question."""
+    def afficher():
+        fichiers = erreurs.journaux()
+        zone.setPlainText(lire(fichiers[0]) if fichiers else t(langue, "aucune_erreur"))
+        vider.setEnabled(bool(fichiers))
+        dossier.setEnabled(os.path.isdir(erreurs.DOSSIER))
+
+    def effacer():
+        titre = t(langue, "ouvrir_erreurs")
+        if not oui_non(dialogue, titre, t(langue, "confirmer_erreurs"), langue,
+                       detail=t(langue, "confirmer_erreurs_detail")):
+            return
+        try:
+            erreurs.effacer()
+        except OSError as e:
+            QMessageBox.warning(dialogue, titre, "\n".join(
+                [t(langue, "operation_non")] + erreurs.suite(langue, e)))
+        afficher()
+
+    def ouvrir_dossier():
+        """Le fichier est sélectionné : le dossier contient aussi les réglages d'origine."""
+        if os.path.isdir(erreurs.DOSSIER):  # sinon l'Explorateur ouvrirait Documents
+            montrer_dans_explorateur((erreurs.journaux() or [erreurs.DOSSIER])[0])
+
+    dialogue, zone, (vider, dossier) = fenetre_texte(
+        parent, langue, erreurs.FICHIER,
+        actions=(("effacer", effacer), ("ouvrir_dossier", ouvrir_dossier)))
+    afficher()
     dialogue.exec_()
 
 
@@ -149,6 +196,9 @@ def a_propos(parent, langue, ressource):
     chercher.clicked.connect(lancer_recherche)
     ligne = QHBoxLayout()
 
+    def montrer_texte(titre, texte, markdown=False):
+        fenetre_texte(dialogue, langue, titre, texte, markdown)[0].exec_()
+
     def readme():
         noms = ["README_FR.md", "README.md"]
         if langue != "fr":  # anglais pour toutes les autres langues
@@ -159,19 +209,14 @@ def a_propos(parent, langue, ressource):
         chemin = next((c for c in chemins if os.path.isfile(c)), None)
         try:
             if chemin:
-                montrer_texte(dialogue, os.path.basename(chemin), lire(chemin), markdown=True)
+                montrer_texte(os.path.basename(chemin), lire(chemin), markdown=True)
             else:  # ne jamais rester sans réaction : montrer ce qui a été cherché
-                montrer_texte(dialogue, "README", "README ?\n\n" + "\n".join(chemins))
+                montrer_texte("README", "README ?\n\n" + "\n".join(chemins))
         except Exception as e:
             erreurs.noter(f"README : {e!r}")
-            montrer_texte(dialogue, "README", f"{chemin}\n\n{e}")
+            montrer_texte("README", f"{chemin}\n\n{e}")
 
-    def journal():
-        existe = os.path.exists(erreurs.FICHIER)
-        montrer_texte(dialogue, erreurs.FICHIER,
-                      lire(erreurs.FICHIER) if existe else t(langue, "aucune_erreur"))
-
-    for cle, action in (("lire_readme", readme), ("ouvrir_erreurs", journal),
+    for cle, action in (("lire_readme", readme), ("ouvrir_erreurs", lambda: montrer_erreurs(dialogue, langue)),
                         ("fermer", dialogue.accept)):
         bouton = QPushButton(t(langue, cle))
         bouton.clicked.connect(action)

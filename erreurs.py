@@ -50,6 +50,18 @@ def noter(texte):
         pass
 
 
+def journaux():
+    """Fichiers du journal d'erreurs présents, le plus récent d'abord."""
+    return [f for f in (FICHIER, FICHIER + ".ancien") if os.path.exists(f)]
+
+
+def effacer():
+    """Supprime le journal d'erreurs ; OSError si Windows refuse. Le plus récent, celui qui
+    est affiché, part en dernier : après un refus, il est encore là."""
+    for chemin in reversed(journaux()):
+        os.remove(chemin)
+
+
 def phrase_utile(sortie, longueur=200):
     """Une seule ligne tirée de la réponse d'un outil, quelle que soit la langue de Windows.
     PowerShell écrit son message, sa position, puis des lignes « + » ; les autres outils
