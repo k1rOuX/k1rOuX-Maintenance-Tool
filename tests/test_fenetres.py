@@ -509,10 +509,47 @@ class Journal(unittest.TestCase):
 
     def test_une_seule_couleur_pour_les_avertissements(self):
         fenetre = mock.Mock(langue="fr")
-        for signe, attendu in (("⚠️", "alerte"), ("❌", "erreur"), ("✅", "ok")):
+        for signe, attendu in (("⚠️", "alerte"), ("❌", "erreur")):
             fenetre.ecrire.reset_mock()
             main.MainWindow.ajouter_log(fenetre, f"{signe} titre\n{signe} détail")
             self.assertEqual([a.args[1] for a in fenetre.ecrire.call_args_list], [attendu] * 2)
+
+    def test_reussites_en_gras_sur_le_resultat_seulement(self):
+        fenetre = main.MainWindow.__new__(main.MainWindow)
+        fenetre.langue, fenetre.ecrire = "fr", mock.Mock()
+        for ecrire, titre in ((fenetre.ajouter_log, "ok"), (fenetre.ajouter_avancee, "conseil_ok")):
+            fenetre.ecrire.reset_mock()
+            ecrire("✅ titre\n✅ détail\n❌ détail\n⚠️ détail")
+            self.assertEqual([a.args[1] for a in fenetre.ecrire.call_args_list],
+                             [titre, "conseil_ok", "erreur", "alerte"])
+
+    def test_vert_avec_et_sans_gras(self):
+        journal = QTextEdit()
+        journal.abreger_chemin = mock.Mock()
+        with mock.patch.object(main, "preferences",
+                               return_value=mock.Mock(value=lambda cle, defaut=None: defaut)):
+            for ligne in (("✅ titre", "ok"), ("✅ détail", "conseil_ok")):
+                main.MainWindow.afficher(mock.Mock(journal=journal), *ligne, False)
+        titre, detail = (journal.document().findBlockByNumber(i).begin().fragment().charFormat()
+                         for i in (0, 1))
+        self.assertGreater(titre.fontWeight(), detail.fontWeight())
+        self.assertEqual(titre.foreground().color(), detail.foreground().color())
+
+    def test_avancement_distingue_du_resultat(self):
+        def operer(core):
+            core.log("✅ étape")
+            return True, "fini"
+        for cles in (["dism"], ["disks", "events"]):  # l'une après l'autre, puis en parallèle
+            travail, resultats, etapes = main.Worker(cles, "fr"), [], []
+            travail.log.connect(resultats.append)
+            travail.avancee.connect(etapes.append)
+            with mock.patch.multiple(main.CoreMaintenance, run_dism=operer, check_disks=operer,
+                                     windows_errors=operer), \
+                    mock.patch.object(main, "preferences"), \
+                    mock.patch.object(travail, "bloquer_veille"):
+                travail.run()
+            self.assertEqual(etapes, ["✅ étape"] * len(cles))
+            self.assertEqual(len(resultats), len(cles))
 
 
 class FenetreEtJournal(QWidget):

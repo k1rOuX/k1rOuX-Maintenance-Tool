@@ -556,6 +556,7 @@ class TitresColores(QObject):
 class Worker(QThread):
     """Exécute les opérations hors du thread graphique."""
     log = pyqtSignal(str)
+    avancee = pyqtSignal(str)  # ligne écrite pendant une opération, avant son résultat
     progress = pyqtSignal(int)
     etape = pyqtSignal(str)
     attente = pyqtSignal(str)
@@ -665,7 +666,7 @@ class Worker(QThread):
             libelle = self.titre(cle)
             self.etape.emit(libelle)
             for ligne in journaux[cle]:
-                self.log.emit(ligne)
+                self.avancee.emit(ligne)
             self.conclure(cle, libelle, cores[cle], *taches[cle].result(), resultats)
             if cores[cle].reseau is not None:
                 self.reseau = cores[cle].reseau
@@ -692,7 +693,7 @@ class Worker(QThread):
             self.ensemble(resultats)
             self.bilan.emit(resultats)
             return
-        core = CoreMaintenance(log=self.log.emit, progress=self.progress.emit,
+        core = CoreMaintenance(log=self.avancee.emit, progress=self.progress.emit,
                                langue=self.langue)
         self.cores = [core]
         core.arret = self.isInterruptionRequested
@@ -1359,12 +1360,17 @@ class MainWindow(QMainWindow):
     def ajouter_titre(self, nom):
         self.ecrire(f"\n━━━━  {nom.upper()}  ━━━━", "titre")
 
-    def ajouter_log(self, message):
+    def ajouter_avancee(self, message):
+        self.ajouter_log(message, resultat=False)
+
+    def ajouter_log(self, message, resultat=True):
+        """Une réussite est en gras sur le résultat d'une opération seulement : ses lignes
+        de détail et d'avancement restent vertes, sans gras."""
         heure = f"[{datetime.now():%H:%M:%S}] "
         premiere, _, details = message.partition("\n")
         role = ""
         if premiere.startswith("✅"):
-            role = "ok"
+            role = "ok" if resultat else "conseil_ok"
         elif premiere.startswith("❌"):
             role = "erreur"
         elif premiere.startswith("⚠️"):
@@ -1381,7 +1387,7 @@ class MainWindow(QMainWindow):
             elif ligne.startswith("💡"):
                 role = "alerte"
             elif ligne.startswith("✅"):
-                role = "ok"
+                role = "conseil_ok"
             elif ligne.startswith(("❌", "🔴")):
                 role = "erreur"
             elif ligne.startswith(("⚠️", "🟠")):  # même couleur qu'un titre en ⚠️
@@ -1460,6 +1466,7 @@ class MainWindow(QMainWindow):
         self.worker.activer_protection = activer
         self.worker.depuis_outil = outil
         self.worker.log.connect(self.ajouter_log)
+        self.worker.avancee.connect(self.ajouter_avancee)
         self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(
             lambda cle, *valeurs: self.resultats.__setitem__(cle, valeurs))
