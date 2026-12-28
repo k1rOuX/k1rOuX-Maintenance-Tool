@@ -488,6 +488,8 @@ class FenetreDetails(QDialog):
             b.setAutoDefault(False)
             b.clicked.connect(action)
             bas.addWidget(b)
+            if texte == "chercher_web":
+                bas.addStretch()  # « Fermer » seul à droite
             boutons.append(b)
         self.bouton_dossier = boutons[0]
         self.bouton_dossier.setEnabled(False)
@@ -548,17 +550,18 @@ class FenetreDemarrage(QDialog):
         bas = QHBoxLayout()
         self.boutons = []
         for texte, action in (("appliquer", self.valider), ("defaire", self.defaire),
-                              ("actualiser", self.analyser), ("fermer", self.reject)):
+                              ("details", self.voir_details), ("actualiser", self.analyser),
+                              ("fermer", self.reject)):
             b = QPushButton(t(langue, texte))
             b.setAutoDefault(False)
             b.clicked.connect(action)
             bas.addWidget(b)
-            self.boutons.append(b)
-        self.bouton_details = QPushButton(t(langue, "details"))
-        self.bouton_details.setAutoDefault(False)
-        self.bouton_details.clicked.connect(self.voir_details)
+            if texte == "details":
+                bas.addStretch()  # actions à gauche, le reste à droite
+                self.bouton_details = b  # à part : il dépend de la sélection
+            else:
+                self.boutons.append(b)
         self.bouton_details.setEnabled(False)
-        bas.insertWidget(0, self.bouton_details)
         layout.addLayout(bas)
         self.boutons[3].setDefault(True)  # Entrée ferme la fenêtre, sans rien appliquer
         self.analyse = Analyse()

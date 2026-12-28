@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QRadioButton, QTextEdit, QWidget)
 
 import demarrage
+import langues
 import main
 import orphelins
 import serveurs_dns
@@ -395,6 +396,49 @@ class BoutonParDefaut(unittest.TestCase):
         self.addCleanup(dialogue.deleteLater)
         self.assertTrue(dialogue.valider.isDefault())
         self.assertEqual(self.fond(dialogue.valider), "#1976d2")
+
+
+class RangementDesBoutons(unittest.TestCase):
+    """Actions à gauche, « Actualiser » et « Fermer » à droite, dans toutes ces fenêtres."""
+
+    def verifier(self, dialogue, gauche, droite):
+        dialogue.show()
+        self.addCleanup(dialogue.deleteLater)
+        application.processEvents()
+        langue = dialogue.langue
+        boutons = sorted(dialogue.findChildren(QPushButton), key=lambda b: b.x(),
+                         reverse=dialogue.layoutDirection() == Qt.RightToLeft)
+        self.assertEqual([b.text() for b in boutons],
+                         [langues.t(langue, c) for c in gauche + droite])
+        # chaque bouton garde la largeur de son texte : l'espace libre est entre les deux groupes
+        for bouton in boutons:
+            self.assertEqual(bouton.width(), bouton.sizeHint().width(), bouton.text())
+        espaces = [b.x() - a.geometry().right() for a, b in zip(boutons, boutons[1:])]
+        self.assertEqual(espaces.index(max(espaces)), len(gauche) - 1)
+        # la touche Tab suit l'ordre affiché
+        suivant, parcours = boutons[0], []
+        while len(parcours) < len(boutons):
+            if suivant in boutons:
+                parcours.append(suivant)
+            suivant = suivant.nextInFocusChain()
+        self.assertEqual(parcours, boutons)
+
+    def test_toutes_les_langues(self):
+        parent = Fenetre()
+        self.addCleanup(parent.deleteLater)
+        element = {"nom": "a", "type": "approuve", "editeur": "", "fichier": "a.exe",
+                   "actif": True}
+        with mock.patch.object(demarrage.Analyse, "start"), \
+                mock.patch.object(orphelins.Analyse, "start"):
+            for langue in ["fr", "en", *langues.AUTRES]:
+                with self.subTest(langue):
+                    self.verifier(demarrage.FenetreDemarrage(parent, langue),
+                                  ["appliquer", "defaire", "details"], ["actualiser", "fermer"])
+                    self.verifier(demarrage.FenetreDetails(parent, langue, element,
+                                                           mock.Mock(resultat=None)),
+                                  ["ouvrir_dossier", "chercher_web"], ["fermer"])
+                    self.verifier(orphelins.FenetreOrphelins(parent, langue),
+                                  ["orph_supprimer", "orph_restaurer"], ["actualiser", "fermer"])
 
 
 class Journal(unittest.TestCase):
