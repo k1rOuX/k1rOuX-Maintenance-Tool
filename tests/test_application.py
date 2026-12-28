@@ -449,17 +449,27 @@ class JournalEpure(unittest.TestCase):
 
 
 class EspaceDisque(unittest.TestCase):
-    def test_acces_refuses_sans_fausse_alerte(self):
-        coeur = core.CoreMaintenance(log=lambda texte: None, langue="fr")
+    def analyser(self, langue="fr"):
+        coeur = core.CoreMaintenance(log=lambda texte: None, langue=langue)
         resultat = ([[], []], [], [], (5, 0, []))
         disque = mock.Mock(used=1, free=1, total=2)
         with mock.patch.object(coeur, "_lecteurs", return_value=1), \
                 mock.patch.object(core, "parcourir", return_value=resultat), \
                 mock.patch.object(core.shutil, "disk_usage", return_value=disque):
-            ok, message = coeur.analyze_space()
-        self.assertEqual((ok, coeur.partiel), (True, False))
+            return (*coeur.analyze_space(), coeur.partiel)
+
+    def test_acces_refuses_sans_fausse_alerte(self):
+        ok, message, partiel = self.analyser()
+        self.assertEqual((ok, partiel), (True, False))
         self.assertIn(langues.t("fr", "space_refus", n=5), message)
         self.assertNotIn("🟠", message)
+
+    def test_rien_de_supprime_en_vert(self):
+        """La ligne qui rassure ressort, et elle seule, dans toutes les langues."""
+        for langue in ["fr", "en", *langues.AUTRES]:
+            lignes = self.analyser(langue)[1].splitlines()
+            self.assertEqual([tableau.role_conseil(langue, ligne) for ligne in lignes],
+                             ["conseil_ok"] + [""] * (len(lignes) - 1), langue)
 
 
 class ElementsNonLus(unittest.TestCase):

@@ -33,8 +33,10 @@ def icone(succes, etat):
     return {True: "✅", None: "⚠️", False: "❌"}[succes]
 
 
-# conseil sous une erreur de disque : couleur du niveau correspondant
-CONSEILS = {"disque_conseil_absent": "info", "disque_conseil_surveiller": "alerte",
+# lignes colorées, sans gras : l'analyse de l'espace disque qui rassure (rien n'a été
+# supprimé), et le conseil sous une erreur de disque, à la couleur de son niveau
+CONSEILS = {"space_resume": "ok",
+            "disque_conseil_absent": "info", "disque_conseil_surveiller": "alerte",
             "disque_conseil_materiel": "alerte", "disque_conseil_secteur": "erreur",
             "disque_conseil_fichiers": "erreur"}
 
