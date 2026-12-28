@@ -1,7 +1,7 @@
 """Affichage : échelle de Windows, taille des fenêtres et listes à cocher."""
-from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtCore import QEvent, QSize, Qt
 from PyQt5.QtGui import QGuiApplication, QPixmap
-from PyQt5.QtWidgets import QApplication, QListWidget, QStyledItemDelegate
+from PyQt5.QtWidgets import QApplication, QListWidget, QStyle, QStyledItemDelegate
 
 
 def suivre_echelle():
@@ -53,7 +53,54 @@ class LigneACocher(QStyledItemDelegate):
         return modele.setData(index, Qt.Unchecked if coche else Qt.Checked, Qt.CheckStateRole)
 
 
+def abreger(chemin, largeur, mesurer):
+    """Chemin raccourci par des dossiers entiers retirés au milieu : « C:\\Users\\…\\prague\\bin.zip ».
+    Le nom du fichier et ses derniers dossiers passent en premier : ce sont eux qu'on reconnaît."""
+    if mesurer(chemin) <= largeur:
+        return chemin
+    morceaux = chemin.split("\\")
+    debut, fin, court = 1, 1, ""  # nombre de morceaux gardés de chaque côté
+
+    def essayer(debut, fin):
+        return "\\".join(morceaux[:debut] + ["…"] + morceaux[-fin:])
+
+    if debut + fin < len(morceaux) and mesurer(essayer(debut, fin)) <= largeur:
+        court = essayer(debut, fin)
+    bloques = set()
+    while court and len(bloques) < 2:
+        for cote, ajout in (("fin", (0, 1)), ("debut", (1, 0))):
+            suite = debut + ajout[0], fin + ajout[1]
+            if (cote not in bloques and sum(suite) < len(morceaux)
+                    and mesurer(essayer(*suite)) <= largeur):
+                (debut, fin), court = suite, essayer(*suite)
+            else:
+                bloques.add(cote)
+    return court or morceaux[-1]
+
+
+class LigneChemin(LigneACocher):
+    """Ligne terminée par un chemin (Qt.UserRole), abrégé selon la largeur de la fenêtre."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        chemin = index.data(Qt.UserRole)
+        if option.rect.width() <= 0 or not option.text.endswith(chemin):
+            return
+        style = option.widget.style() if option.widget else QApplication.style()
+        zone = style.subElementRect(QStyle.SE_ItemViewItemText, option, option.widget)
+        # la marge que Qt laisse de chaque côté du texte, et un peu plus : les largeurs
+        # mesurées sont arrondies
+        marge = style.pixelMetric(QStyle.PM_FocusFrameHMargin, option, option.widget) + 2
+        mesurer = option.fontMetrics.horizontalAdvance
+        avant = option.text[:-len(chemin)]
+        option.text = avant + abreger(chemin, zone.width() - 2 * marge - mesurer(avant), mesurer)
+        option.textElideMode = Qt.ElideMiddle  # nom de fichier plus long que la fenêtre
+
+    def sizeHint(self, option, index):
+        return QSize(0, super().sizeHint(option, index).height())  # la largeur de la liste
+
+
 class ListeACocher(QListWidget):
-    def __init__(self):
+    def __init__(self, chemins=False):
         super().__init__()
-        self.setItemDelegate(LigneACocher(self))
+        self.setItemDelegate((LigneChemin if chemins else LigneACocher)(self))

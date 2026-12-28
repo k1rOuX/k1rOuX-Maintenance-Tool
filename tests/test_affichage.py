@@ -13,7 +13,8 @@ sys.path.insert(0, RACINE)
 
 from PyQt5.QtCore import QPoint, QSettings, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QDialog, QListWidgetItem, QScrollArea, QWidget
+from PyQt5.QtWidgets import (
+    QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QWidget)
 
 import affichage
 import demarrage
@@ -173,6 +174,29 @@ class FenetresAColonnes(unittest.TestCase):
             hauteur = fenetre.arbre.visualItemRect(fenetre.arbre.topLevelItem(0)).height()
             self.assertEqual(hauteur, attendue, fenetre.windowTitle())
 
+    def test_case_visible_sur_la_ligne_selectionnee(self):
+        """La case cochée a la couleur de la ligne : sans contour, elle disparaît."""
+        liste = affichage.ListeACocher()
+        self.addCleanup(liste.deleteLater)
+        QListWidgetItem("Exemple", liste).setCheckState(Qt.Checked)
+        liste.show()
+        vues = [(liste, liste.item(0))] + [(f.arbre, f.arbre.topLevelItem(0))
+                                          for f in self.fenetres()]
+        for theme, couleurs in main.THEMES.items():
+            main.appliquer_theme(theme)
+            contour = main.perso.texte_sur(couleurs[5])
+            for vue, ligne in vues:
+                if vue is not liste:
+                    ligne.setCheckState(0, Qt.Checked)
+                vue.setCurrentItem(ligne)
+                application.processEvents()
+                zone = vue.visualItemRect(ligne)
+                image = vue.viewport().grab(zone).toImage()
+                # la colonne de points la plus à gauche du contour, coins arrondis exclus
+                cote = max(sum(image.pixelColor(x, y).name() == contour
+                               for y in range(image.height())) for x in range(24))
+                self.assertGreaterEqual(cote, 8, (theme, vue))
+
     def test_seule_la_case_coche(self):
         for fenetre in self.fenetres():
             arbre, ligne = fenetre.arbre, fenetre.arbre.topLevelItem(0)
@@ -185,6 +209,63 @@ class FenetresAColonnes(unittest.TestCase):
                 self.assertTrue(ligne.isSelected())
             QTest.mouseClick(arbre.viewport(), Qt.LeftButton, pos=QPoint(10, y))
             self.assertNotEqual(ligne.checkState(0), avant)
+
+
+class CheminsLisibles(unittest.TestCase):
+    """« Suppression de fichiers » : le nom et les derniers dossiers restent visibles."""
+    DOSSIER = r"C:\Users\Exemple\Downloads\Jeu_1.0.0.44_x64__8wekyb3d8bbwe\Mount\media\tracks"
+
+    def test_dossiers_retires_au_milieu(self):
+        chemin = self.DOSSIER + r"\prague\bin.zip"
+        self.assertEqual(affichage.abreger(chemin, len(chemin), len), chemin)
+        self.assertEqual(affichage.abreger(chemin, 50, len),
+                         r"C:\Users\Exemple\…\media\tracks\prague\bin.zip")
+        self.assertEqual(affichage.abreger(chemin, 23, len), r"C:\…\prague\bin.zip")
+        for largeur in range(len("bin.zip"), len(chemin)):
+            court = affichage.abreger(chemin, largeur, len)
+            self.assertLessEqual(len(court), largeur)
+            self.assertTrue(court.endswith("bin.zip"), court)
+            self.assertLessEqual(court.count("…"), 1)
+
+    def test_chemins_courts_ou_inhabituels(self):
+        for chemin in (r"D:\film.mkv", "film.mkv", r"\\serveur\partage\film.mkv", ""):
+            for largeur in (0, 5, 12, 200):
+                court = affichage.abreger(chemin, largeur, len)
+                self.assertTrue(court.endswith(chemin.split("\\")[-1]), (chemin, largeur, court))
+
+    def test_dans_la_fenetre(self):
+        chemins = [self.DOSSIER + f"\\{lieu}\\bin.zip" for lieu in ("prague", "sebring")]
+
+        def ouvrir(dialogue):
+            liste = dialogue.findChild(QListWidget)
+            for largeur in (420, 560, 900):
+                dialogue.resize(largeur, 300)
+                dialogue.show()
+                application.processEvents()
+                self.assertEqual(liste.horizontalScrollBar().maximum(), 0)
+                for rang, chemin in enumerate(chemins):
+                    option = QStyleOptionViewItem()
+                    option.initFrom(liste)
+                    option.widget = liste
+                    option.rect = liste.visualItemRect(liste.item(rang))
+                    liste.itemDelegate().initStyleOption(option, liste.model().index(rang, 0))
+                    self.assertTrue(option.text.endswith("\\".join(chemin.split("\\")[-2:])),
+                                    option.text)
+                    self.assertLess(option.fontMetrics.horizontalAdvance(option.text),
+                                    option.rect.width())
+                    self.assertEqual(liste.item(rang).toolTip(), chemin)
+            liste.item(1).setCheckState(Qt.Checked)
+            return QDialog.Accepted
+
+        fenetre = QWidget()
+        fenetre.langue, fenetre.fichiers = "fr", [(5, chemin) for chemin in chemins]
+        self.addCleanup(fenetre.deleteLater)
+        with mock.patch.object(main.QDialog, "exec_", ouvrir), \
+                mock.patch.object(main, "oui_non", return_value=True) as question:
+            choisis = main.MainWindow.choisir_fichiers(fenetre)
+        # abrégé à l'écran seulement : la question et la suppression gardent le chemin entier
+        self.assertEqual(choisis[0], [chemins[1]])
+        self.assertIn(chemins[1], question.call_args.args[2])
 
 
 class ListeACocher(unittest.TestCase):

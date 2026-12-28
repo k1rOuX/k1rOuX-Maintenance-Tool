@@ -445,6 +445,9 @@ def appliquer_theme(theme):
         "QListWidget::indicator:checked, QTreeWidget::indicator:checked,"
         " QCheckBox::indicator:checked"
         f' {{ border-color:{accent}; image:url("{image_coche(accent)}"); }}'
+        # sur la ligne sélectionnée, de la même couleur que la case cochée
+        "QListWidget::indicator:selected, QTreeWidget::indicator:selected"
+        f" {{ border-color:{perso.texte_sur(accent)}; }}"
         f"QRadioButton::indicator {{ width:14px; height:14px; border:1px solid {discret};"
         f" border-radius:8px; background:{fond}; }}"
         f"QRadioButton::indicator:checked {{ width:8px; height:8px; border:4px solid {accent};"
@@ -1690,7 +1693,7 @@ class MainWindow(QMainWindow):
         avis = QLabel(t(self.langue, "avis_suppr"))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
-        liste = affichage.ListeACocher()
+        liste = affichage.ListeACocher(chemins=True)
         for octets, chemin in self.fichiers:
             item = QListWidgetItem(
                 f"{taille_lisible(octets, self.langue):>10}    {chemin}", liste)
