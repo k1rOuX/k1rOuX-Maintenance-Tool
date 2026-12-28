@@ -16,7 +16,9 @@ from PyQt5.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QListWidget, QMessageBox,
     QPushButton, QRadioButton, QTextEdit, QWidget)
 
+import demarrage
 import main
+import orphelins
 import serveurs_dns
 
 application = QApplication.instance() or QApplication([])
@@ -98,6 +100,60 @@ class ToucheEntree(unittest.TestCase):
         self.verifier(main.MainWindow.choisir_fichiers)
         self.par_defaut.clear()
         self.verifier(main.MainWindow.choisir_nettoyage)
+
+    def fermer_avec_entree(self, dialogue):
+        """« Fermer » est coloré ; Entrée ferme la fenêtre, quel que soit l'élément actif."""
+        self.touche = Qt.Key_Return
+        self.assertEqual(self.ouvrir(dialogue), QDialog.Rejected)
+        self.assertEqual(self.par_defaut.pop(), ["Fermer"])
+        dialogue.deleteLater()
+
+    def test_entrees_orphelines(self):
+        element = {"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": "a",
+                   "nom": "a", "fichier": "a.exe"}
+        with mock.patch.object(orphelins.Analyse, "start"), \
+                mock.patch.object(orphelins, "prochaine_sauvegarde", return_value=("s", [element])), \
+                mock.patch.object(orphelins, "oui_non", return_value=True), \
+                mock.patch.object(orphelins, "supprimer") as suppression, \
+                mock.patch.object(orphelins, "restaurer") as restauration:
+            for actif in range(5):
+                dialogue = orphelins.FenetreOrphelins(self.fenetre, "fr")
+                dialogue.remplir([element], "")
+                dialogue.lignes[0][0].setCheckState(0, Qt.Checked)
+                self.assertTrue(all(b.isEnabled() for b in dialogue.boutons))
+                self.preparer = lambda d: (d.boutons + [d.arbre])[actif].setFocus()
+                self.fermer_avec_entree(dialogue)
+        suppression.assert_not_called()
+        restauration.assert_not_called()
+
+    def test_details_d_un_programme_au_demarrage(self):
+        element = {"nom": "a", "type": "run", "editeur": "", "fichier": "a.exe", "commande": "a.exe"}
+        lecture = mock.Mock(resultat=None)
+        with mock.patch.object(demarrage, "texte_details", return_value=""):
+            self.fermer_avec_entree(demarrage.FenetreDetails(self.fenetre, "fr", element, lecture))
+
+    def test_restauration_des_entrees_orphelines(self):
+        """La question nomme les entrées ; le message dit s'il en reste de plus anciennes."""
+        a, b = ({"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": n, "nom": n}
+                for n in ("Alpha", "Beta"))
+        for suivante, reste in ((("ancienne", [a]), True), (("modifiée", []), False),
+                                (None, False)):
+            annonces, questions = [], []
+            with mock.patch.object(orphelins.Analyse, "start"), \
+                    mock.patch.object(orphelins, "prochaine_sauvegarde",
+                                      side_effect=[("récente", [b]), suivante]), \
+                    mock.patch.object(orphelins, "oui_non", side_effect=lambda *x:
+                                      questions.append(x[2]) or True), \
+                    mock.patch.object(orphelins, "restaurer", return_value=[b]) as restauration:
+                dialogue = orphelins.FenetreOrphelins(self.fenetre, "fr")
+                dialogue.annoncer = lambda *x: annonces.extend(x)
+                dialogue.defaire()
+            restauration.assert_called_once_with("récente")
+            self.assertIn("récente", questions[0])
+            self.assertIn("Beta", questions[0])
+            for texte in annonces:  # journal et fenêtre
+                self.assertEqual("peuvent encore être restaurées" in texte, reste)
+            dialogue.deleteLater()
 
     def test_le_bouton_de_validation_fonctionne_toujours(self):
         def valider(dialogue):

@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMes
 import erreurs
 import maj
 import systeme
+import tableau
 from core import CoreMaintenance, est_admin
 from langues import t
 from questions import oui_non
@@ -252,7 +253,9 @@ def maintenance_auto(langue, noter_date):
         except Exception as e:
             succes, message = False, str(e)
             erreurs.noter(f"Maintenance automatique, {methode} : {e!r}")
-        lignes.append(f"{'✅' if succes else '❌'} {message}")
+        if core.partiel:
+            succes, core.partiel = None, False  # même règle que dans la fenêtre
+        lignes.append(f"{tableau.icone(succes, None)} {message}")
         if core.rapport:  # aucun journal à enregistrer ici : la sortie complète suit
             lignes.append(core.rapport)
             core.rapport = ""

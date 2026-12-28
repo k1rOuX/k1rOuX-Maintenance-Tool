@@ -1964,10 +1964,10 @@ def relancer_en_admin():
 
 
 def noter_date(cle, succes):
-    if succes:
+    if succes is not False:
         preferences().setValue("maintenance", datetime.now().isoformat())
     date = f"{datetime.now():%d/%m %H:%M}"
-    preferences().setValue(f"dernier/{cle}", f"{date} {'✅' if succes else '❌'}")
+    preferences().setValue(f"dernier/{cle}", f"{date} {tableau.icone(succes, None)}")
 
 
 def main():

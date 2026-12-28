@@ -41,7 +41,7 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 
 | Étape | Rôle |
 |---|---|
-| Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer |
+| Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance complète demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |
 | Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont déjà été lus depuis l'ouverture |
 | Nettoyage temporaire | Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
@@ -60,7 +60,9 @@ Le résultat de SFC est lu dans le journal de Windows (`CBS.log`), donc compris 
 
 DISM analyse d'abord l'image et ne lance la réparation (`RestoreHealth`) que si une corruption est détectée ou si le résultat de l'analyse n'est pas reconnu. Les erreurs courantes sont expliquées avec leur code ; la sortie utile de DISM et de SFC (2 000 derniers caractères par commande) figure dans le journal enregistré.
 
-Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données.
+Quand une opération échoue, le journal l'explique en quelques lignes, avec un conseil. La réponse technique de Windows figure seulement dans le journal enregistré.
+
+Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données. Les secteurs défectueux déjà connus de Windows sont signalés, quelle que soit sa langue ; si le bilan de CHKDSK n'est pas reconnu, « — » s'affiche.
 
 ### Outils
 
@@ -71,13 +73,13 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer. Pendant l'installation, une case par logiciel montre l'avancement, avec la quantité téléchargée et la vitesse quand Windows les fournit. La fenêtre de choix indique le poids de chaque téléchargement quand le serveur de l'éditeur le fournit.
 - **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
 - **Composants Windows** : supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées.
-- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`), restaurable depuis la fenêtre.
+- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`). Les sauvegardes se restaurent depuis la fenêtre, de la plus récente à la plus ancienne ; une entrée recréée entre-temps n'est jamais écrasée.
 
 ### Suppression de fichiers
 
 - Rien n'est coché au départ, et une confirmation est demandée.
 - La corbeille est proposée par défaut. Décochée, la suppression est **définitive**.
-- Les dossiers système ne sont pas proposés. Un gros fichier peut néanmoins être un document ou les données d'un logiciel : ne cochez que ce que vous reconnaissez.
+- Les dossiers système ne sont pas proposés, y compris `Windows.old`, qui permet de revenir à la version précédente de Windows (Windows le supprime de lui-même, 10 jours après la mise à niveau). Un gros fichier peut néanmoins être un document ou les données d'un logiciel : ne cochez que ce que vous reconnaissez.
 
 ### Programmes au démarrage
 
@@ -201,6 +203,10 @@ Le serveur de l'éditeur n'a pas indiqué le poids du téléchargement. La mise 
 ### Pourquoi l'application propose-t-elle d'activer la protection du système ?
 
 Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activée que si vous répondez **Oui**, et elle réserve de l'espace sur le disque de Windows.
+
+### Que se passe-t-il si le point de restauration ne peut pas être créé ?
+
+La maintenance complète s'interrompt et vous demande quoi faire : continuer sans point, ou annuler avant les étapes suivantes. **Annuler** est le choix par défaut, et la raison de l'échec est dans le journal. Si Windows garde simplement un point récent (par défaut, il n'en crée qu'un toutes les 24 h), la maintenance continue sans question.
 
 ## Organisation du code
 

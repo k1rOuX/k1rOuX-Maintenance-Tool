@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -361,6 +362,93 @@ class Registre(Base):
             with self.assertRaises(ValueError):
                 orphelins.restaurer("s")
         ecriture.assert_not_called()
+
+
+class SauvegardesSuccessives(Base):
+    """Chaque suppression reste réparable, pas seulement la dernière."""
+
+    def setUp(self):
+        super().setUp()
+        self.registre = {("HKCU", "Test\\Run"): {}}  # {(ruche, clé): {valeur: donnée}}
+        self.empreintes = {}
+        self.instant = 0
+
+        def cle(ruche, chemin, ecriture=False):
+            if chemin != orphelins.EMPREINTES and (ruche, chemin) not in self.registre:
+                raise FileNotFoundError(chemin)
+            return mock.MagicMock()
+
+        def valeurs(ruche, chemin):
+            return (self.empreintes if chemin == orphelins.EMPREINTES
+                    else self.registre.get((ruche, chemin), {}))
+
+        def lire_cle(ruche, chemin, seulement=None):
+            return {"valeurs": [[n, d, 1] for n, d in self.registre[ruche, chemin].items()
+                                if seulement in (None, n)], "cles": {}}
+
+        def ecrire(ruche, chemin, contenu):
+            self.registre.setdefault((ruche, chemin), {}).update(
+                {n: d for n, d, _ in contenu["valeurs"]})
+
+        winreg = mock.Mock(REG_SZ=1)
+        winreg.SetValueEx = lambda k, nom, _, genre, donnee: self.empreintes.update({nom: donnee})
+        for nom, valeur in (("DOSSIER", self.dossier), ("cle", cle), ("valeurs", valeurs),
+                            ("lire_cle", lire_cle), ("ecrire", ecrire), ("winreg", winreg)):
+            remplacement = mock.patch.object(orphelins, nom, valeur)
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def supprimer(self, *entrees):
+        """Sauvegarde puis suppression ; rend le nom de la sauvegarde."""
+        for e in entrees:
+            self.registre.setdefault((e["ruche"], e["chemin"]), {}).setdefault(
+                e["valeur"] or "", e["nom"] + ".exe")
+        self.instant += 1
+        with mock.patch.object(orphelins, "datetime") as horloge:
+            horloge.now.return_value = datetime(2026, 12, 28, 12, self.instant)
+            fichier = orphelins.sauvegarder(entrees)
+        for e in entrees:
+            if e["valeur"] is None:
+                del self.registre[e["ruche"], e["chemin"]]
+            else:
+                del self.registre[e["ruche"], e["chemin"]][e["valeur"]]
+        return os.path.basename(fichier)[:-4]
+
+    def suivante(self):
+        nom, entrees = orphelins.prochaine_sauvegarde()
+        return nom, [e["nom"] for e in entrees]
+
+    def test_de_la_plus_recente_a_la_plus_ancienne(self):
+        logiciel = {"ruche": "HKLM", "chemin": "Test\\Uninstall\\C", "valeur": None, "nom": "C"}
+        self.assertIsNone(orphelins.prochaine_sauvegarde())
+        premiere = self.supprimer(entree("a"), logiciel)
+        seconde = self.supprimer(entree("b"))
+        self.assertEqual(self.suivante(), (seconde, ["b"]))
+        orphelins.restaurer(seconde)
+        self.assertEqual(self.suivante(), (premiere, ["a", "C"]))
+        self.assertEqual(len(orphelins.restaurer(premiere)), 2)
+        self.assertIsNone(orphelins.prochaine_sauvegarde())
+        self.assertEqual(self.registre, {("HKCU", "Test\\Run"): {"a": "a.exe", "b": "b.exe"},
+                                         ("HKLM", "Test\\Uninstall\\C"): {"": "C.exe"}})
+        self.assertEqual(len(os.listdir(self.dossier)), 4)  # aucune sauvegarde effacée
+
+    def test_entree_recreee_jamais_ecrasee(self):
+        nom = self.supprimer(entree("a"), entree("b"))
+        self.registre["HKCU", "Test\\Run"]["a"] = "nouveau.exe"
+        self.assertEqual(self.suivante(), (nom, ["b"]))
+        self.assertEqual([e["nom"] for e in orphelins.restaurer(nom)], ["b"])
+        self.assertEqual(self.registre["HKCU", "Test\\Run"]["a"], "nouveau.exe")
+
+    def test_une_sauvegarde_modifiee_ne_bloque_pas_les_autres(self):
+        bonne = self.supprimer(entree("a"))
+        modifiee = self.supprimer(entree("b"))
+        with open(os.path.join(self.dossier, modifiee + ".json"), "ab") as f:
+            f.write(b" ")
+        self.assertEqual(self.suivante(), (bonne, ["a"]))
+        orphelins.restaurer(bonne)
+        self.assertEqual(self.suivante(), (modifiee, []))  # proposée pour expliquer le refus
+        with self.assertRaises(orphelins.SauvegardeModifiee):
+            orphelins.restaurer(modifiee)
 
 
 if __name__ == "__main__":

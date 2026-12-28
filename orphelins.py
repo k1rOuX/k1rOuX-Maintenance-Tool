@@ -236,14 +236,6 @@ def supprimer(choisis):
     return faites, fichier, echecs
 
 
-def derniere_sauvegarde():
-    try:
-        noms = sorted(n[:-5] for n in os.listdir(DOSSIER) if n.endswith(".json"))
-    except OSError:
-        return None
-    return noms[-1] if noms else None
-
-
 def ecrire(ruche, chemin, contenu):
     with cle(ruche, chemin, True) as k:
         for nom, donnee, genre in contenu["valeurs"]:
@@ -256,24 +248,57 @@ class SauvegardeModifiee(ValueError):
     """Le fichier n'est plus celui que l'application a écrit."""
 
 
-def restaurer(nom):
-    """Remet les entrées absentes et les retourne. ValueError si la sauvegarde a été modifiée."""
+def lire_sauvegarde(nom):
+    """Entrées de la sauvegarde. ValueError si elle a été modifiée."""
     with open(os.path.join(DOSSIER, nom + ".json"), "rb") as f:
         octets = f.read()
     if valeurs("HKLM", EMPREINTES).get(nom) != hashlib.sha256(octets).hexdigest():
         raise SauvegardeModifiee(nom)
-    remises = []
-    for e in json.loads(octets):
-        if e["valeur"] is None:
-            try:
-                with cle(e["ruche"], e["chemin"]):
-                    continue  # recréée entre-temps : on n'écrase rien
-            except FileNotFoundError:
-                pass
-        elif e["valeur"] in valeurs(e["ruche"], e["chemin"]):
+    return json.loads(octets)
+
+
+def absente(e):
+    """Vrai si l'entrée manque dans le registre : la remettre n'écrase rien."""
+    if e["valeur"] is not None:
+        return e["valeur"] not in valeurs(e["ruche"], e["chemin"])
+    try:
+        with cle(e["ruche"], e["chemin"]):
+            return False
+    except FileNotFoundError:
+        return True
+    except OSError:  # accès refusé, etc. : dans le doute, elle existe
+        return False
+
+
+def prochaine_sauvegarde():
+    """(nom, entrées à remettre) de la plus récente sauvegarde encore utile, sinon None.
+
+    Une fois restaurée, une sauvegarde n'a plus rien à remettre : la précédente prend sa
+    place. S'il ne reste qu'un fichier modifié, il est rendu sans entrées : restaurer()
+    le refusera avec une explication."""
+    try:
+        noms = sorted((n[:-5] for n in os.listdir(DOSSIER) if n.endswith(".json")), reverse=True)
+    except OSError:
+        return None
+    refusee = None
+    for nom in noms:
+        try:
+            absentes = [e for e in lire_sauvegarde(nom) if absente(e)]
+        except (OSError, ValueError, KeyError, TypeError):
+            refusee = refusee or (nom, [])
             continue
-        ecrire(e["ruche"], e["chemin"], e["contenu"])
-        remises.append(e)
+        if absentes:
+            return nom, absentes
+    return refusee
+
+
+def restaurer(nom):
+    """Remet les entrées absentes et les retourne. ValueError si la sauvegarde a été modifiée."""
+    remises = []
+    for e in lire_sauvegarde(nom):
+        if absente(e):
+            ecrire(e["ruche"], e["chemin"], e["contenu"])
+            remises.append(e)
     return remises
 
 
@@ -321,6 +346,7 @@ class FenetreOrphelins(QDialog):
                 bas.addStretch()  # suppression et restauration à gauche, le reste à droite
             self.boutons.append(b)
         layout.addLayout(bas)
+        self.boutons[3].setDefault(True)  # Entrée ferme la fenêtre : ni suppression ni restauration
         self.analyse = Analyse()
         self.analyse.fini.connect(self.remplir)
         self.analyser()
@@ -347,7 +373,7 @@ class FenetreOrphelins(QDialog):
         for i, largeur in enumerate((220, 140, 270)):
             self.arbre.setColumnWidth(i, largeur)
         self.etat.setText(erreur or ("" if elements else t(self.langue, "orph_rien")))
-        self.boutons[1].setEnabled(derniere_sauvegarde() is not None)
+        self.boutons[1].setEnabled(prochaine_sauvegarde() is not None)
         self.boutons[2].setEnabled(True)
         self.actualiser_boutons()
 
@@ -357,8 +383,9 @@ class FenetreOrphelins(QDialog):
     def actualiser_boutons(self, *_):
         self.boutons[0].setEnabled(bool(self.coches()))
 
-    def confirmer(self, texte):
-        return oui_non(self, self.windowTitle(), texte, self.langue)
+    def confirmer(self, texte, entrees):
+        noms = "\n".join(e["nom"] for e in entrees[:15]) + ("\n…" if len(entrees) > 15 else "")
+        return oui_non(self, self.windowTitle(), f"{texte}\n\n{noms}".strip(), self.langue)
 
     def annoncer(self, message, popup=None):
         """Bloc titré dans le journal, puis fenêtre de confirmation."""
@@ -380,8 +407,7 @@ class FenetreOrphelins(QDialog):
         choisis = self.coches()
         if not choisis:
             return
-        noms = "\n".join(e["nom"] for e in choisis[:15]) + ("\n…" if len(choisis) > 15 else "")
-        if not self.confirmer(t(self.langue, "orph_confirmer", n=len(choisis)) + "\n\n" + noms):
+        if not self.confirmer(t(self.langue, "orph_confirmer", n=len(choisis)), choisis):
             return
         try:
             faites, fichier, echecs = supprimer(choisis)
@@ -401,8 +427,11 @@ class FenetreOrphelins(QDialog):
         self.analyser()
 
     def defaire(self):
-        nom = derniere_sauvegarde()
-        if not nom or not self.confirmer(t(self.langue, "orph_confirmer_restaurer", nom=nom)):
+        sauvegarde = prochaine_sauvegarde()
+        if not sauvegarde:
+            return
+        nom, entrees = sauvegarde
+        if not self.confirmer(t(self.langue, "orph_confirmer_restaurer", nom=nom), entrees):
             return
         try:
             remises = restaurer(nom)
@@ -413,7 +442,10 @@ class FenetreOrphelins(QDialog):
             self.annoncer(f"❌ {t(self.langue, 'orph_echec')}\n{detail}")
         else:
             titre = f"✅ {t(self.langue, 'orph_restaure', n=len(remises))}"
-            self.annoncer("\n".join([titre] + self.par_type(remises) + [f"💾 {nom}.reg"]), titre)
+            suivante = prochaine_sauvegarde()
+            autres = ["🔵 " + t(self.langue, "orph_autres")] if suivante and suivante[1] else []
+            self.annoncer("\n".join([titre] + self.par_type(remises) + [f"💾 {nom}.reg"] + autres),
+                          "\n\n".join([titre] + autres))
         self.analyser()
 
     def done(self, resultat):

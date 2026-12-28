@@ -473,9 +473,15 @@ class ElementsNonLus(unittest.TestCase):
 class Protections(unittest.TestCase):
     def test_fichiers_systeme_jamais_supprimables(self):
         for chemin in (r"C:\Windows\System32\a.dll", r"C:\pagefile.sys",
-                       r"C:\Program Files\app\a.exe"):
+                       r"C:\Program Files\app\a.exe",
+                       # restes d'une mise à niveau : retour à la version précédente
+                       r"C:\Windows.old\WINDOWS\Installer\a.msi", r"C:\Windows.old.000\a.bin",
+                       r"C:\$WINDOWS.~BT\Sources\install.esd", r"C:\$WinREAgent\a.wim",
+                       r"C:\$Recycle.Bin\S-1-5\a.iso", r"C:\ESD\Windows\sources\install.esd"):
             self.assertFalse(core.supprimable(chemin), chemin)
-        self.assertTrue(core.supprimable(r"D:\Videos\film.mkv"))
+        for chemin in (r"D:\Videos\film.mkv", r"C:\Windows sauvegarde\film.mkv",
+                       r"C:\Videos\Windows.old\film.mkv", r"C:\Videos\$film.mkv"):
+            self.assertTrue(core.supprimable(chemin), chemin)
 
     def test_orphelins_prudents(self):
         with mock.patch.object(orphelins, "disque_fixe", return_value=True), \
@@ -578,6 +584,126 @@ class Version131(unittest.TestCase):
     def test_reponse_chkdsk(self):
         self.assertEqual(core.reponse_chkdsk(0x040C, 0x040C), b"O\r\nY\r\n")
         self.assertEqual(core.reponse_chkdsk(0x0407, 0x0409), b"J\r\nY\r\nO\r\n")
+
+    # bilans de chkdsk : nombres d'un cas réel publié en allemand, textes des autres
+    # langues reconstitués ; seul l'ordre des lignes compte
+    BILANS = {
+        "de": """
+ 195318268 KB Speicherplatz auf dem Datenträger insgesamt
+  45183904 KB in 114804 Dateien
+     54168 KB in 12778 Indizes
+{ko:>10} KB in fehlerhaften Sektoren
+    350432 KB vom System benutzt
+     65536 KB von der Protokolldatei belegt
+{libre:>10} KB auf dem Datenträger verfügbar
+
+      4096 Bytes in jeder Zuordnungseinheit
+  48829567 Zuordnungseinheiten auf dem Datenträger insgesamt
+  24737339 Zuordnungseinheiten auf dem Datenträger verfügbar""",
+        "es": """
+ 195318268 KB de espacio total en disco.
+  45183904 KB en 114804 archivos.
+     54168 KB en 12778 índices.
+{ko:>10} KB en sectores defectuosos.
+    350432 KB en uso por el sistema.
+     65536 KB ocupados por el archivo de registro.
+{libre:>10} KB disponibles en disco.""",
+        "ru": """
+ 195318268 КБ всего на диске.
+  45183904 КБ в 114804 файлах.
+     54168 КБ в 12778 индексах.
+{ko:>10} КБ в поврежденных секторах.
+    350432 КБ используется системой.
+     65536 КБ занято под файл журнала.
+{libre:>10} КБ свободно на диске.""",
+        "zh": """
+总共有 195318268 KB 磁盘空间。
+114804 个文件中有 45183904 KB。
+12778 个索引中有 54168 KB。
+坏扇区 {ko} KB。
+系统正在使用 350432 KB。
+日志文件占用了 65536 KB。
+磁盘上 {libre} KB 可用。""",
+        "sans journal": """
+ 195318268 Ko d'espace disque total.
+  45183904 Ko dans 114804 fichiers.
+     54168 Ko dans 12778 index.
+{ko:>10} Ko dans des secteurs défectueux.
+    350432 Ko utilisés par le système.
+{libre:>10} Ko disponibles sur le disque.""",
+    }
+
+    def bilan(self, cle, ko):
+        avant = """Phase 1 : examen de la structure de base du système de fichiers...
+  474368 enregistrements de fichier traités.
+La vérification des fichiers est terminée.
+ Durée de la phase (vérification) : 5.23 secondes.
+  8233 enregistrements volumineux traités.
+"""
+        return avant + self.BILANS[cle].format(ko=ko, libre=195318268 - 45588504 - ko)
+
+    def test_secteurs_defectueux_dans_toutes_les_langues(self):
+        for cle in self.BILANS:
+            for ko in (0, 4, 1024, 50780408):
+                self.assertEqual(core.secteurs_defectueux(self.bilan(cle, ko)), ko, cle)
+
+    def test_grand_disque_en_mo(self):
+        """Cas réel : total et espace libre en Mo, le reste en Ko."""
+        texte = """4769272 MB total\n37104 KB in 9 files\n76 KB in 13 indexes
+{ko} KB in bad sectors\n215243 KB system\n65536 KB log\n{libre} MB available"""
+        for ko, libre in ((0, 4769026), (512, 4769025)):
+            self.assertEqual(core.secteurs_defectueux(texte.format(ko=ko, libre=libre)), ko)
+
+    def test_bilan_non_reconnu(self):
+        juste = self.bilan("de", 0)
+        for texte in ("", "Zugriff verweigert", juste.replace("45183904", "35183904"),
+                      juste[:juste.index("350432")]):
+            self.assertIsNone(core.secteurs_defectueux(texte))
+
+    def chkdsk(self, code, sortie, langue="fr"):
+        coeur = core.CoreMaintenance(log=lambda *_: None, langue=langue)
+        coeur._executer = lambda *_, **__: (code, sortie)
+        with mock.patch.object(core.shutil, "disk_usage",
+                               return_value=mock.Mock(free=1, total=2)):
+            succes, message = coeur.run_chkdsk()
+        return succes, coeur.partiel, message, coeur
+
+    def test_chkdsk_ne_cache_pas_les_secteurs_defectueux(self):
+        succes, partiel, message, coeur = self.chkdsk(0, self.bilan("de", 1024))
+        self.assertEqual((succes, partiel), (False, True))  # affiché ⚠️
+        self.assertIn("⚠️ Secteurs défectueux : 1024 Ko", message)
+        self.assertIn("💡 Windows n'utilise plus ces zones", message)
+        self.assertIn("« Santé des disques »", message)
+        self.assertFalse(coeur.erreurs_disque)  # chkdsk /r n'y changerait rien
+
+    def test_chkdsk_sain_ou_illisible(self):
+        succes, partiel, message, _ = self.chkdsk(0, self.bilan("es", 0))
+        self.assertEqual((succes, partiel), (True, False))
+        self.assertIn("✅ Secteurs défectueux : 0 Ko", message)
+        succes, _, message, _ = self.chkdsk(0, "texte inattendu")
+        self.assertTrue(succes)
+        self.assertIn("🔵 Secteurs défectueux : — Ko", message)
+        succes, partiel, message, coeur = self.chkdsk(3, "Accès refusé")
+        self.assertEqual((succes, partiel, coeur.erreurs_disque), (False, False, True))
+        self.assertNotIn("Secteurs", message)
+
+    def test_maintenance_mensuelle_signale_les_secteurs(self):
+        coeur = self.chkdsk(0, self.bilan("ru", 8))[3]
+        coeur.partiel = False
+        coeur.clean_temp = lambda: (True, "propre")
+        dates = {}
+        with tempfile.TemporaryDirectory() as dossier, \
+                mock.patch.object(extras, "est_admin", return_value=True), \
+                mock.patch.object(extras, "CoreMaintenance", return_value=coeur), \
+                mock.patch.object(extras.erreurs, "DOSSIER", dossier), \
+                mock.patch.object(core.shutil, "disk_usage",
+                                  return_value=mock.Mock(free=1, total=2)):
+            extras.maintenance_auto("fr", dates.__setitem__)
+            with open(os.path.join(dossier, "maintenance_auto.log"), encoding="utf-8") as f:
+                journal = f.read()
+        self.assertEqual(dates, {"clean": True, "chkdsk": None})
+        self.assertIn("✅ propre", journal)
+        self.assertIn("⚠️ Secteurs défectueux : 8 Ko", journal)
 
     def test_suppression_arretee(self):
         with tempfile.TemporaryDirectory() as dossier:

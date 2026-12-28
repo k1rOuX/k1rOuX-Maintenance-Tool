@@ -6,6 +6,7 @@ Chaque opération retourne un tuple (succès: bool, message: str).
 import codecs
 import ctypes
 import heapq
+import itertools
 import os
 import re
 import shutil
@@ -45,6 +46,33 @@ def reponse_chkdsk(*langues_windows):
     """Lettres à envoyer : celle de la langue de Windows d'abord, puis Y et O."""
     lettres = [OUI_CHKDSK.get(code & 0x3FF, "Y") for code in langues_windows] + ["Y", "O"]
     return "".join(f"{lettre}\r\n" for lettre in dict.fromkeys(lettres)).encode("ascii")
+
+
+def secteurs_defectueux(sortie):
+    """Taille en Ko lue dans le bilan de chkdsk, ou None si ce bilan n'est pas reconnu.
+
+    Le texte change avec la langue de Windows, pas l'ordre des lignes : total, fichiers,
+    index, secteurs défectueux, système, journal NTFS (facultatif), espace libre.
+    Fichiers et index ont deux nombres, taille et quantité, dans un ordre variable.
+    Le bilan n'est accepté que si l'addition est juste, le journal étant compris dans
+    le système. Sur un grand disque, certaines lignes sont en Mo."""
+    def tailles(nombres):
+        return [(n * unite, unite > 1) for unite in (1, 1024) for n in nombres]
+
+    lignes = [[int(n) for n in re.findall(r"\d+", l)] for l in sortie.splitlines() if l.strip()]
+    for i in range(len(lignes) - 5):
+        bilan = lignes[i:i + 5]
+        if [len(l) for l in bilan] != [1, 2, 2, 1, 1] or bilan[0][0] < 1024:
+            continue
+        for libre in lignes[i + 5:i + 7]:
+            if len(libre) != 1:
+                break
+            for choix in itertools.product(*map(tailles, bilan + [libre])):
+                (total, *parts), en_mo = zip(*choix)
+                # une taille en Mo est arrondie : écart admis de 1 Mo pour chacune
+                if abs(total - sum(parts)) <= 4 + 1024 * sum(en_mo):
+                    return parts[2]
+    return None
 
 
 BARRE_DISM = re.compile(r"\[[= ]*\d+(?:[.,]\d+)?\s*%[= ]*\]")
@@ -312,9 +340,12 @@ def supprimable(chemin):
     parties = chemin.replace("/", "\\").lower().split("\\")
     racine = parties[1] if len(parties) > 2 else ""
     interdits = {"windows", "program files", "program files (x86)", "programdata",
-                 "recovery", "system volume information", "$recycle.bin", "boot", "efi"}
+                 "recovery", "system volume information", "boot", "efi", "esd"}
+    # Windows.old (parfois numéroté) sert à revenir à la version précédente ; un « $ »
+    # signale un dossier de Windows : $Recycle.Bin, $WINDOWS.~BT, $WinREAgent…
+    prefixes = ("windows.old", "$")
     nom = parties[-1]
-    return not (racine in interdits or nom.startswith("ntuser.") or nom in
+    return not (racine in interdits or racine.startswith(prefixes) or nom.startswith("ntuser.") or nom in
                 {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "dumpstack.log.tmp", "bootmgr"})
 
 
@@ -707,16 +738,19 @@ class CoreMaintenance(Diagnostic):
         lignes.append(t(self.langue, "espace", libre=round(disque.free / 1024 ** 3),
                         total=round(disque.total / 1024 ** 3),
                         pct=round(100 * disque.free / disque.total)))
-        # texte de chkdsk dans la langue de Windows : français ou anglais reconnus
-        secteurs = re.search(r"^\s*(\d+)\s*(?:Ko|KB)\b.*(?:défectueux|bad sectors)",
-                             sortie, re.MULTILINE)
-        if secteurs:
-            ko = int(secteurs.group(1))
+        ko = secteurs_defectueux(sortie)
+        if ko is not None:
             lignes.append(t(self.langue, "secteurs", icone="⚠️" if ko else "✅", ko=ko))
-        if code or (secteurs and int(secteurs.group(1))):
+        elif code == 0:  # jamais passé sous silence ; en cas d'échec, le bilan manque
+            lignes.append(t(self.langue, "secteurs", icone="🔵", ko="—"))
+        if ko:
+            lignes.append("💡 " + t(self.langue, "secteurs_conseil",
+                                    nom=t(self.langue, "op_disks")))
+            self.partiel = code == 0  # système de fichiers sain, mais disque à surveiller
+        elif code:
             lignes += gravite.conseil(self.langue, [gravite.SURVEILLER])
         lignes.append(t(self.langue, "rapport"))
-        return code == 0, "\n".join(lignes)
+        return code == 0 and not ko, "\n".join(lignes)
 
     def planifier_chkdsk(self):
         # La réponse attendue dépend de la langue de Windows

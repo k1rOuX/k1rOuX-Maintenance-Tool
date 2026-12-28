@@ -488,6 +488,7 @@ class FenetreDetails(QDialog):
         self.bouton_dossier = boutons[0]
         self.bouton_dossier.setEnabled(False)
         disposition.addLayout(bas)
+        boutons[2].setDefault(True)  # Entrée ferme la fenêtre, sans risque
         # ce que la liste sait déjà s'affiche tout de suite
         connu = {"editeur": e["editeur"],
                  "commande": "" if e["type"] == "store" else e["fichier"]}

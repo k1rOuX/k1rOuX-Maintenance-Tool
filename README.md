@@ -41,7 +41,7 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 
 |Step|Purpose|
 |---|---|
-|Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on|
+|Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on. If the point cannot be created, full maintenance asks before continuing. If the step is unticked, a reminder appears at the start of the log and before DISM or SFC|
 |Disk health|Shows the status of the physical disks; skipped if they were already read since the app opened|
 |Temp cleanup|Deletes temporary files created and last modified more than 24 hours ago|
 |Empty recycle bin|Permanent deletion, after confirmation|
@@ -60,7 +60,9 @@ SFC results are read from Windows' log (`CBS.log`), so they are understood whate
 
 DISM scans the image first and only runs the repair (`RestoreHealth`) if corruption is detected or the scan result is not recognised. Common errors are explained along with their code; the useful DISM and SFC output (last 2,000 characters per command) is included in the saved log.
 
-If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first.
+When an operation fails, the log explains it in a few lines, with a tip. The technical output from Windows only appears in the saved log.
+
+If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first. Bad sectors already known to Windows are reported whatever its language; if the CHKDSK summary is not recognised, “—” is shown.
 
 ### Tools
 
@@ -71,13 +73,13 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
 * **Startup programs**: lists and disables items launched with Windows.
 * **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
-* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted, and can be restored from the window.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted. Backups can be restored from the window, from the most recent to the oldest; an entry recreated in the meantime is never overwritten.
 
 ### Deleting files
 
 * Nothing is ticked by default, and confirmation is required.
 * The recycle bin is selected by default. If you untick it, deletion is **permanent**.
-* System folders are not offered. A large file may still be a document or application data: only tick what you recognise.
+* System folders are not offered, including `Windows.old`, which lets you go back to the previous version of Windows (Windows deletes it by itself 10 days after the upgrade). A large file may still be a document or application data: only tick what you recognise.
 
 ### Startup programs
 
@@ -201,6 +203,10 @@ The publisher's server did not give the size of the download. The update still w
 ### Why does the app offer to turn on System Protection?
 
 Without it, Windows cannot create restore points. It is only turned on if you answer **Yes**, and it reserves space on the Windows drive.
+
+### What happens if the restore point cannot be created?
+
+Full maintenance pauses and asks what to do: continue without it, or cancel before the next steps. **Cancel** is the default choice, and the reason for the failure is in the log. If Windows simply keeps a recent point (by default, it only creates one every 24 hours), maintenance continues without asking.
 
 ## Code layout
 
