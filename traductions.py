@@ -30,7 +30,6 @@ enregistrer~💾 Protokoll speichern~💾 Сохранить журнал~💾 �
 journal~Protokoll~Журнал~日志~ログ~السجل
 grp_nettoyage~Bereinigung~Очистка~清理~クリーンアップ~التنظيف
 grp_reparation~Prüfen und reparieren~Проверка и ремонт~检查与修复~チェックと修復~الفحص والإصلاح
-grp_outils~Werkzeuge~Инструменты~工具~ツール~الأدوات
 annuler~Abbrechen~Отмена~取消~キャンセル~إلغاء
 supprimer~Löschen…~Удалить…~删除…~削除…~حذف…
 mettre_a_jour~Aktualisieren~Обновить~更新~更新~تحديث
@@ -65,9 +64,9 @@ droits~Als Administrator unter Windows starten.~Запустите в Windows о
 aide_fenetre~Abwählen zum Deaktivieren, dann „Übernehmen“. ⚠️: Sicherheit oder Treiber.~Снимите отметку, затем «Применить». ⚠️: защита или драйвер.~取消勾选以禁用，然后点“应用”。⚠️：安全软件或驱动。~外すと無効になります。その後「適用」。⚠️: セキュリティまたはドライバー。~ألغِ التحديد للتعطيل ثم «تطبيق». ⚠️: برنامج حماية أو تعريف.
 recap~Änderungen übernehmen? (☑ aktiv, ☐ inaktiv)~Применить изменения? (☑ вкл., ☐ выкл.)~应用这些更改？（☑ 启用，☐ 禁用）~変更を適用しますか？（☑ 有効、☐ 無効）~تطبيق التغييرات؟ (☑ مفعّل، ☐ معطّل)
 confirmer_defaire~Alles, was Sie hier geändert haben, in den ursprünglichen Zustand zurückversetzen?~Вернуть исходное состояние всего, что вы здесь изменили?~要将您在此更改的所有内容恢复到原始状态吗？~ここで変更したすべての項目を元の状態に戻しますか？~استعادة الحالة الأصلية لكل ما غيّرته هنا؟
-op_chkdsk~CHKDSK~CHKDSK~CHKDSK~CHKDSK~CHKDSK
-op_dism~DISM~DISM~DISM~DISM~DISM
-op_sfc~SFC~SFC~SFC~SFC~SFC
+op_chkdsk~Datenträger prüfen (CHKDSK)~Проверить диск (CHKDSK)~检查磁盘 (CHKDSK)~ディスクを検査 (CHKDSK)~فحص القرص (CHKDSK)
+op_dism~Windows-Abbild prüfen (DISM)~Проверить образ Windows (DISM)~检查 Windows 映像 (DISM)~Windows イメージを検査 (DISM)~فحص صورة Windows (DISM)
+op_sfc~Systemdateien prüfen (SFC)~Проверить системные файлы (SFC)~检查系统文件 (SFC)~システムファイルを検査 (SFC)~فحص ملفات النظام (SFC)
 corbeille_ok~{n} Datei(en) in den Papierkorb verschoben ({taille}), {ko} fehlgeschlagen. Zum Freigeben Papierkorb leeren.~В корзину отправлено файлов: {n} ({taille}), ошибок: {ko}. Очистите корзину, чтобы освободить место.~已将 {n} 个文件移入回收站（{taille}），{ko} 个失败。清空回收站以释放空间。~{n} 個のファイルをごみ箱に移動しました（{taille}）、失敗 {ko} 件。空き容量を増やすにはごみ箱を空にしてください。~تم نقل {n} ملف إلى سلة المحذوفات ({taille})، وفشل {ko}. أفرغ السلة لتحرير المساحة.
 suppr_ok~{n} Datei(en) gelöscht, {taille} freigegeben, {ko} fehlgeschlagen.~Удалено файлов: {n}, освобождено {taille}, ошибок: {ko}.~已删除 {n} 个文件，释放 {taille}，{ko} 个失败。~{n} 個のファイルを削除、{taille} を解放、失敗 {ko} 件。~تم حذف {n} ملف، وتحرير {taille}، وفشل {ko}.
 si_systeme~System~Система~系统~システム~النظام
@@ -172,9 +171,9 @@ op_startup~Programas de inicio~Programas de inicialização~Programmi di avvio~P
 op_repair~🛠 Programar chkdsk /f /r al reiniciar~🛠 Agendar chkdsk /f /r na reinicialização~🛠 Pianifica chkdsk /f /r al riavvio~🛠 Zaplanuj chkdsk /f /r po restarcie~🛠 재시작 시 chkdsk /f /r 예약
 op_upgrade~⬆ Elegir y actualizar…~⬆ Escolher e atualizar…~⬆ Scegli e aggiorna…~⬆ Wybierz i zaktualizuj…~⬆ 선택하여 업데이트…
 op_delete~🗑 Elegir archivos para eliminar…~🗑 Escolher arquivos para excluir…~🗑 Scegli file da eliminare…~🗑 Wybierz pliki do usunięcia…~🗑 삭제할 파일 선택…
-op_chkdsk~CHKDSK~CHKDSK~CHKDSK~CHKDSK~CHKDSK
-op_dism~DISM~DISM~DISM~DISM~DISM
-op_sfc~SFC~SFC~SFC~SFC~SFC
+op_chkdsk~Comprobar el disco (CHKDSK)~Verificar o disco (CHKDSK)~Controlla il disco (CHKDSK)~Sprawdź dysk (CHKDSK)~디스크 검사 (CHKDSK)
+op_dism~Comprobar imagen de Windows (DISM)~Verificar a imagem do Windows (DISM)~Controlla l'immagine di Windows (DISM)~Sprawdź obraz Windows (DISM)~Windows 이미지 검사 (DISM)
+op_sfc~Comprobar archivos del sistema (SFC)~Verificar os arquivos do sistema (SFC)~Controlla i file di sistema (SFC)~Sprawdź pliki systemowe (SFC)~시스템 파일 검사 (SFC)
 titre_upgrade~Actualizaciones~Atualizações~Aggiornamenti~Aktualizacje~업데이트
 complet~🚀 Mantenimiento completo~🚀 Manutenção completa~🚀 Manutenzione completa~🚀 Pełna konserwacja~🚀 전체 유지 관리
 arret~⏹ Detener tras el paso actual~⏹ Parar após a etapa atual~⏹ Ferma dopo il passaggio attuale~⏹ Zatrzymaj po bieżącym kroku~⏹ 현재 단계 후 중지
@@ -197,7 +196,6 @@ etapes~Pasos del mantenimiento completo~Etapas da manutenção completa~Passaggi
 deja~La aplicación ya está abierta.~O aplicativo já está aberto.~L'applicazione è già aperta.~Aplikacja jest już uruchomiona.~프로그램이 이미 실행 중입니다.
 grp_nettoyage~Limpieza~Limpeza~Pulizia~Czyszczenie~정리
 grp_reparation~Verificación y reparación~Verificação e reparo~Verifica e riparazione~Sprawdzanie i naprawa~검사 및 복구
-grp_outils~Herramientas~Ferramentas~Strumenti~Narzędzia~도구
 journal~Registro~Registro~Registro~Dziennik~로그
 enregistrer~💾 Guardar registro~💾 Salvar registro~💾 Salva registro~💾 Zapisz dziennik~💾 로그 저장
 erreur_fichier~No se pudo guardar: {e}~Não foi possível salvar: {e}~Impossibile salvare: {e}~Nie można zapisać: {e}~저장할 수 없습니다: {e}
@@ -371,6 +369,11 @@ for ligne in TABLE_3.strip().splitlines():
 
 TABLE_4 = r"""
 grp_diag~Diagnostic~Diagnostics~Diagnose~Диагностика~诊断~診断~التشخيص~Diagnóstico~Diagnóstico~Diagnostica~Diagnostyka~진단
+grp_logiciels~Logiciels~Software~Software~Программы~软件~ソフトウェア~البرامج~Programas~Programas~Programmi~Programy~소프트웨어
+grp_reseau~Réseau~Network~Netzwerk~Сеть~网络~ネットワーク~الشبكة~Red~Rede~Rete~Sieć~네트워크
+desc_startup~Choisir ce qui se lance avec Windows~Choose what starts with Windows~Wählen, was mit Windows startet~Выбрать, что запускается с Windows~选择随 Windows 启动的程序~Windows と同時に起動するものを選ぶ~اختر ما يبدأ مع Windows~Elegir lo que se inicia con Windows~Escolher o que inicia com o Windows~Scegli cosa si avvia con Windows~Wybierz, co uruchamia się z Windows~Windows와 함께 시작할 항목 선택
+desc_orphans~Restes de logiciels désinstallés~Leftovers from uninstalled software~Reste deinstallierter Programme~Следы удалённых программ~已卸载软件的残留~アンインストール済みソフトの残り~بقايا برامج أزيل تثبيتها~Restos de programas desinstalados~Restos de programas desinstalados~Residui di programmi disinstallati~Pozostałości po usuniętych programach~제거된 프로그램의 흔적
+desc_dnstool~Tester et choisir d'autres serveurs~Test and choose other servers~Andere Server testen und wählen~Проверить и выбрать другие серверы~测试并选择其他服务器~他のサーバーをテストして選択~اختبر خوادم أخرى واختر منها~Probar y elegir otros servidores~Testar e escolher outros servidores~Prova e scegli altri server~Przetestuj i wybierz inne serwery~다른 서버를 테스트하고 선택
 op_events~Erreurs récentes de Windows~Recent Windows errors~Letzte Windows-Fehler~Недавние ошибки Windows~最近的 Windows 错误~最近の Windows エラー~أخطاء Windows الأخيرة~Errores recientes de Windows~Erros recentes do Windows~Errori recenti di Windows~Ostatnie błędy Windows~최근 Windows 오류
 aide_events~Résume les erreurs importantes des 7 derniers jours. Lecture seule.~Summarises important errors from the last 7 days. Read-only.~Fasst wichtige Fehler der letzten 7 Tage zusammen. Nur Lesen.~Сводка важных ошибок за 7 дней. Только чтение.~汇总最近 7 天的重要错误。只读。~過去 7 日間の重要なエラーを要約します。読み取り専用。~يلخص الأخطاء المهمة في آخر 7 أيام. للقراءة فقط.~Resume los errores importantes de los últimos 7 días. Solo lectura.~Resume os erros importantes dos últimos 7 dias. Somente leitura.~Riassume gli errori importanti degli ultimi 7 giorni. Sola lettura.~Podsumowuje ważne błędy z 7 dni. Tylko odczyt.~최근 7일의 주요 오류를 요약합니다. 읽기 전용.
 evt_aucun~Aucune erreur importante ces 7 derniers jours~No important error in the last 7 days~Keine wichtigen Fehler in den letzten 7 Tagen~За 7 дней важных ошибок нет~最近 7 天没有重要错误~過去 7 日間に重要なエラーはありません~لا أخطاء مهمة في آخر 7 أيام~Sin errores importantes en los últimos 7 días~Nenhum erro importante nos últimos 7 dias~Nessun errore importante negli ultimi 7 giorni~Brak ważnych błędów w ostatnich 7 dniach~최근 7일 동안 중요한 오류 없음

@@ -11,6 +11,7 @@ if sys.platform != "win32":
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QSettings, Qt
+from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
@@ -18,6 +19,7 @@ from PyQt5.QtWidgets import (
 
 import demarrage
 import erreurs
+import icones
 import langues
 import main
 import originaux
@@ -355,12 +357,12 @@ class SansPointDeRestauration(unittest.TestCase):
             self.assertEqual(self.par_defaut, ["Annuler"])
         self.assertIs(self.demander(lambda b: b.close()), False)
         self.assertIn("n'a pas pu être créé", self.textes[0])
-        self.assertIn("•  DISM", self.textes[1])
+        self.assertIn("•  Vérifier l'image Windows (DISM)", self.textes[1])
 
     def test_etapes_alignees_a_droite_en_arabe(self):
         with mock.patch.object(Fenetre, "langue", "ar"):
             self.demander(lambda b: b.close())
-        self.assertIn("\u200f•  DISM", self.textes[1])
+        self.assertRegex(self.textes[1], "\u200f•  .*\\(DISM\\)")
 
     def test_continuer_sans_point(self):
         self.assertIs(self.demander(lambda b: next(
@@ -852,6 +854,114 @@ class PointDecoche(unittest.TestCase):
         fenetre.confirmer.return_value = False
         main.MainWindow.lancer(fenetre, ["bin"])
         fenetre.ajouter_log.assert_not_called()
+
+
+class PanneauDeGauche(unittest.TestCase):
+    """Cinq groupes, une icône par bouton, et des textes qui tiennent dans la colonne."""
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.reglages = QSettings(os.path.join(dossier.name, "r.ini"), QSettings.IniFormat)
+        self.addCleanup(main.orienter, "fr")
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        for remplacement in (
+                mock.patch.object(main, "preferences", lambda: self.reglages),
+                mock.patch.object(main, "enregistrer_image", return_value=""),
+                mock.patch.object(main, "redemarrage_en_attente", return_value=False),
+                mock.patch.object(main.VerifPlanification, "start")):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+        main.appliquer_theme("cx")
+
+    def ouvrir(self, langue="fr"):
+        """Vraie fenêtre principale, tous les groupes ouverts, dans la langue voulue."""
+        self.reglages.setValue("langue", langue)
+        main.orienter(langue)
+        fenetre = main.MainWindow()
+        self.addCleanup(fenetre.deleteLater)
+        fenetre.setAttribute(Qt.WA_DontShowOnScreen)
+        fenetre.show()
+        for groupe in fenetre.groupes:
+            fenetre.replier(groupe)
+        application.processEvents()
+        return fenetre
+
+    def test_aucune_fonction_oubliee_ni_en_double(self):
+        rangees = [cle for _, cles in main.GROUPES for cle in cles] + ["restore"]
+        self.assertEqual(len(rangees), len(set(rangees)))
+        attendues = {"clean", "bin", "space", "winsxs", "updates", "startup", "orphans", "net",
+                     "dnstool", "dns", "disks", "events", "drivers", "perf", "memory", "info",
+                     "chkdsk", "dism", "sfc", "restore"}
+        self.assertEqual(set(rangees) - {"battery"}, attendues)
+        # chaque bouton a une icône, et une seule
+        self.assertEqual(set(icones.ICONES) | set(icones.DESSINS), attendues | {"battery"})
+        self.assertFalse(set(icones.ICONES) & set(icones.DESSINS))
+
+    def test_groupes_fermes_a_l_ouverture_meme_avec_d_anciens_reglages(self):
+        self.reglages.setValue("replie/grp_outils", "non")  # groupe disparu en v1.43
+        self.reglages.setValue("replie/grp_diag", "non")
+        fenetre = main.MainWindow()
+        self.addCleanup(fenetre.deleteLater)
+        self.assertEqual({c for c, tuile in fenetre.tuiles.items() if not tuile.isHidden()},
+                         {"restore"})
+
+    def test_boutons_confortables_et_deuxieme_ligne_jamais_vide(self):
+        for cle, tuile in self.ouvrir().tuiles.items():
+            with self.subTest(cle):
+                self.assertGreaterEqual(tuile.height(), 40)  # taille conseillée pour le doigt
+                self.assertTrue(tuile.date.text() and tuile.date.isVisibleTo(tuile))
+
+    def test_textes_entiers_dans_les_12_langues(self):
+        police = QFont("Tahoma", 8)  # celle de l'application sous Windows
+        if QFontInfo(police).family() != "Tahoma":
+            self.skipTest("police Tahoma absente")
+        ancienne = application.font()
+        self.addCleanup(application.setFont, ancienne)
+        application.setFont(police)
+        for langue in main.LANGUES:
+            for cle, tuile in self.ouvrir(langue).tuiles.items():
+                for texte in (tuile.nom, tuile.date):
+                    with self.subTest(langue=langue, cle=cle, texte=texte.text()):
+                        self.assertLessEqual(texte.sizeHint().width(), texte.width())
+
+    def test_date_alignee_sous_le_nom_en_arabe(self):
+        for langue, cote in (("fr", Qt.AlignLeft), ("ar", Qt.AlignRight)):
+            tuile = self.ouvrir(langue).tuiles["clean"]
+            tuile.definir("clean", tuile.nom.text(), "28/12 23:11 ✅")
+            for texte in (tuile.nom, tuile.date):
+                self.assertEqual(texte.alignment(), Qt.AlignAbsolute | Qt.AlignVCenter | cote)
+
+    def test_icones_dessinees_visibles_et_jamais_grisees(self):
+        for cle in icones.DESSINS:
+            with self.subTest(cle):
+                icone = icones.Icone()
+                icone.definir(cle)
+                icone.resize(24, 36)
+                vide = icones.Icone()
+                vide.resize(24, 36)
+                self.assertEqual(icone.text(), "")
+                active = icone.grab().toImage()
+                self.assertNotEqual(active, vide.grab().toImage())
+                icone.setEnabled(False)  # pendant une opération
+                self.assertEqual(icone.grab().toImage(), active)
+
+    def test_icones_dessinees_lisibles_sur_tous_les_themes(self):
+        for theme, couleurs in main.THEMES.items():
+            fond = QColor(couleurs[1])
+            for cle, dessin in icones.DESSINS.items():
+                with self.subTest(theme=theme, cle=cle):
+                    image = QImage(80, 80, QImage.Format_RGB32)
+                    image.fill(fond)
+                    peintre = QPainter(image)
+                    peintre.scale(4, 4)
+                    dessin(peintre)
+                    peintre.end()
+                    points = [image.pixelColor(x, y).name() for x in range(80) for y in range(80)]
+                    dessines = [c for c in points if c != fond.name()]
+                    lisibles = sum(main.perso.contraste(c, fond.name()) >= 1.9 for c in dessines)
+                    self.assertGreater(lisibles, 0.5 * len(dessines))
 
 
 if __name__ == "__main__":

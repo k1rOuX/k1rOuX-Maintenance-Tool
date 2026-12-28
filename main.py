@@ -34,6 +34,7 @@ from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, batterie_prese
 import affichage
 import erreurs
 import extras
+import icones
 import reglages
 import perso
 import serveurs_dns
@@ -62,15 +63,13 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
 }
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
-GROUPES = (("grp_nettoyage", ("clean", "bin", "dns", "winsxs")),
-           ("grp_reparation", ("disks", "chkdsk", "dism", "sfc")),
-           ("grp_diag", ("info", "perf", "net", "events", "drivers")
+GROUPES = (("grp_nettoyage", ("clean", "bin", "space", "winsxs")),
+           ("grp_logiciels", ("updates", "startup", "orphans")),
+           ("grp_reseau", ("net", "dnstool", "dns")),
+           ("grp_diag", ("disks", "events", "drivers", "perf", "memory")
             # la tuile n'existe que sur un PC qui a une batterie
-            + (("battery",) if batterie_presente() else ()) + ("memory",)),
-    ("grp_outils", ("space", "updates", "startup", "orphans", "dnstool")))
-ICONES = {"perf": "🏁", "memory": "🧠", "battery": "🔋", "events": "🚨", "drivers": "🔌", "net": "📡", "clean": "🧹", "bin": "🗑", "dns": "🌐", "disks": "💽", "restore": "🛟",
-          "chkdsk": "🔍", "dism": "🧩", "winsxs": "📦", "sfc": "🛡", "info": "💻", "space": "📊",
-          "updates": "🔄", "startup": "⚡", "orphans": "🧾", "dnstool": "🔀"}
+            + (("battery",) if batterie_presente() else ()) + ("info",)),
+           ("grp_reparation", ("chkdsk", "dism", "sfc")))
 
 
 class Roue(QWidget):
@@ -147,24 +146,34 @@ class Roue(QWidget):
 
 
 class Tuile(QPushButton):
-    """Bouton à deux lignes : nom, puis dernière exécution en petit."""
+    """Bouton : icône, puis nom et, en petit, dernière exécution ou courte description."""
 
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(48)
-        disposition = QVBoxLayout(self)
-        disposition.setContentsMargins(10, 4, 10, 4)
-        disposition.setSpacing(0)
-        self.nom, self.date = QLabel(), QLabel()
+        self.setMinimumHeight(42)  # au moins 40 : confortable au doigt
+        disposition = QHBoxLayout(self)
+        disposition.setContentsMargins(10, 3, 10, 3)
+        disposition.setSpacing(8)
+        self.icone, self.nom, self.date = icones.Icone(), QLabel(), QLabel()
         self.date.setObjectName("discret")
+        textes = QVBoxLayout()
+        textes.setSpacing(0)
+        disposition.addWidget(self.icone)
+        disposition.addLayout(textes, 1)
         for label in (self.nom, self.date):
+            textes.addWidget(label)
+        for label in (self.icone, self.nom, self.date):
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
-            disposition.addWidget(label)
 
-    def definir(self, nom, date=""):
+    def definir(self, cle, nom, date=""):
+        self.icone.definir(cle)
         self.nom.setText(nom)
         self.date.setText(date)
         self.date.setVisible(bool(date))
+        # Qt place une date d'après ses chiffres : en arabe, elle partirait à l'opposé du nom
+        cote = Qt.AlignRight if QApplication.layoutDirection() == Qt.RightToLeft else Qt.AlignLeft
+        for label in (self.nom, self.date):
+            label.setAlignment(Qt.AlignAbsolute | Qt.AlignVCenter | cote)
 
 
 class Pastille(QPushButton):
@@ -426,6 +435,7 @@ def appliquer_theme(theme):
         "QLabel { background:transparent; }"
         f"QLabel#titreJournal {{ color:{discret}; font-weight:bold; }}"
         f"QLabel#discret {{ color:{discret}; font-size:8pt; }}"
+        "QLabel#icone { font-size:12pt; }"
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
         "QLabel#bandeau { padding:0 14px; }"
         f"QTextEdit, QProgressBar, QMenu, QTreeWidget, QListWidget, QHeaderView::section, QToolTip"
@@ -809,7 +819,7 @@ class MainWindow(QMainWindow):
         contenu.setMinimumWidth(1)
         liste = QVBoxLayout(contenu)
         liste.setContentsMargins(0, 0, 4, 0)
-        liste.setSpacing(6)
+        liste.setSpacing(4)
         self.boutons, self.tuiles, self.titres = [complet], {}, {}
         self.groupes = {}
         # hors de la liste : toujours visible, c'est le premier geste conseillé
@@ -1162,14 +1172,14 @@ class MainWindow(QMainWindow):
     def traduire(self):
         self.boutons[0].setText(t(self.langue, "complet"))
         for cle, tuile in self.tuiles.items():
-            nom = f"{ICONES[cle]}  {t(self.langue, 'op_' + cle)}"
+            nom = t(self.langue, "op_" + cle)
             if cle in ("startup", "orphans", "dnstool"):  # fenêtres à part, sans date
                 if cle != "startup":
                     tuile.setToolTip(t(self.langue, "aide_" + cle))
-                tuile.definir(nom)
+                tuile.definir(cle, nom, t(self.langue, "desc_" + cle))
             else:
                 tuile.setToolTip(t(self.langue, "aide_" + cle))
-                tuile.definir(nom, preferences().value(f"dernier/{cle}", "—"))
+                tuile.definir(cle, nom, preferences().value(f"dernier/{cle}", "—"))
         for groupe, titre in self.titres.items():
             fleche = "▸" if preferences().value(f"replie/{groupe}", "non") == "oui" else "▾"
             titre.setText(f"{fleche}  {t(self.langue, groupe).upper()}")
