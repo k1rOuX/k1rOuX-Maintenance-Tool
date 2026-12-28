@@ -1,4 +1,5 @@
 """Tests de l'affichage : échelle de Windows, petits écrans, listes à cocher au doigt."""
+import math
 import os
 import subprocess
 import sys
@@ -15,8 +16,7 @@ from PyQt5.QtCore import QEvent, QPoint, QSettings, Qt
 from PyQt5.QtGui import QHelpEvent, QTextCursor
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QToolTip,
-    QWidget)
+    QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QWidget)
 
 import affichage
 import core
@@ -141,7 +141,7 @@ class FenetresAColonnes(unittest.TestCase):
     def setUp(self):
         self.addCleanup(application.setStyleSheet, application.styleSheet())
         self.addCleanup(application.setPalette, application.palette())
-        for remplacement in (mock.patch.object(main, "image_coche", return_value=""),
+        for remplacement in (mock.patch.object(main, "enregistrer_image", return_value=""),
                              mock.patch.object(demarrage.Analyse, "start"),
                              mock.patch.object(orphelins.Analyse, "start"),
                              mock.patch.object(orphelins, "prochaine_sauvegarde",
@@ -341,15 +341,22 @@ class JournalLisible(unittest.TestCase):
         journal, chemin = fenetre.journal, self.FICHIERS[2][1]
         bloc = self.lignes(journal)[4]
         self.assertIn("…", bloc.text())
-        # info-bulle
+        # info-bulle : attachée au chemin, elle disparaît dès que la souris le quitte
         curseur = QTextCursor(bloc)
         curseur.movePosition(QTextCursor.EndOfBlock)
         curseur.movePosition(QTextCursor.PreviousCharacter, QTextCursor.MoveAnchor, 3)
         point = journal.cursorRect(curseur).center()
-        application.sendEvent(journal.viewport(), QHelpEvent(
-            QEvent.ToolTip, point, journal.viewport().mapToGlobal(point)))
-        self.assertEqual(QToolTip.text(), chemin)
-        QToolTip.hideText()
+        dessous = point + QPoint(0, journal.fontMetrics().lineSpacing())
+        a_droite = QPoint(journal.viewport().width() - 2, point.y())
+        with mock.patch.object(affichage, "QToolTip") as bulle:
+            for endroit in (point, a_droite):
+                application.sendEvent(journal.viewport(), QHelpEvent(
+                    QEvent.ToolTip, endroit, journal.viewport().mapToGlobal(endroit)))
+        _, texte, _, zone = bulle.showText.call_args.args
+        self.assertEqual(texte, chemin)
+        self.assertEqual([zone.contains(p) for p in (point, point - QPoint(40, 0), dessous,
+                                                     a_droite)], [True, True, False, False])
+        self.assertEqual((bulle.showText.call_count, bulle.hideText.call_count), (1, 1))
         # copie d'une seule ligne, puis d'une partie sans les points de suspension
         curseur.setPosition(bloc.position())
         curseur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
@@ -406,7 +413,7 @@ class MenuReglages(unittest.TestCase):
         self.addCleanup(application.setPalette, application.palette())
         for remplacement in (mock.patch.object(main, "preferences", lambda: reglages),
                              mock.patch.object(main.VerifPlanification, "start"),
-                             mock.patch.object(main, "image_coche", return_value="")):
+                             mock.patch.dict(os.environ, LOCALAPPDATA=dossier.name)):
             remplacement.start()
             self.addCleanup(remplacement.stop)
         self.fenetre = main.MainWindow()
@@ -440,6 +447,27 @@ class MenuReglages(unittest.TestCase):
                     for action in (choisie, autre):
                         self.assertGreater(
                             self.points(menu, action, inverse, designee=action), 10)
+
+    def test_rond_lisse(self):
+        """Celui de Qt, trop fin, paraissait pixelisé : son contour pâlissait par endroits."""
+        main.appliquer_theme("cx")
+        _, zone, _, discret, *_ = main.THEMES["cx"]
+        for menu in (self.fenetre.sous_menus["theme"], self.fenetre.sous_menus["langue"]):
+            menu.ensurePolished()
+            menu.resize(menu.sizeHint())
+            action = next(a for a in menu.actions() if not a.isChecked())
+            ligne = menu.actionGeometry(action)
+            image = menu.grab(ligne).toImage()
+            echelle = image.devicePixelRatio()
+            vert, fond = main.QColor(discret).green(), main.QColor(zone).green()
+            traits = []
+            for angle in range(0, 360, 10):
+                x, y = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+                traits.append(max(
+                    (image.pixelColor(int((16 + x * rayon / 10) * echelle),
+                                      int((ligne.height() / 2 + y * rayon / 10) * echelle)).green()
+                     - fond) / (vert - fond) for rayon in range(60, 86)))
+            self.assertGreater(min(traits), 0.6, menu.title())
 
     def test_un_appui_coche_sans_fermer(self):
         etapes, action = self.fenetre.menu_etapes, self.fenetre.actions_etapes["sfc"]
@@ -504,7 +532,7 @@ class ListeACocher(unittest.TestCase):
             return self.liste.viewport().grab(self.zone(1)).toImage()
 
         actif = self.grisee.flags() | Qt.ItemIsEnabled
-        with mock.patch.object(main, "image_coche", return_value=""):
+        with mock.patch.object(main, "enregistrer_image", return_value=""):
             for theme in main.THEMES:
                 main.appliquer_theme(theme)
                 self.grisee.setFlags(actif & ~Qt.ItemIsEnabled)

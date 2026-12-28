@@ -358,11 +358,17 @@ def orienter(langue):
         Qt.RightToLeft if langue == "ar" else Qt.LeftToRight)
 
 
-def image_coche(accent):
-    """Dessine la coche blanche (une feuille de style exige une image)."""
+def enregistrer_image(nom, image):
+    """Une feuille de style exige une image dans un fichier."""
     dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
     os.makedirs(dossier, exist_ok=True)
-    chemin = os.path.join(dossier, f"coche_{accent[1:]}.png")
+    chemin = os.path.join(dossier, nom)
+    image.save(chemin)
+    return chemin.replace("\\", "/")  # url() attend des barres obliques
+
+
+def image_coche(accent):
+    """Dessine la coche blanche."""
     image = affichage.image_nette(14, 14)
     image.fill(QColor(accent))
     pinceau = QPainter(image)
@@ -371,8 +377,21 @@ def image_coche(accent):
     pinceau.drawLine(3, 7, 6, 10)
     pinceau.drawLine(6, 10, 11, 3)
     pinceau.end()
-    image.save(chemin)
-    return chemin.replace("\\", "/")  # url() attend des barres obliques
+    return enregistrer_image(f"coche_{accent[1:]}.png", image)
+
+
+def image_rond(contour, fond, epaisseur=1.4):
+    """Dessine le rond d'un choix unique : celui de Qt, trop fin, paraît pixelisé."""
+    image = affichage.image_nette(16, 16)
+    image.fill(Qt.transparent)
+    pinceau = QPainter(image)
+    pinceau.setRenderHint(QPainter.Antialiasing)
+    pinceau.setPen(QPen(QColor(contour), epaisseur))
+    pinceau.setBrush(QColor(fond))
+    pinceau.drawEllipse(QPointF(8, 8), 7.8 - epaisseur / 2, 7.8 - epaisseur / 2)
+    pinceau.end()
+    genre = "plein" if epaisseur > 2 else "vide"
+    return enregistrer_image(f"rond_{genre}_{contour[1:]}_{fond[1:]}.png", image)
 
 
 def theme_windows():
@@ -421,17 +440,22 @@ def appliquer_theme(theme):
         f"QMenu::item:selected {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
         f"QMenu::indicator {{ left:8px; width:14px; height:14px; border:1px solid {discret};"
         f" border-radius:3px; background:{fond}; }}"
-        "QMenu::indicator:exclusive { border-radius:8px; }"
         f"QMenu::indicator:disabled {{ border-color:{bord}; }}"
         "QMenu::indicator:non-exclusive:checked"
         f' {{ border-color:{accent}; image:url("{image_coche(accent)}"); }}'
-        f"QMenu::indicator:exclusive:checked {{ width:8px; height:8px; border:4px solid {accent};"
-        f" background:{perso.texte_sur(accent)}; }}"
         # sur la ligne désignée, de la même couleur que la case cochée
         "QMenu::indicator:selected, QMenu::indicator:non-exclusive:checked:selected"
         f" {{ border-color:{perso.texte_sur(accent)}; }}"
+        "QMenu::indicator:exclusive, QRadioButton::indicator"
+        " { width:16px; height:16px; border:none; background:transparent;"
+        f' image:url("{image_rond(discret, fond)}"); }}'
+        "QMenu::indicator:exclusive:selected"
+        f' {{ image:url("{image_rond(perso.texte_sur(accent), fond)}"); }}'
+        f'QRadioButton::indicator:disabled {{ image:url("{image_rond(bord, fond)}"); }}'
+        "QMenu::indicator:exclusive:checked, QRadioButton::indicator:checked"
+        f' {{ image:url("{image_rond(accent, perso.texte_sur(accent), 4.4)}"); }}'
         "QMenu::indicator:exclusive:checked:selected"
-        f" {{ border-color:{perso.texte_sur(accent)}; background:{accent}; }}"
+        f' {{ image:url("{image_rond(perso.texte_sur(accent), accent, 4.4)}"); }}'
         f"QPushButton {{ background:{zone}; border:1px solid {bord};"
         " border-radius:6px; padding:7px 14px; }"
         f"QPushButton:hover {{ border-color:{accent}; }}"
@@ -467,10 +491,6 @@ def appliquer_theme(theme):
         # sur la ligne sélectionnée, de la même couleur que la case cochée
         "QListWidget::indicator:selected, QTreeWidget::indicator:selected"
         f" {{ border-color:{perso.texte_sur(accent)}; }}"
-        f"QRadioButton::indicator {{ width:14px; height:14px; border:1px solid {discret};"
-        f" border-radius:8px; background:{fond}; }}"
-        f"QRadioButton::indicator:checked {{ width:8px; height:8px; border:4px solid {accent};"
-        f" background:{perso.texte_sur(accent)}; }}"
         # lignes assez hautes pour le doigt, les mêmes dans toutes les fenêtres
         "QListWidget::item, QTreeWidget::item { padding:6px 2px; }"
         "QHeaderView::section { padding:3px 4px; }"  # titres alignés sur leur colonne

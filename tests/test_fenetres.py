@@ -373,7 +373,7 @@ class BoutonParDefaut(unittest.TestCase):
     def test_couleur_du_theme(self):
         self.addCleanup(application.setStyleSheet, application.styleSheet())
         self.addCleanup(application.setPalette, application.palette())
-        with mock.patch.object(main, "image_coche", return_value=""):
+        with mock.patch.object(main, "enregistrer_image", return_value=""):
             for theme, couleurs in main.THEMES.items():
                 main.appliquer_theme(theme)
                 dialogue, (oui, non) = self.fenetre()

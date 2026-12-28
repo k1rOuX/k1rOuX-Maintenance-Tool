@@ -6,7 +6,8 @@ from PyQt5.QtGui import (
     QGuiApplication, QIcon, QPainter, QPixmap, QTextCharFormat, QTextCursor, QTextDocument,
     QTextDocumentFragment, QTextFormat)
 from PyQt5.QtWidgets import (
-    QApplication, QListWidget, QMenu, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit)
+    QApplication, QListWidget, QMenu, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit,
+    QToolTip)
 
 
 def suivre_echelle():
@@ -147,6 +148,26 @@ class Journal(QTextEdit):
         super().resizeEvent(evenement)
         if evenement.size().width() != evenement.oldSize().width():
             self.abreger_chemins()
+
+    def viewportEvent(self, evenement):
+        if evenement.type() != QEvent.ToolTip:
+            return super().viewportEvent(evenement)
+        curseur = self.cursorForPosition(evenement.pos())
+        curseur.movePosition(QTextCursor.EndOfBlock)
+        chemin, zone = curseur.charFormat().toolTip(), QRect()
+        if chemin:
+            fin = self.cursorRect(curseur)
+            curseur.setPosition(curseur.block().position()
+                                + AVANT_CHEMIN.match(curseur.block().text()).end())
+            zone = self.cursorRect(curseur).united(fin)
+            if fin.top() > zone.top():  # chemin sur plusieurs lignes
+                zone.setRight(self.viewport().width())
+        if zone.contains(evenement.pos()):
+            # la zone : l'info-bulle disparaît dès que la souris quitte le chemin
+            QToolTip.showText(evenement.globalPos(), chemin, self.viewport(), zone)
+        else:
+            QToolTip.hideText()
+        return True
 
     def abreger_chemins(self):
         bloc = self.document().begin()
