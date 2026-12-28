@@ -1798,6 +1798,52 @@ class ChangementDNS(unittest.TestCase):
         self.assertTrue(self.coeur.dns_restaurable)
         self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["192.0.2.1"])
 
+    def test_reglage_en_place_relu_dans_windows(self):
+        """Réussite, retour en arrière et restauration : même présentation que « DNS actuels »."""
+        self.muets = {"9.9.9.9"}
+        lu = {"v4": ["1.1.1.1", "9.9.9.9"], "v6": [], "fixe4": "1.1.1.1,9.9.9.9"}
+        regler = self.coeur._regler_dns
+        self.coeur._regler_dns = lambda *a: (regler(*a), setattr(self, "config", lu))[0]
+        self.coeur.selection = {"id": "google", "ipv6": False}
+        attendu = ["Vos DNS actuels (carte « Ethernet », réglage manuel) :",
+                   "✅ DNS configuré 1.1.1.1 : 12 ms",
+                   core.t("fr", "net_serveur_muet", icone="⚠️", hote="9.9.9.9")]
+        for resolution, action in ((True, self.coeur.dns_apply), (True, self.coeur.dns_restore),
+                                   (False, self.coeur.dns_apply)):
+            self.scripts.clear()
+            self.resolution = resolution
+            succes, message = action()
+            self.assertEqual(succes, resolution)
+            self.assertEqual(message.split("\n")[-3:], attendu)
+            self.assertNotIn("8.8.8.8", message)  # demandée, mais Windows ne la rend pas
+        lu.update(v4=["192.168.1.1"], fixe4="")
+        self.assertIn("réglage automatique) :\n✅ DNS configuré 192.168.1.1", self.coeur.dns_restore()[1])
+
+    def test_relecture_impossible_le_changement_reste_reussi(self):
+        self.coeur.selection = {"id": "google", "ipv6": False}
+        lire = self.coeur._config_dns
+        for panne in (None, erreurs.SansReponse(5), OSError("x")):
+            lectures = [lire(), panne]
+            with patch.object(self.coeur, "_config_dns", side_effect=lectures):
+                succes, message = self.coeur.dns_apply()
+            self.assertTrue(succes)
+            self.assertEqual(message.split("\n"), ["DNS changé : Google.",
+                                                   "La résolution des noms fonctionne."])
+
+    def test_couleur_du_resultat_dans_toutes_les_langues(self):
+        for langue in ["fr", "en", *langues.AUTRES]:
+            self.coeur.langue = langue
+            for cle, role in tableau.RESULTATS.items():
+                texte = (core.par_phrases(langues.t(langue, cle, nom="Quad9 (9.9.9.9)")) if role == "ok"
+                         else self.coeur._echec_dns(cle))
+                for rang, ligne in enumerate(texte.split("\n")):
+                    if rang and role != "ok":
+                        self.assertTrue(ligne.startswith("💡 "), (langue, ligne))
+                    else:
+                        self.assertEqual(tableau.role_conseil(langue, ligne), "conseil_" + role, langue)
+            for autre in ("DNS", langues.t(langue, "net_serveur", icone="✅", hote="1.1.1.1", ms=5)):
+                self.assertEqual(tableau.role_conseil(langue, autre), "")
+
     def test_retour_impossible_le_bouton_reste(self):
         self.coeur._regler_dns = lambda *_: (False, False)
         self.coeur.selection = {"id": "google", "ipv6": False}

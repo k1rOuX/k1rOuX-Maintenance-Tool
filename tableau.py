@@ -1,6 +1,8 @@
 """Tableau de bord compact : état résumé par quatre pastilles (logique sans interface)."""
+import re
+
 import gravite
-from langues import t
+from langues import par_phrases, t
 
 # ordre d'affichage, de gauche à droite (clés des opérations lancées au clic)
 CASES = ("disks", "space", "events", "drivers")
@@ -39,6 +41,9 @@ CONSEILS = {"space_resume": "ok",
             "disque_conseil_absent": "info", "disque_conseil_surveiller": "alerte",
             "disque_conseil_materiel": "alerte", "disque_conseil_secteur": "erreur",
             "disque_conseil_fichiers": "erreur"}
+# résultat d'un changement de DNS, écrit phrase par phrase
+RESULTATS = {"dns_change_ok": "ok", "dns_restaures": "ok", "dns_echec": "alerte",
+             "dns_echec_total": "erreur", "dns_restaurer_ko": "erreur"}
 
 
 def role_conseil(langue, ligne):
@@ -46,6 +51,10 @@ def role_conseil(langue, ligne):
     for cle, role in CONSEILS.items():
         if ligne.strip() == t(langue, cle):
             return "conseil_" + role
+    for cle, role in RESULTATS.items():
+        for phrase in par_phrases(t(langue, cle, nom="{nom}")).split("\n"):
+            if re.fullmatch(re.escape(phrase).replace(re.escape("{nom}"), ".+"), ligne.strip()):
+                return "conseil_" + role
     return ""
 
 

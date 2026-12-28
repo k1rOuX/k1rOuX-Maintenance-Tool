@@ -1,5 +1,7 @@
 """Textes de l'application en français et en anglais."""
 
+import re
+
 # clé : (français, anglais)
 from traductions import AUTRES, NOUVEAUX
 
@@ -187,6 +189,11 @@ def lisible(langue, texte):
 
 # langues qui écrivent « 1,5 » et non « 1.5 »
 VIRGULE = {"fr", "de", "ru", "es", "pt", "it", "pl"}
+
+
+def par_phrases(texte):
+    """Une phrase par ligne : un renvoi automatique perdrait le retrait du journal."""
+    return re.sub(r"(?<=[.;]) (?=\S)|(?<=[。；])(?=\S)", "\n", texte)
 
 
 def nombre(langue, valeur, decimales=1):

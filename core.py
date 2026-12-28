@@ -23,7 +23,7 @@ from xml.etree import ElementTree
 
 from diagnostic import DELAI_LECTURE, Diagnostic, dossiers_temp, est_ancien
 from erreurs import SansReponse, phrase_utile
-from langues import t, lisible, nombre
+from langues import par_phrases, t, lisible, nombre
 import memoire
 import originaux
 import serveurs_dns
@@ -367,11 +367,6 @@ def vers_corbeille(chemin):
                           fFlags=0x40 | 0x10 | 0x4000)
     if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) or op.fAnyOperationsAborted:
         raise OSError("corbeille")
-
-
-def par_phrases(texte):
-    """Une phrase par ligne : un renvoi automatique perdrait le retrait du journal."""
-    return re.sub(r"(?<=[.;]) (?=\S)|(?<=[。；])(?=\S)", "\n", texte)
 
 
 def resume_reseau(box, internet, dns):
@@ -1111,21 +1106,40 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
                    else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
             lignes = [par_phrases(t(self.langue, "dns_change_ok", nom=nom))]
-            lignes += [lisible(self.langue, a.split("%")[0]) for a in adresses]
             if config["fixe6"] and not config["v6"] and choix != "auto":
                 lignes.append(par_phrases(t(self.langue, "dns_v6_inactif")))
-            return True, "\n".join(lignes + avis)
+            return True, "\n".join(lignes + self._dns_en_place(resolu) + avis)
         anciennes = config["fixe4"] + config["fixe6"]
-        retour, _ = self._regler_dns(config["guid"], anciennes, True)
+        retour, resolu = self._regler_dns(config["guid"], anciennes, True)
         if retour:  # le réglage d'avant est de nouveau en place
             serveurs_dns.noter_applique(config["guid"], anciennes)
             self.dns_restaurable = serveurs_dns.a_restaurer()
         cle = "dns_echec" if retour else "dns_echec_total"
-        return False, "\n".join([par_phrases(t(self.langue, cle))] + avis)
+        return False, "\n".join([self._echec_dns(cle)] + self._dns_en_place(resolu) + avis)
+
+    def _echec_dns(self, cle):
+        """Ce qui n'a pas marché, puis le conseil s'il y en a un."""
+        return par_phrases(t(self.langue, cle)).replace("\n", "\n💡 ")
+
+    def _dns_en_place(self, resolu):
+        """Réglage relu dans Windows après un changement, chaque serveur testé : présenté
+        comme « Vos DNS actuels ». Illisible, il n'est pas affiché : rien n'est supposé."""
+        self.progress(85)
+        try:
+            config = self._config_dns()
+            analyse = config and serveurs_dns.analyser(config, serveurs_dns.pays())
+        except (OSError, SansReponse):  # le changement, lui, est déjà fait
+            return []
+        # muet alors que Windows trouve les sites : seul le test direct est bloqué
+        serveurs = analyse and self._lignes_dns(analyse, "⚠️" if resolu else "❌")
+        if not serveurs:
+            return []
+        mode = t(self.langue, "dns_manuel" if config["fixe4"] or config["fixe6"] else "dns_auto")
+        return [t(self.langue, "dns_actuels_ok", carte=config["carte"], mode=mode)] + serveurs
 
     def dns_restore(self):
         """Remet les DNS tels qu'ils étaient avant le premier changement."""
-        rates = 0
+        rates, resolu = 0, False
         try:
             reglages = serveurs_dns.sauvegardes()
         except originaux.Abimes:
@@ -1134,7 +1148,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         for guid, reglage in reglages.items():
             try:
                 adresses = reglage["fixe4"] + reglage["fixe6"]
-                regle, _ = self._regler_dns(guid, adresses, True)
+                regle, resolu = self._regler_dns(guid, adresses, True)
             except (ValueError, KeyError, TypeError):
                 regle = False
             if regle:
@@ -1143,8 +1157,9 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                 rates += 1
         self.dns_restaurable = bool(rates)
         if rates:
-            return False, par_phrases(t(self.langue, "dns_restaurer_ko"))
-        return True, t(self.langue, "dns_restaures")
+            return False, "\n".join([self._echec_dns("dns_restaurer_ko")]
+                                    + self._dns_en_place(resolu))
+        return True, "\n".join([t(self.langue, "dns_restaures")] + self._dns_en_place(resolu))
 
     def _lecteurs(self):
         """Plusieurs lectures à la fois sur SSD ; une seule sur disque mécanique."""
