@@ -597,12 +597,15 @@ class Version131(unittest.TestCase):
         for sortie, cle, succes in (("POINT|4|5", "point_cree", True),
                                     ("POINT||1", "point_cree", True),
                                     ("POINT|5|5", "point_existant", False),
-                                    ("POINT||", "point_existant", False),
+                                    ("POINT||", "point_aucun", False),
+                                    ("POINT|5|", "point_aucun", False),
                                     ("POINT|?|?", "point_ok", True)):
             coeur = self.coeur()
             with mock.patch.object(coeur, "_executer", return_value=(0, sortie)):
                 self.assertEqual(coeur.create_restore_point(),
                                  (succes, langues.t("fr", cle)), sortie)
+            # seul un point récent, gardé par Windows, dispense de poser la question
+            self.assertEqual(coeur.partiel, cle == "point_existant", sortie)
 
     def test_winget_absent(self):
         for methode in ("check_updates", "update_all"):

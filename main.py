@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -507,6 +508,7 @@ class Worker(QThread):
     detail = pyqtSignal(str, str, str, str)
     pastille = pyqtSignal(str, object)
     maj_etat = pyqtSignal(object)
+    sans_point = pyqtSignal(list)
 
     def __init__(self, cles, langue, selection=None):
         super().__init__()
@@ -523,6 +525,8 @@ class Worker(QThread):
         self.activer_protection = False
         self.fichiers = None
         self.categories = None
+        self.continuer, self.repondu = False, threading.Event()
+        self.abandon = False  # arrêt choisi faute de point de restauration
 
     @staticmethod
     def bloquer_veille(actif):
@@ -591,6 +595,20 @@ class Worker(QThread):
                 self.dns = cores[cle].dns
                 self.dns_restaurable = cores[cle].dns_restaurable
 
+    def repondre(self, continuer):
+        """Appelée par la fenêtre : libère la maintenance, suspendue par sa question."""
+        self.continuer = continuer
+        self.repondu.set()
+
+    def poursuivre(self, restantes):
+        """Point de restauration en échec : attend la réponse avant toute autre étape."""
+        self.sans_point.emit(restantes)
+        self.repondu.wait()
+        self.abandon = not self.continuer
+        self.log.emit("🔵 " + t(self.langue, "sans_point_suite" if self.continuer
+                               else "sans_point_annule"))
+        return self.continuer
+
     def run(self):
         resultats = []
         if len(self.cles) > 1 and LECTURES.issuperset(self.cles):
@@ -603,7 +621,7 @@ class Worker(QThread):
         core.selection = self.selection
         core.activer_protection = self.activer_protection
         core.suivi = self.maj_etat.emit
-        for cle in self.cles:
+        for rang, cle in enumerate(self.cles, 1):
             if self.isInterruptionRequested():
                 break
             libelle = self.titre(cle)
@@ -637,6 +655,11 @@ class Worker(QThread):
                 self.fichiers = core.gros_fichiers
             if succes:
                 self.progress.emit(100)
+            # None : Windows garde un point récent, rien à demander
+            if (cle == "restore" and succes is False and MAINTENANCE & set(self.cles[rang:])
+                    and not self.isInterruptionRequested()
+                    and not self.poursuivre(self.cles[rang:])):
+                break
         self.bilan.emit(resultats)
 
 
@@ -1339,6 +1362,7 @@ class MainWindow(QMainWindow):
         self.worker.etape.connect(self.ajouter_titre)
         self.worker.progress.connect(self.avancement)
         self.worker.maj_etat.connect(self.suivre_maj)
+        self.worker.sans_point.connect(self.demander_sans_point)
         self.etat_maj = None
         self.segments.hide()
         self.barre.show()
@@ -1357,6 +1381,30 @@ class MainWindow(QMainWindow):
         if avis:
             texte = t(self.langue, avis) + "\n\n" + texte
         return oui_non(self, self.windowTitle(), texte, self.langue)
+
+    def demander_sans_point(self, restantes):
+        """La maintenance attend : une réponse est toujours rendue, « Annuler » par défaut."""
+        continuer, debut = False, time.monotonic()
+        try:
+            self.minuterie.stop()
+            self.statut.setText(t(self.langue, "sans_point_attente"))
+            if QApplication.activeWindow() is None:  # application en arrière-plan
+                QApplication.alert(self)
+                if self.action_notif.isChecked():
+                    self.signaler(t(self.langue, "sans_point_titre"),
+                                  t(self.langue, "sans_point_attente"))
+            # en arabe, une marque invisible aligne aussi à droite « DISM » ou « SFC »
+            puce = "\u200f•  " if self.langue == "ar" else "•  "
+            etapes = "\n".join(puce + t(self.langue, "op_" + cle) for cle in restantes)
+            continuer = oui_non(
+                self, self.windowTitle(), t(self.langue, "sans_point_titre"), self.langue,
+                detail="\n\n".join((t(self.langue, "sans_point_detail"),
+                                    t(self.langue, "sans_point_etapes") + "\n" + etapes,
+                                    t(self.langue, "sans_point_note"))),
+                oui="sans_point_continuer", non="annuler")
+        finally:
+            self.debut += time.monotonic() - debut  # l'attente ne compte pas dans la durée
+            self.worker.repondre(continuer)
 
     def choisir_duree_memoire(self):
         """Durée du test de mémoire en minutes, ou None si annulé."""
@@ -1845,6 +1893,8 @@ class MainWindow(QMainWindow):
             # après la fin du thread, pour que l'interface soit réactivée
             QTimer.singleShot(200, self.enregistrer_rapport)
             return
+        if self.worker.abandon:
+            return  # l'utilisateur vient de choisir l'arrêt
         longue = (LONGUES & set(self.worker.cles)
                   or time.monotonic() - self.debut > 60)
         if not (longue and self.action_notif.isChecked()):

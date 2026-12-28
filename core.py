@@ -1410,6 +1410,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         avant, apres = numeros.groups()
         if apres and apres != avant:
             return True, t(self.langue, "point_cree")
+        if not apres:  # rien de créé et aucun point dans la liste : un vrai échec
+            return False, t(self.langue, "point_aucun")
         self.partiel = True
         return False, t(self.langue, "point_existant")
 
