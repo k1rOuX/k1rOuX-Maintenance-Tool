@@ -449,7 +449,9 @@ def appliquer_theme(theme):
         f" border-radius:8px; background:{fond}; }}"
         f"QRadioButton::indicator:checked {{ width:8px; height:8px; border:4px solid {accent};"
         f" background:{perso.texte_sur(accent)}; }}"
-        "QListWidget::item { padding:6px 2px; }"  # assez haute pour le doigt
+        # lignes assez hautes pour le doigt, les mêmes dans toutes les fenêtres
+        "QListWidget::item, QTreeWidget::item { padding:6px 2px; }"
+        "QHeaderView::section { padding:3px 4px; }"  # titres alignés sur leur colonne
         # un élément qu'on ne peut pas cocher se voit : la flèche du clavier le saute
         f"QListWidget::item:disabled {{ color:{discret}; }}"
         f"QListWidget::indicator:disabled {{ border-color:{bord}; }}"

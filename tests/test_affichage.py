@@ -16,7 +16,9 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QDialog, QListWidgetItem, QScrollArea, QWidget
 
 import affichage
+import demarrage
 import main
+import orphelins
 
 application = QApplication.instance() or QApplication([])
 
@@ -125,6 +127,64 @@ class FenetrePrincipale(unittest.TestCase):
             self.assertFalse(self.ouvrir().taille_retrouvee)
         with mock.patch.object(affichage, "echelle", return_value=1.0):
             self.assertTrue(self.ouvrir().taille_retrouvee)
+
+
+class FenetresAColonnes(unittest.TestCase):
+    """Mêmes lignes que dans les listes à cocher, mais seule la case coche : le clic sur le
+    texte sélectionne la ligne, pour « Détails »."""
+
+    def setUp(self):
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        for remplacement in (mock.patch.object(main, "image_coche", return_value=""),
+                             mock.patch.object(demarrage.Analyse, "start"),
+                             mock.patch.object(orphelins.Analyse, "start"),
+                             mock.patch.object(orphelins, "prochaine_sauvegarde",
+                                               return_value=None)):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+        main.appliquer_theme("cx")
+        self.parent = QWidget()
+        self.addCleanup(self.parent.deleteLater)
+
+    def ouvrir(self, fenetre, elements, message):
+        fenetre.remplir(elements, message)
+        fenetre.show()
+        self.addCleanup(fenetre.deleteLater)
+        application.processEvents()
+        return fenetre
+
+    def fenetres(self):
+        programme = {"id": "a", "nom": "Exemple", "type": "approuve", "editeur": "Éditeur",
+                     "fichier": "a.exe", "actif": True, "microsoft": False}
+        entree = {"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": "a",
+                  "nom": "Exemple", "fichier": "a.exe"}
+        return (self.ouvrir(demarrage.FenetreDemarrage(self.parent, "fr"), [programme], []),
+                self.ouvrir(orphelins.FenetreOrphelins(self.parent, "fr"), [entree], ""))
+
+    def test_meme_hauteur_de_ligne_partout(self):
+        liste = affichage.ListeACocher()
+        self.addCleanup(liste.deleteLater)
+        QListWidgetItem("Exemple", liste).setCheckState(Qt.Unchecked)
+        liste.show()
+        application.processEvents()
+        attendue = liste.visualItemRect(liste.item(0)).height()
+        for fenetre in self.fenetres():
+            hauteur = fenetre.arbre.visualItemRect(fenetre.arbre.topLevelItem(0)).height()
+            self.assertEqual(hauteur, attendue, fenetre.windowTitle())
+
+    def test_seule_la_case_coche(self):
+        for fenetre in self.fenetres():
+            arbre, ligne = fenetre.arbre, fenetre.arbre.topLevelItem(0)
+            avant, y = ligne.checkState(0), arbre.visualItemRect(ligne).center().y()
+            for colonne in range(arbre.columnCount()):
+                arbre.clearSelection()
+                x = arbre.columnViewportPosition(colonne) + 60
+                QTest.mouseClick(arbre.viewport(), Qt.LeftButton, pos=QPoint(x, y))
+                self.assertEqual(ligne.checkState(0), avant)
+                self.assertTrue(ligne.isSelected())
+            QTest.mouseClick(arbre.viewport(), Qt.LeftButton, pos=QPoint(10, y))
+            self.assertNotEqual(ligne.checkState(0), avant)
 
 
 class ListeACocher(unittest.TestCase):
