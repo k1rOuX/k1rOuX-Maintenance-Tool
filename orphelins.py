@@ -31,8 +31,8 @@ EMPLACEMENTS = {  # type : (ruche, chemin)
     "desinstall": (("HKLM", CV + r"\Uninstall"), ("HKLM", CV32 + r"\Uninstall"),
                    ("HKCU", CV + r"\Uninstall")),
     "demarrage": (("HKCU", CV + r"\Run"), ("HKLM", CV + r"\Run"), ("HKLM", CV32 + r"\Run")),
-    "apppaths": (("HKLM", CV + r"\App Paths"), ("HKLM", CV32 + r"\App Paths"),
-                 ("HKCU", CV + r"\App Paths")),
+    # une seule clé pour les programmes 32 et 64 bits : la lire sous CV32 la montrerait deux fois
+    "apppaths": (("HKLM", CV + r"\App Paths"), ("HKCU", CV + r"\App Paths")),
 }
 
 

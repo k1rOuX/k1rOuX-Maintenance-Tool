@@ -126,8 +126,31 @@ class ToucheEntree(unittest.TestCase):
         suppression.assert_not_called()
         restauration.assert_not_called()
 
+    def test_programmes_au_demarrage(self):
+        element = {"id": "a", "type": "approuve", "nom": "a", "editeur": "", "fichier": "a.exe",
+                   "actif": True, "microsoft": False}
+        with mock.patch.object(demarrage.Analyse, "start"), \
+                mock.patch.object(demarrage, "oui_non", return_value=True), \
+                mock.patch.object(demarrage, "FenetreDetails") as details, \
+                mock.patch.object(demarrage.QMessageBox, "information"), \
+                mock.patch.object(demarrage, "appliquer") as application_, \
+                mock.patch.object(demarrage, "annuler") as annulation:
+            for actif in range(7):
+                dialogue = demarrage.FenetreDemarrage(self.fenetre, "fr")
+                dialogue.remplir([element], [])
+                ligne = dialogue.lignes[0][0]
+                ligne.setCheckState(0, Qt.Unchecked)
+                dialogue.arbre.setCurrentItem(ligne)
+                cibles = dialogue.boutons + [dialogue.bouton_details, dialogue.arbre,
+                                             dialogue.masquer]
+                self.assertTrue(all(c.isEnabled() for c in cibles))
+                self.preparer = lambda _: cibles[actif].setFocus()
+                self.fermer_avec_entree(dialogue)
+        for action in (details, application_, annulation):
+            action.assert_not_called()
+
     def test_details_d_un_programme_au_demarrage(self):
-        element = {"nom": "a", "type": "run", "editeur": "", "fichier": "a.exe", "commande": "a.exe"}
+        element = {"nom": "a", "type": "approuve", "editeur": "", "fichier": "a.exe", "commande": "a.exe"}
         lecture = mock.Mock(resultat=None)
         with mock.patch.object(demarrage, "texte_details", return_value=""):
             self.fermer_avec_entree(demarrage.FenetreDetails(self.fenetre, "fr", element, lecture))
@@ -409,10 +432,10 @@ class PointDecoche(unittest.TestCase):
     """Le réglage est retenu d'une fois sur l'autre : un rappel, sans nouvelle question."""
     RAPPEL = "Point de restauration désactivé dans les options"
 
-    def lancer(self, decochees=(), cles=main.OPERATIONS, refus=(), attente=False):
+    def lancer(self, decochees=(), cles=main.OPERATIONS, refus=(), attente=False, lus=()):
         """Rend les questions posées et le journal écrit avant la première étape."""
         questions, journal = [], []
-        fenetre = mock.Mock(langue="fr", worker=None, resultats={}, actions_etapes={
+        fenetre = mock.Mock(langue="fr", worker=None, resultats=dict.fromkeys(lus), actions_etapes={
             c: mock.Mock(**{"isChecked.return_value": c in cles and c not in decochees})
             for c in main.OPERATIONS})
         fenetre.windowTitle.return_value = ""
@@ -430,6 +453,7 @@ class PointDecoche(unittest.TestCase):
                 mock.patch.object(main, "redemarrage_en_attente", return_value=attente):
             main.MainWindow.maintenance_complete(fenetre)
         self.lancee = worker.called
+        self.etapes = worker.call_args[0][0] if worker.called else []
         return questions, "\n".join(journal)
 
     def test_rappel_sans_question_de_plus(self):
@@ -456,7 +480,29 @@ class PointDecoche(unittest.TestCase):
         for cas in ({"cles": ["disks"]}, {"cles": []},  # lecture seule, ou rien à faire
                     {"cles": ["bin"], "refus": ["corbeille"]},
                     {"decochees": ["restore"], "refus": ["DISM"]}):  # maintenance annulée
-            self.assertEqual(self.lancer(**cas)[1], "", cas)
+            self.assertNotIn(self.RAPPEL, self.lancer(**cas)[1], cas)
+
+    def test_jamais_sans_reponse(self):
+        """Rien à faire : le journal le dit, et indique où cocher les étapes."""
+        for cas, conseil in (({"cles": []}, True),
+                             ({"cles": ["bin"], "refus": ["corbeille"]}, False)):
+            journal = self.lancer(**cas)[1]
+            self.assertFalse(self.lancee)
+            self.assertIn("🔵 Aucune opération exécutée.", journal)
+            self.assertEqual("⚙ → Étapes" in journal, conseil)
+
+    def test_disques_deja_lus(self):
+        self.lancer(cles=["disks", "clean"], lus=["disks"])
+        self.assertEqual(self.etapes, ["clean"])
+        self.lancer(cles=["disks"], lus=["disks"])  # seule étape cochée : relue
+        self.assertEqual(self.etapes, ["disks"])
+
+    def test_refus_hors_maintenance_complete(self):
+        """Bouton « Vider la corbeille », puis « Non » : rien à expliquer."""
+        fenetre = mock.Mock(langue="fr", worker=None)
+        fenetre.confirmer.return_value = False
+        main.MainWindow.lancer(fenetre, ["bin"])
+        fenetre.ajouter_log.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -329,6 +329,22 @@ class ValeursVides(Base):
         self.assertIn('"GalaxyClient"=""', orphelins.ligne_reg("GalaxyClient", "", 1))
 
 
+class CheminsDApplications(Base):
+    def test_app_paths_lus_une_seule_fois(self):
+        """Windows partage cette clé entre les programmes 32 et 64 bits (depuis Windows 7)."""
+        def sous_cles(ruche, chemin):
+            return ["a.exe"] if ruche == "HKLM" and chemin.endswith("App Paths") else []
+
+        def valeurs(ruche, chemin):
+            return {"": r"C:\Ancien\a.exe"} if chemin.endswith("a.exe") else {}
+
+        with mock.patch.object(orphelins, "sous_cles", sous_cles), \
+                mock.patch.object(orphelins, "valeurs", valeurs), \
+                mock.patch.object(orphelins, "introuvable", lambda commande: commande):
+            trouvees = orphelins.detecter()
+        self.assertEqual([(e["type"], e["nom"]) for e in trouvees], [("apppaths", "a.exe")])
+
+
 def entree(nom):
     return {"ruche": "HKCU", "chemin": "Test\\Run", "valeur": nom, "nom": nom}
 

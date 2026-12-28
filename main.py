@@ -1315,7 +1315,8 @@ class MainWindow(QMainWindow):
 
     def maintenance_complete(self):
         cles = [c for c, a in self.actions_etapes.items() if a.isChecked()]
-        if "disks" in self.resultats:  # déjà lus depuis l'ouverture
+        # déjà lus depuis l'ouverture ; seule étape cochée, ils sont relus à la demande
+        if "disks" in self.resultats and len(cles) > 1:
             cles = [c for c in cles if c != "disks"]
         self.lancer(cles, sans_point=not self.actions_etapes["restore"].isChecked())
 
@@ -1323,6 +1324,7 @@ class MainWindow(QMainWindow):
         """sans_point : maintenance complète dont le point de restauration est décoché."""
         if self.worker and self.worker.isRunning():
             return
+        demandees = cles
         if {"dism", "sfc"} & set(cles):
             avis = ["🔵 " + t(self.langue, "point_decoche")] if sans_point else []
             if redemarrage_en_attente():
@@ -1367,6 +1369,10 @@ class MainWindow(QMainWindow):
             # la détection peut se tromper : le point est tenté quand même, sans rien activer
             activer = False
         if not cles:
+            if sans_point:  # maintenance complète : un clic a toujours une réponse
+                self.ajouter_titre(t(self.langue, "complet"))
+                conseil = "" if demandees else f"\n💡 ⚙ → {t(self.langue, 'etapes')}"
+                self.ajouter_log(f"🔵 {t(self.langue, 'aucune')}{conseil}")
             return
         if sans_point and MAINTENANCE & set(cles):  # réglage retenu, donc facile à oublier
             self.ajouter_titre(t(self.langue, "op_restore"))

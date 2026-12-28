@@ -236,7 +236,10 @@ def etat_initial(e):
         octets = valeurs(e["ruche"], APPROUVE + e["sous"]).get(e["nom"])
         return octets.hex() if octets else None
     if e["type"] == "store":
-        return valeurs("HKCU", e["chemin"])["State"]
+        etat = valeurs("HKCU", e["chemin"]).get("State")
+        if etat is None:  # application désinstallée depuis l'ouverture de la fenêtre
+            raise FileNotFoundError(e["chemin"])
+        return etat
     return e["actif"]
 
 
@@ -252,9 +255,8 @@ def modifier(e, actif, original=None):
                     bytes([2 if actif else 3]) + bytes(11))
                 winreg.SetValueEx(k, e["nom"], 0, winreg.REG_BINARY, octets)
     elif e["type"] == "store":
-        if annulation:  # application désinstallée depuis : ne pas recréer sa clé
-            with cle("HKCU", e["chemin"]):
-                pass
+        with cle("HKCU", e["chemin"]):  # application désinstallée depuis : ne pas recréer sa clé
+            pass
         with cle("HKCU", e["chemin"], True) as k:
             winreg.SetValueEx(k, "State", 0, winreg.REG_DWORD,
                               original if annulation else (2 if actif else 1))
@@ -270,7 +272,7 @@ def modifier(e, actif, original=None):
             raise OSError(f"sc.exe : code {r.returncode}")
 
 
-def appliquer(changements):
+def appliquer(changements, langue="fr"):
     memoire, erreurs = lire_memoire(), []
     for e, actif in changements:
         try:
@@ -278,6 +280,8 @@ def appliquer(changements):
                 memoire[e["id"]] = {"element": e, "original": etat_initial(e)}
                 ecrire_memoire(memoire)
             modifier(e, actif)
+        except FileNotFoundError:  # les changements suivants sont faits quand même
+            erreurs.append(t(langue, "demarrage_absent", nom=e["nom"]))
         except OSError as erreur:
             erreurs.append(f"{e['nom']} : {erreur}")
     return erreurs
@@ -546,14 +550,17 @@ class FenetreDemarrage(QDialog):
         for texte, action in (("appliquer", self.valider), ("defaire", self.defaire),
                               ("actualiser", self.analyser), ("fermer", self.reject)):
             b = QPushButton(t(langue, texte))
+            b.setAutoDefault(False)
             b.clicked.connect(action)
             bas.addWidget(b)
             self.boutons.append(b)
         self.bouton_details = QPushButton(t(langue, "details"))
+        self.bouton_details.setAutoDefault(False)
         self.bouton_details.clicked.connect(self.voir_details)
         self.bouton_details.setEnabled(False)
         bas.insertWidget(0, self.bouton_details)
         layout.addLayout(bas)
+        self.boutons[3].setDefault(True)  # Entrée ferme la fenêtre, sans rien appliquer
         self.analyse = Analyse()
         self.analyse.fini.connect(self.remplir)
         self.analyser()
@@ -624,7 +631,7 @@ class FenetreDemarrage(QDialog):
             return
         recap = "\n".join(f"{'☑' if a else '☐'} {e['nom']}" for e, a in changements)
         if self.confirmer(t(self.langue, "recap") + "\n\n" + recap):
-            self.terminer(appliquer, changements)
+            self.terminer(appliquer, changements, self.langue)
 
     def defaire(self):
         if self.confirmer(t(self.langue, "confirmer_defaire")):

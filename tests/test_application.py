@@ -1989,6 +1989,40 @@ class AnnulationStore(unittest.TestCase):
         ecrire.assert_called_once_with({})
 
 
+class ApplicationDisparue(unittest.TestCase):
+    """Désinstallée pendant que la fenêtre est ouverte : expliquée, sans arrêter le reste."""
+
+    def appliquer(self, memoire):
+        registre = {"present": {"State": 2}}
+
+        def cle(ruche, chemin, ecriture=False):
+            if not ecriture and chemin not in registre:
+                raise FileNotFoundError(chemin)
+            registre.setdefault(chemin, {})
+            return mock.MagicMock(**{"__enter__.return_value": chemin})
+
+        def ecrire(chemin, nom, _, genre, donnee):
+            registre[chemin][nom] = donnee
+
+        changements = [({"type": "store", "nom": n, "chemin": n, "id": n, "actif": True}, False)
+                       for n in ("disparu", "present")]
+        with mock.patch.object(demarrage, "cle", cle), \
+                mock.patch.object(demarrage, "valeurs", lambda _, c: registre.get(c, {})), \
+                mock.patch.object(demarrage, "winreg", mock.Mock(SetValueEx=ecrire)), \
+                mock.patch.object(demarrage, "lire_memoire", return_value=memoire), \
+                mock.patch.object(demarrage, "ecrire_memoire"):
+            return demarrage.appliquer(changements, "fr"), registre
+
+    def test_les_autres_changements_sont_faits(self):
+        # jamais modifiée auparavant, puis déjà mémorisée par un premier changement
+        for memoire in ({}, {"disparu": {"element": {}, "original": 2}}):
+            erreurs, registre = self.appliquer(memoire)
+            self.assertEqual(registre, {"present": {"State": 1}})  # aucune clé recréée
+            self.assertEqual(len(erreurs), 1)
+            self.assertIn("disparu : introuvable, peut-être désinstallé", erreurs[0])
+            self.assertEqual(memoire["present"]["original"], 2)
+
+
 
 class SortieBrute(unittest.TestCase):
     """Un échec est expliqué dans le journal ; la sortie technique reste dans le rapport."""
