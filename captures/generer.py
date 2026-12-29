@@ -10,6 +10,8 @@ captures/, et « controle », des vues à plusieurs échelles, thèmes et langue
 
 Rien n'est modifié sur le système : les réglages vont dans un dossier temporaire, et tout
 programme, écriture ailleurs, changement du registre ou accès au réseau est refusé et signalé.
+Un défaut de Qt entoure parfois les emojis d'un liseré : emojis.py le corrige, et chaque image est
+suivie d'un contrôle. rapport.txt dit ce qui a été refusé et ce qui n'est pas net.
 Ces fichiers et Pillow ne servent qu'ici: ils ne sont jamais dans le .exe."""
 import argparse
 import os
@@ -570,6 +572,7 @@ def une_image(nom, sortie, temporaire):
     Image.init()
     surveiller(temporaire, sortie)
     import affichage
+    import emojis
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QApplication
     affichage.suivre_echelle()
@@ -580,6 +583,13 @@ def une_image(nom, sortie, temporaire):
     images = liste_des_images()
     _, prendre, *arguments = images[nom]
     lignes = machine(application) if nom == next(iter(images)) else []
+    if lignes:
+        lignes.append(f"Emojis à liseré sans correction : {len(emojis.liseres(22))}"
+                      f" sur {len(emojis.ESSAI)}")
+    try:
+        emojis.corriger()
+    except Exception:  # l'image est prise quand même, et le contrôle dira si elle est nette
+        lignes.append(traceback.format_exc())
     try:
         prendre(Atelier(application, os.path.join(temporaire, "reglages.ini")),
                 os.path.join(sortie, *nom.split("/")), *arguments)
@@ -587,7 +597,12 @@ def une_image(nom, sortie, temporaire):
         lignes.append(traceback.format_exc())
         reussie = False
     else:
-        reussie = not REFUS
+        restes = emojis.liseres(23)
+        if restes:
+            lignes.append("LISERÉ possible autour des emojis : " + " ".join(restes))
+        elif len(lignes) > 1:
+            lignes.append("Emojis à liseré après correction : 0")
+        reussie = not REFUS and not restes
     print("\n".join(lignes + ["REFUSÉ : " + refus for refus in REFUS]))
     sys.stdout.flush()
     os._exit(0 if reussie else 1)  # sans attendre Qt, dont l'ordre de fermeture peut planter
