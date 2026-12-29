@@ -30,7 +30,11 @@ def contenu(fenetre):
     image = QImage(round(fenetre.width() * echelle), round(fenetre.height() * echelle),
                    QImage.Format_RGB32)
     image.setDevicePixelRatio(echelle)
-    fenetre.render(image, QPoint())
+    # Sens de lecture donné au peintre : sans lui, les titres des groupes sont à gauche en arabe
+    peintre = QPainter(image)
+    peintre.setLayoutDirection(fenetre.layoutDirection())
+    fenetre.render(peintre, QPoint())
+    peintre.end()
     return image
 
 
