@@ -2,7 +2,7 @@
 import re
 
 import gravite
-from langues import par_phrases, t
+from langues import nombre, par_phrases, t
 
 # ordre d'affichage, de gauche à droite (clés des opérations lancées au clic)
 CASES = ("disks", "space", "events", "drivers")
@@ -56,6 +56,34 @@ def role_conseil(langue, ligne):
             if re.fullmatch(re.escape(phrase).replace(re.escape("{nom}"), ".+"), ligne.strip()):
                 return "conseil_" + role
     return ""
+
+
+def duree_lisible(langue, secondes):
+    if secondes < 59.95:  # 59,96 s s'écrirait « 60,0 s »
+        return t(langue, "fin_secondes", s=nombre(langue, secondes))
+    minutes, secondes = divmod(round(secondes), 60)
+    return t(langue, "fin_minutes", m=minutes, s=secondes)
+
+
+def phrase_fin(langue, complete, points, secondes=None):
+    """Conclusion de la maintenance ; points : nombre d'étapes à regarder."""
+    if not complete:
+        phrase = "🔵 " + t(langue, "fin_arret")
+    elif points:
+        phrase = "⚠️ " + t(langue, "fin_point" if points == 1 else "fin_points", n=points)
+    else:
+        phrase = "✅ " + t(langue, "fin_ok")
+    return phrase if secondes is None else f"{phrase} ({duree_lisible(langue, secondes)})"
+
+
+def bilan_maintenance(langue, points, faites, total, lus, secondes):
+    """Bilan du journal ; points : (icône, étape) à regarder, lus : étapes sautées."""
+    lignes = [phrase_fin(langue, faites == total, len(points)), *(f"{i} {nom}" for i, nom in points),
+              t(langue, "fin_etapes", n=faites, total=total)]
+    if lus:
+        virgule = {"zh": "、", "ja": "、", "ar": "، "}.get(langue, ", ")
+        lignes.append(t(langue, "fin_lus", noms=virgule.join(lus)))
+    return "\n".join([*lignes, t(langue, "fin_duree", d=duree_lisible(langue, secondes))])
 
 
 def valeur(langue, etat):

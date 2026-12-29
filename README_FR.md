@@ -62,6 +62,8 @@ Si un compte standard saisit le mot de passe d'un autre compte administrateur au
 
 Le bouton **Lancer la maintenance** enchaîne les étapes cochées, dans l'ordre ci-dessous. Elles le sont toutes au départ. La ligne placée sous ce bouton indique combien d'étapes sont cochées ; cliquez sur **Choisir les étapes** pour en cocher ou en décocher. La même liste se trouve dans ⚙️ → *Étapes de la maintenance*.
 
+Pendant la maintenance, le bas de la fenêtre indique l'étape en cours, par exemple « Étape 2 sur 7 ». À la fin, une phrase y reste affichée et un bilan s'ajoute au journal : aucun problème, ou les étapes à regarder, avec la durée totale.
+
 | Étape | Rôle |
 |---|---|
 | Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |

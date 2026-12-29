@@ -1052,6 +1052,13 @@ class MainWindow(QMainWindow):
         self.etat_maj, self.mesure = None, ()
         self.progression.hide()
         principal.addWidget(self.progression)
+        # à la même place, une fois la maintenance terminée et jusqu'à l'action suivante
+        self.lus, self.rang, self.fin = None, 0, None
+        self.fin_maintenance = QLabel()
+        self.fin_maintenance.setObjectName("statut")
+        self.fin_maintenance.setWordWrap(True)
+        self.fin_maintenance.hide()
+        principal.addWidget(self.fin_maintenance)
 
         self.minuterie = QTimer(self)
         self.minuterie.setSingleShot(True)
@@ -1324,6 +1331,8 @@ class MainWindow(QMainWindow):
             action.setText(t(self.langue, valeur))
         if not (self.worker and self.worker.isRunning()):
             self.statut.setText(t(self.langue, "pret"))
+        if self.fin:
+            self.fin_maintenance.setText(tableau.phrase_fin(self.langue, *self.fin))
 
     def compter_etapes(self, *_):
         cochees = sum(action.isChecked() for action in self.actions_etapes.values())
@@ -1419,6 +1428,8 @@ class MainWindow(QMainWindow):
         self.rapports.clear()
         self.resultats.clear()
         self.journal.clear()
+        self.fin = None
+        self.fin_maintenance.hide()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1539,13 +1550,15 @@ class MainWindow(QMainWindow):
             self.ecrire("\u00a0" * 6 + ligne, role)
 
     def maintenance_complete(self):
-        cles = [c for c, a in self.actions_etapes.items() if a.isChecked()]
+        cochees = [c for c, a in self.actions_etapes.items() if a.isChecked()]
         # déjà lus depuis l'ouverture ; sans autre étape cochée, ils sont relus à la demande
-        cles = [c for c in cles if c not in LECTURES or c not in self.resultats] or cles
-        self.lancer(cles, sans_point=not self.actions_etapes["restore"].isChecked())
+        cles = [c for c in cochees if c not in LECTURES or c not in self.resultats] or cochees
+        self.lancer(cles, sans_point=not self.actions_etapes["restore"].isChecked(),
+                    lus=[c for c in cochees if c not in cles])
 
-    def lancer(self, cles, outil=False, sans_point=False):
-        """sans_point : maintenance dont le point de restauration est décoché."""
+    def lancer(self, cles, outil=False, sans_point=False, lus=None):
+        """sans_point : maintenance dont le point de restauration est décoché.
+        lus : étapes d'une maintenance déjà lues, donc sautées ; None hors maintenance."""
         if self.worker and self.worker.isRunning():
             return
         demandees = cles
@@ -1602,6 +1615,8 @@ class MainWindow(QMainWindow):
             self.ajouter_titre(t(self.langue, "op_restore"))
             self.ajouter_log("🔵 " + t(self.langue, "point_decoche"))
         self.debut = time.monotonic()
+        self.lus, self.rang, self.fin = lus, 0, None
+        self.fin_maintenance.hide()
         self.worker = Worker(cles, self.langue, selection)
         self.worker.activer_protection = activer
         self.worker.depuis_outil = outil
@@ -1622,7 +1637,7 @@ class MainWindow(QMainWindow):
         self.etat_maj, self.mesure = None, ()
         self.segments.hide()
         self.barre.show()
-        self.worker.etape.connect(self.demarrer_chrono)
+        self.worker.etape.connect(self.suivre_etape)
         self.worker.attente.connect(self.demarrer_chrono)
         self.worker.bilan.connect(self.afficher_bilan)
         self.worker.finished.connect(lambda: self.activer(True))
@@ -2024,6 +2039,10 @@ class MainWindow(QMainWindow):
         except OSError as e:
             QMessageBox.warning(self, "", t(self.langue, "erreur_fichier", e=e))
 
+    def suivre_etape(self, nom):
+        self.rang += 1
+        self.demarrer_chrono(nom)
+
     def demarrer_chrono(self, nom):
         self.etape_nom, self.etape_debut = nom, time.monotonic()
         self.battre()
@@ -2039,6 +2058,10 @@ class MainWindow(QMainWindow):
         minutes, secondes = divmod(int(time.monotonic() - self.etape_debut), 60)
         if self.etat_maj and self.etat_maj.nom:
             texte = self.etat_maj.texte(self.langue, taille_lisible)
+        elif (self.lus is not None and len(self.worker.cles) > 1
+              and not LECTURES.issuperset(self.worker.cles)):  # lues toutes ensemble
+            texte = t(self.langue, "etape_en_cours", n=self.rang, total=len(self.worker.cles),
+                      nom=self.etape_nom)
         else:
             texte = t(self.langue, "en_cours", nom=self.etape_nom)
         texte = f"{texte}  ({minutes:02d}:{secondes:02d})"
@@ -2149,9 +2172,27 @@ class MainWindow(QMainWindow):
         if self.worker.cles not in ARRET_IMMEDIAT:
             self.ajouter_log(t(self.langue, "arret_demande"))
 
+    def conclure_maintenance(self, resultats):
+        """Bilan dans le journal et en bas de la fenêtre. Rend sa première phrase."""
+        titres = {c: t(self.langue, "op_" + c) for c in self.lus}
+        faites = [(icone, nom) for nom, _, icone in resultats]
+        # un problème déjà lu compte aussi, même si l'étape n'a pas été refaite
+        points = [(i, n) for i, n in [(self.resultats[c][1], titres[c]) for c in self.lus] + faites
+                  if i in ("⚠️", "❌")]
+        total = len(self.worker.cles)
+        self.fin = len(faites) == total, len(points), time.monotonic() - self.debut
+        self.ajouter_titre(t(self.langue, "bilan"))
+        self.ajouter_log(tableau.bilan_maintenance(
+            self.langue, points, len(faites), total, titres.values(), self.fin[2]))
+        self.fin_maintenance.setText(tableau.phrase_fin(self.langue, *self.fin))
+        self.fin_maintenance.show()
+        return tableau.phrase_fin(self.langue, *self.fin[:2])
+
     def afficher_bilan(self, resultats):
         self.statut.setText(t(self.langue, "pret"))
         texte = "\n".join(f"{icone} {nom}" for nom, _, icone in resultats)
+        if self.lus is not None:
+            texte = f"{self.conclure_maintenance(resultats)}\n\n{texte}".strip()
         if self.worker.erreurs is not None:
             self.reparer.setVisible(self.worker.erreurs)
         if self.worker.dns_restaurable is not None:

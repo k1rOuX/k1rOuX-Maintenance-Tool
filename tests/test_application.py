@@ -2382,6 +2382,24 @@ class Traductions(unittest.TestCase):
                 self.assertEqual(champs(texte), champs(fr), f"{cle} {code}")
 
 
+class BilanDeMaintenance(unittest.TestCase):
+    def test_duree_lisible(self):
+        for secondes, attendu in ((0, "0,0 s"), (54.52, "54,5 s"), (59.96, "1 min 0 s"),
+                                  (259.9, "4 min 20 s"), (4210, "70 min 10 s")):
+            self.assertEqual(tableau.duree_lisible("fr", secondes), attendu)
+
+    def test_bilan_dans_toutes_les_langues(self):
+        for langue in ("fr", "en", *langues.AUTRES):
+            texte = tableau.bilan_maintenance(langue, [("⚠️", "A"), ("❌", "B")], 3, 5,
+                                              ["C", "D"], 75)
+            lignes = texte.split("\n")
+            self.assertEqual(lignes[0], "🔵 " + langues.t(langue, "fin_arret"))
+            self.assertEqual(lignes[1:3], ["⚠️ A", "❌ B"])
+            self.assertEqual(len(lignes), 6, langue)
+            for points in (1, 2):
+                self.assertIn(str(points), tableau.phrase_fin(langue, True, points))
+
+
 class AvertissementsComplets(unittest.TestCase):
     """Un avertissement raccourci dans une langue cache un risque à ceux qui la lisent."""
     # longueur habituelle d'un texte complet, comparée à l'anglais

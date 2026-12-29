@@ -62,6 +62,8 @@ If a standard account enters the password of another administrator account at la
 
 The **Start maintenance** button runs the ticked steps, in the order below. They are all ticked at first. The line below this button shows how many steps are ticked; click **Choose steps** to tick or untick them. The same list is in ⚙️ → *Maintenance steps*.
 
+During maintenance, the bottom of the window shows the current step, for example “Step 2 of 7”. At the end, a sentence stays there and a summary is added to the log: no problem, or the steps to check, with the total duration.
+
 |Step|Purpose|
 |---|---|
 |Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on. If the point cannot be created, maintenance asks before continuing. If the step is unticked, a reminder appears at the start of the log and before DISM or SFC|

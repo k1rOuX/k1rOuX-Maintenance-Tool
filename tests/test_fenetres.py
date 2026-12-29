@@ -884,8 +884,8 @@ class PointDecoche(unittest.TestCase):
         fenetre.ajouter_log.assert_not_called()
 
 
-class PanneauDeGauche(unittest.TestCase):
-    """Cinq groupes, une icône par bouton, et des textes qui tiennent dans la colonne."""
+class VraieFenetre(unittest.TestCase):
+    """Ouvre la vraie fenêtre principale, avec des réglages vides."""
 
     def setUp(self):
         dossier = tempfile.TemporaryDirectory()
@@ -915,6 +915,10 @@ class PanneauDeGauche(unittest.TestCase):
             fenetre.replier(groupe)
         application.processEvents()
         return fenetre
+
+
+class PanneauDeGauche(VraieFenetre):
+    """Cinq groupes, une icône par bouton, et des textes qui tiennent dans la colonne."""
 
     def test_aucune_fonction_oubliee_ni_en_double(self):
         rangees = [cle for _, cles in main.GROUPES for cle in cles] + ["restore"]
@@ -1071,6 +1075,134 @@ class PanneauDeGauche(unittest.TestCase):
             self.assertEqual(texte.count("•"), 2)
             fenetre.suivre_mesure("", 0, None)  # rien de reconnu : rien d'inventé
             self.assertNotIn("•", fenetre.statut.text())
+
+
+class FinDeMaintenance(VraieFenetre):
+    """L'étape en cours, puis une phrase en bas de la fenêtre et un bilan dans le journal."""
+    CHOIX = ("restore", "disks", "clean", "dns")
+
+    def maintenance(self, choix=CHOIX, lus=(), echecs=(), arret=None, langue="fr", alerte=False):
+        """Vraie maintenance, sans toucher au PC. arret : étape pendant laquelle on l'arrête."""
+        fenetre = self.ouvrir(langue)
+        for cle, action in fenetre.actions_etapes.items():
+            action.setChecked(cle in choix)
+        fenetre.action_notif.setChecked(alerte)
+        fenetre.resultats.update(lus)
+        coeur, self.statuts = Coeur("restore" not in echecs), []
+        coeur.__dict__.update({main.METHODES[c]: lambda: (False, "Raté") for c in echecs
+                               if c != "restore"})
+        suivre = fenetre.suivre_etape
+
+        def noter(nom):
+            suivre(nom)
+            self.statuts.append(fenetre.statut.text())
+            if arret and nom == langues.t(langue, "op_" + arret):
+                fenetre.demander_arret()
+
+        fenetre.suivre_etape = noter
+        # une étape attend que la fenêtre ait affiché la précédente
+        executer = main.Worker.executer
+
+        def attendre(travail, cle, coeur_):
+            limite = time.monotonic() + 5
+            while len(self.statuts) < travail.cles.index(cle) + 1 and time.monotonic() < limite:
+                time.sleep(0.005)
+            return executer(travail, cle, coeur_)
+
+        with mock.patch.object(main, "CoreMaintenance", return_value=coeur), \
+                mock.patch.object(main, "protection_desactivee", return_value=False), \
+                mock.patch.object(main, "oui_non", return_value=False), \
+                mock.patch.object(main.Worker, "executer", attendre), \
+                mock.patch.object(QMessageBox, "information") as self.fenetre_bilan, \
+                mock.patch.object(fenetre, "signaler") as self.notification:
+            fenetre.maintenance_complete()
+            limite = time.monotonic() + 15
+            while not fenetre.boutons[0].isEnabled() and time.monotonic() < limite:
+                application.processEvents()
+        self.assertTrue(fenetre.boutons[0].isEnabled())
+        self.journal = fenetre.journal.texte_entier().split("BILAN")[-1]
+        return fenetre
+
+    def test_etape_en_cours(self):
+        """Les étapes sautées ne comptent pas."""
+        self.maintenance(lus={"disks": ("Santé des disques", "✅", "")})
+        self.assertEqual([s.split("  (")[0] for s in self.statuts],
+                         ["Étape 1 sur 3 en cours : Point de restauration",
+                          "Étape 2 sur 3 en cours : Nettoyage temporaire",
+                          "Étape 3 sur 3 en cours : Vider le cache DNS"])
+        self.maintenance(choix=["clean"])  # une seule étape : rien à compter
+        self.assertTrue(self.statuts[0].startswith("En cours : Nettoyage temporaire"))
+
+    def test_aucun_probleme(self):
+        fenetre = self.maintenance(lus={"disks": ("Santé des disques", "✅", "")})
+        self.assertRegex(fenetre.fin_maintenance.text(),
+                         r"^✅ Maintenance terminée : aucun problème \(\d+,\d s\)$")
+        self.assertTrue(fenetre.fin_maintenance.isVisibleTo(fenetre))
+        self.assertFalse(fenetre.progression.isVisibleTo(fenetre))
+        for texte in ("✅ Maintenance terminée : aucun problème", "Étapes faites : 3 sur 3",
+                      "Déjà lus depuis l'ouverture : Santé des disques", "Durée totale"):
+            self.assertIn(texte, self.journal)
+        self.fenetre_bilan.assert_not_called()
+
+    def test_points_a_voir(self):
+        """Un problème lu à l'ouverture compte aussi : il est toujours là."""
+        fenetre = self.maintenance(lus={"disks": ("Santé des disques", "⚠️", "")},
+                                   echecs=["clean"])
+        self.assertIn("⚠️ Maintenance terminée : 2 points à voir", fenetre.fin_maintenance.text())
+        self.assertIn("⚠️ Santé des disques", self.journal)
+        self.assertIn("❌ Nettoyage temporaire", self.journal)
+        self.assertNotIn("Vider le cache DNS", self.journal)
+        self.assertNotIn("aucun problème", self.journal)
+        self.maintenance(echecs=["dns"])
+        self.assertIn("1 point à voir", self.journal)
+
+    def test_arret_demande(self):
+        fenetre = self.maintenance(choix=["clean", "dns", "chkdsk"], arret="clean")
+        self.assertIn("🔵 Maintenance arrêtée à votre demande", fenetre.fin_maintenance.text())
+        self.assertIn("Étapes faites : 1 sur 3", self.journal)
+        self.assertNotIn("terminée", self.journal)
+        # demandé pendant la dernière étape : tout a été fait
+        self.maintenance(choix=["clean", "dns"], arret="dns")
+        self.assertIn("Maintenance terminée : aucun problème", self.journal)
+
+    def test_annulee_faute_de_point_de_restauration(self):
+        fenetre = self.maintenance(echecs=["restore"], alerte=True)
+        self.assertIn("Maintenance arrêtée à votre demande", fenetre.fin_maintenance.text())
+        self.assertIn("❌ Point de restauration", self.journal)
+        self.assertIn("Étapes faites : 1 sur 4", self.journal)
+
+    def test_la_phrase_reste_jusqu_a_l_action_suivante(self):
+        fenetre = self.maintenance()
+        fenetre.langue = "en"
+        fenetre.traduire()
+        self.assertIn("Maintenance finished: no problem", fenetre.fin_maintenance.text())
+        with mock.patch.object(main, "Worker"), mock.patch.object(fenetre, "activer"):
+            fenetre.lancer(["disks"])
+        self.assertFalse(fenetre.fin_maintenance.isVisibleTo(fenetre))
+        fenetre.traduire()  # l'ancienne phrase ne revient pas
+        self.assertFalse(fenetre.fin_maintenance.isVisibleTo(fenetre))
+        fenetre.worker = None
+        fenetre = self.maintenance()
+        with mock.patch.object(fenetre, "confirmer", return_value=True):
+            fenetre.effacer_journal()
+        self.assertFalse(fenetre.fin_maintenance.isVisibleTo(fenetre))
+
+    def test_rien_apres_une_operation_seule(self):
+        """Hors maintenance, le résultat est déjà dans le journal."""
+        fenetre = self.ouvrir()
+        fenetre.worker, fenetre.debut = mock.Mock(cles=["clean"], erreurs=None, maj=None,
+                                                  dns_restaurable=None, reseau=None,
+                                                  fichiers=None, abandon=False), time.monotonic()
+        fenetre.afficher_bilan([("Nettoyage temporaire", True, "✅")])
+        self.assertFalse(fenetre.fin_maintenance.isVisibleTo(fenetre))
+        self.assertNotIn("BILAN", fenetre.journal.texte_entier())
+
+    def test_alerte_de_fin(self):
+        with mock.patch.object(main, "LONGUES", {"clean"}):
+            self.maintenance(alerte=True)
+        texte = self.fenetre_bilan.call_args[0][2]
+        self.assertTrue(texte.startswith("✅ Maintenance terminée : aucun problème\n\n✅ Point"))
+        self.assertEqual(self.notification.call_args[0][1], texte)
 
 
 class JournalDErreurs(unittest.TestCase):
