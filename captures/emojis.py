@@ -12,6 +12,7 @@ TRADUIRE, AVANCER = 28, 3  # rang de TranslateColorGlyphRun, et de MoveNext dans
 ESSAI = "🧹📊📦🔄⚡📡🔀🌐🚨💻🔍🧩✅🔵🚀📄"
 DESSINS = 8  # de chaque emoji
 GARDES = []  # ce que Windows appelle encore après corriger()
+CORRIGES = []  # une valeur par emoji que Qt a lu avec la demande en plus
 
 
 def corriger():
@@ -38,6 +39,7 @@ def corriger():
         resultat, couches = origine(*arguments), arguments[-1]
         if resultat == 0:
             avancer(methodes(couches[0])[AVANCER])(couches[0], byref(c_int()))
+            CORRIGES.append(True)
         return resultat
 
     case = c_void_p(cast(methodes(fabrique), c_void_p).value + TRADUIRE * sizeof(c_void_p))
@@ -50,9 +52,10 @@ def corriger():
 
 
 def liseres(taille):
-    """Emojis d'ESSAI absents, ou dont l'aspect change d'un dessin à l'autre : il devrait être
-    toujours le même. Chaque dessin a sa couleur de texte, presque noire : sinon Qt réutilise le
-    premier. taille : en pixels, à ne pas reprendre d'un essai à l'autre pour la même raison."""
+    """Emojis d'ESSAI absents, dessinés sans la correction, ou dont l'aspect change d'un dessin à
+    l'autre. Comparer ne suffit pas : le même liseré peut revenir à chaque dessin.
+    Chaque dessin a sa couleur de texte, presque noire : sinon Qt réutilise le premier.
+    taille : en pixels, à ne pas reprendre d'un essai à l'autre pour la même raison."""
     from PIL import ImageChops
     from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QColor, QFont, QImage, QPainter
@@ -60,7 +63,7 @@ def liseres(taille):
     police, cote, trouves = QFont("Segoe UI Emoji"), taille * 2, []
     police.setPixelSize(taille)
     for emoji in ESSAI:
-        vues = []
+        vues, avant = [], len(CORRIGES)
         for i in range(DESSINS):
             image = QImage(cote, cote, QImage.Format_RGB32)
             image.fill(QColor("#808080"))
@@ -73,6 +76,7 @@ def liseres(taille):
         ecarts = [max(haut for _, haut in ImageChops.difference(vues[0], vue).getextrema())
                   for vue in vues[1:]]
         absent = all(bas == haut for bas, haut in vues[0].getextrema())
-        if absent or max(ecarts) > DESSINS:  # au-delà de la couleur du texte elle-même
+        oublie = sys.platform == "win32" and len(CORRIGES) == avant
+        if absent or oublie or max(ecarts) > DESSINS:  # au-delà de la couleur du texte elle-même
             trouves.append(emoji)
     return trouves

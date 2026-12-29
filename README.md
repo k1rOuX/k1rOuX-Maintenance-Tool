@@ -1,23 +1,42 @@
+<div align="center">
+
+[![k1rOuX Maintenance Tool](captures/roue.svg)](../../releases/latest)
+
 # k1rOuX Maintenance Tool
 
-[![Download k1rOuX Maintenance Tool](captures/roue.svg)](../../releases/latest)
+**A free app to clean, repair and diagnose Windows, no expertise needed.**
+
+A maintenance application for Windows, written in Python with PyQt5. Author: k1rOuX.
 
 [![Version](captures/badges/version.svg)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
 [![License: GPL-3.0](captures/badges/license.svg)](LICENSE)
 [![Build and tests](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/actions/workflows/build.yml)
 [![Platform: Windows 10 | 11](captures/badges/platform.svg)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
 
+[![Download for Windows](captures/badges/download.svg)](../../releases/latest)
+
 🇫🇷 [Lire en français](README_FR.md)
 
-A maintenance application for Windows, written in Python with PyQt5. Author: k1rOuX.
+![Demo: updates, cleanup, startup programs, themes and languages](captures/demo_en.gif)
+
+</div>
+
+## At a glance
+
+* **Everything in one place**: cleanup, software updates, startup programs, DNS, disk health, Windows errors and repair.
+* **A single `.exe` file, free and open source**: no installation, no account, no ads, no telemetry.
+* **You choose what gets deleted**: nothing is ticked in advance in the cleanup windows, and you are asked to confirm. The only exception: temporary files older than 24 h, which full maintenance (and monthly maintenance, if you turn it on) deletes without asking again.
+* **You can go back** for DNS, startup programs and orphaned entries: the original state is saved before any change.
+* **Clear results**: detected problems are ranked by severity, with advice.
+* **12 languages and 8 themes**, plus a theme in your own colours.
 
 ## Screenshots
 
-![Demo: updates, themes and languages](captures/demo.gif)
-
-![Choosing which apps to update, with download sizes](captures/mises_a_jour.png)
-
-![Changing DNS servers, each one tested live](captures/changer_dns.png)
+|Software updates|Change DNS|
+|:---:|:---:|
+|![Choosing which apps to update, with download sizes](captures/mises_a_jour_en.png)|![Changing DNS servers, each one tested live](captures/changer_dns_en.png)|
+|**Cleanup**|**Startup programs**|
+|![Choosing what to empty, with the space to free](captures/nettoyage_en.png)|![Choosing which programs start with Windows](captures/demarrage_en.png)|
 
 ## Download
 
@@ -46,11 +65,11 @@ The **Full maintenance** button runs the steps ticked in ⚙️ → *Full mainte
 |Temp cleanup|Deletes temporary files created and last modified more than 24 hours ago|
 |Empty recycle bin|Permanent deletion, after confirmation|
 |Flush DNS cache|`ipconfig /flushdns`|
-|CHKDSK|Scans `C:` without restarting (`chkdsk C: /scan`)|
-|DISM|Checks the Windows image and repairs it only if needed|
-|SFC|Checks system files|
+|Check the disk (CHKDSK)|Scans `C:` without restarting (`chkdsk C: /scan`)|
+|Check the Windows image (DISM)|Checks the Windows image and repairs it only if needed|
+|Check system files (SFC)|Checks system files|
 
-Windows components and orphaned entries are not part of it: they are run separately, from the *Cleanup* and *Tools* groups.
+Windows components and orphaned entries are not part of it: they are run separately, from the *Cleanup* and *Software* groups.
 
 Each step can also be run on its own. **Stop after current step** does not interrupt the operation in progress.
 
@@ -64,16 +83,21 @@ When an operation fails, the log explains it in a few lines, with a tip. The tec
 
 If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the next restart. Back up your data first. Bad sectors already known to Windows are reported whatever its language; if the CHKDSK summary is not recognised, “—” is shown.
 
-### Tools
+### Disk cleanup
+
+* **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
+* **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
+
+### Software
+
+* **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
+* **Startup programs**: lists and disables items launched with Windows.
+* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted. Backups can be restored from the window, from the most recent to the oldest; an entry recreated in the meantime is never overwritten.
+
+### Network
 
 * **Network test**: checks the gateway, internet and DNS, with a summary showing where the fault is (cable or Wi-Fi, router, provider, DNS) and flagging an unstable connection. Each configured DNS server (IPv4 and IPv6) is queried; if none answers while others do, the app offers to change them: a list adapted to your country, grouped by protection type and tested live, with your original settings saved and restorable. If it fails, a button offers a gentle repair (DNS cache and IP address). Only if that is not enough, a Winsock and TCP/IP reset is offered, after confirmation and saving the configuration; a restart is required.
 * **Change DNS**: available even when everything works. Your current servers are tested, then you pick from the same list as the network test; original settings are saved and restorable.
-* **System information**: Windows version, hardware, memory, network and security.
-* **Disk space**: largest folders and files on `C:`. Uses parallel reads on an SSD. A button then lets you choose files to delete.
-* **Check for updates**: lists `winget` updates, then lets you choose which ones to install, showing each download size when the publisher's server provides it. While installing, one segment per app shows progress, with the downloaded amount and speed when Windows provides them.
-* **Startup programs**: lists and disables items launched with Windows.
-* **Windows components**: removes old component versions (WinSxS). The `/ResetBase` option, unchecked by default and confirmed separately, frees more space but makes installed updates impossible to uninstall.
-* **Orphaned entries**: uninstalled software still listed, startup entries and App Paths pointing to a missing file, empty startup values. Nothing is ticked by default; a backup is written to `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (`.reg` file) before anything is deleted. Backups can be restored from the window, from the most recent to the oldest; an entry recreated in the meantime is never overwritten.
 
 ### Deleting files
 
@@ -99,13 +123,15 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Memory test**: for 5, 15 or 30 minutes, repeatedly runs fixed patterns, walking bits, random data, block copies and a retention test on free memory, using several cores. An error points to a real problem; no error guarantees nothing for the memory used by Windows and your programs.
 * **Pending restart**: flagged at startup and before DISM or SFC.
 * **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. Only the two usual Windows temporary folders are emptied (`%LOCALAPPDATA%\Temp` and `C:\Windows\Temp`). If the `TEMP` variable points somewhere else, or if one of these folders is replaced by a junction, it is not cleaned and the app says so.
+* **System information**: Windows version, hardware, memory, network and security.
 
 ## Report, scheduled maintenance and help
 
 * **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session, and opens it.
 * **Cancel scan**: interrupts the disk space analysis.
+* **Closing during a scan**: the window can be closed during a simple check (disks, errors, network…), even if Windows no longer answers. During an operation that changes the PC, it stays open until the end.
 * **Scheduled monthly maintenance** (⚙️): temp cleanup and CHKDSK on the 1st of each month at 12:00, if the PC is on and you are signed in. The `.exe` must be in `C:\Program Files`. Disable it before moving or deleting the file.
-* **About** (⚙️): version, README and error log.
+* **About** (⚙️): version, README and error log. **Clear** deletes this log after confirmation; **Open folder** shows its file.
 
 ## Comfort
 
@@ -114,10 +140,11 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Custom theme** (⚙️ → Theme → Custom…): pick 11 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
 * **Windows notifications**: when a long operation ends (can be turned off in ⚙️) and when a new version is available. The notification area icon only appears for 15 seconds; clicking it or the notification brings the window back to the front.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
-* **Status bar**: date of last maintenance (highlighted after 30 days) and pending restart.
+* **Status bar**: date of last maintenance (highlighted after 30 days; only flushing the DNS cache does not change it) and pending restart.
 * **Taskbar**: shows the progress of the operation.
-* **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size.
-* **Side panel**: groups are closed when the app opens; click a title to open or close one. The **Restore point** button always stays visible below *Full maintenance*.
+* **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size. Long paths from the disk analysis are shortened; the full path appears on hover and is kept in copied text and in the saved log.
+* **Windows scaling**: the whole window follows the Windows setting (125%, 150%, 250%…). In the cleanup, update and file deletion windows, clicking or tapping the text ticks the line.
+* **Side panel**: five groups, *Cleanup*, *Software*, *Network*, *Diagnostics* and *Check and repair*. They are closed when the app opens; click a title to open or close one. The **Restore point** button always stays visible below *Full maintenance*.
 * **Settings export / import** (⚙️): theme and custom colors, ticked steps, notifications, check at startup, log text size, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
 * **Severity levels**: detected problems are marked 🔴 critical, 🟠 to watch or 🔵 information, with advice.
 * **End alerts**: only for DISM, SFC, Windows components, updates, the memory test and operations longer than 60 s. Can be turned off in ⚙️.
@@ -144,7 +171,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 |Value or subkey|Content|
 |---|---|
 |`langue`|Language code (`fr`, `en`, `de`…)|
-|`theme`|`clair` (light), `sombre` (dark), `laiton` (brass), `phosphore` (phosphor), `ocean`, `violet`, `sepia` or `cx`|
+|`theme`|`clair` (light), `sombre` (dark), `laiton` (brass), `phosphore` (phosphor), `ocean`, `violet`, `sepia`, `cx` or `perso` (custom theme)|
 |`notifications`|`oui` (yes) or `non` (no)|
 |`analyse_demarrage`|`oui` (yes) or `non` (no)|
 |`maj_auto`|New version check: `oui` (yes) or `non` (no)|
@@ -157,6 +184,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 |`dernier\`|Date and result of the last run of each operation|
 |`maj_exclues`|Software unticked in updates|
 |`geometrie`|Window size and position|
+|`geometrie_echelle`|Windows scaling when that size was saved|
 
 A value only appears once it has been saved.
 
@@ -167,8 +195,12 @@ Folder `%LOCALAPPDATA%\k1rOuX\`:
 |File|Content|
 |---|---|
 |`demarrage_original.json`|Original state of the startup programs you changed. **Do not delete it** if you want to be able to undo.|
+|`dns_precedent.json`|Your original DNS settings. **Do not delete it** if you want to be able to restore them.|
+|`*_copie.json`|Copies of these two files, used if one of them is damaged|
+|`*_abime_*.json`|Files found damaged, set aside instead of being overwritten|
+|`network_*.txt`|Network configuration saved before a reset. Contains your IP and MAC addresses.|
 |`coche_*.png`|Checkbox tick images for each theme, recreated by the application|
-|`erreurs.log`|Application errors|
+|`erreurs.log`|Application errors; beyond 500 KB, the oldest go to `erreurs.log.ancien`|
 |`maintenance_auto.log`|Result of the last scheduled maintenance|
 |`sauvegardes_registre\`|Backups made before deleting orphaned entries|
 
@@ -223,18 +255,22 @@ Full maintenance pauses and asks what to do: continue without it, or cancel befo
 |`maj.py`|New version check on GitHub|
 |`codes_arret.py`|Blue screen stop codes|
 |`tests/`|Automated tests, run before each build|
+|`captures/`|README images and the scripts that create them, not in the `.exe`|
 |`reglages.py`|Settings export and import|
 |`gravite.py`|Severity levels of detected problems|
 |`tableau.py`|Dashboard logic|
 |`perso.py`|Custom theme|
 |`questions.py`|Yes / No confirmations in the app's language|
+|`icones.py`|Side panel icons|
+|`affichage.py`|Windows scaling, window sizes, check lists, menus and log|
 |`version_exe.py`|Version information of the `.exe`|
 |`memoire.py`|Quick test of free memory|
 |`performances.py`|Performance measurement (WinSAT)|
 |`serveurs_dns.py`| DNS testing and switching |
 |`smart.py`|Direct disk health reading (NVMe, SMART)|
 |`diagnostic.py`|Diagnostics and cleanup preview|
-|`erreurs.py`|Error log|
+|`erreurs.py`|Error log and failure explanations|
+|`originaux.py`|Original settings (startup, DNS), saved twice|
 |`systeme.py`|Full paths of the Windows programs|
 |`suivi_maj.py`|Software update tracking|
 |`barre_segmentee.py`|Progress bar: one cell per program|
@@ -261,5 +297,5 @@ Team roles:
 
 ## Privacy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test, *Change DNS* and the software update check (`winget`) use the network only when you run them. The network test pings your router, Cloudflare and, if needed, a second public address, and sends a test DNS query (for a Microsoft site, then for `example.com` if the server does not answer) to your DNS servers and a few public ones (Cloudflare, Google, plus Yandex in Russia or AliDNS in China); only if yours do not answer does it also query the other services in the list. *Change DNS* sends the same test query to your servers and to every service it offers. If your servers seem silent, the app also asks Windows to look up a random name under `microsoft.com`, which contains no information about you or your PC. When the update selection window opens, the app asks the publishers' servers for the size of each installer, without downloading it. In *Startup programs*, the *Search the web* button in the details opens a Google search in your browser with the item's name and its file name, never its location. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It contains no telemetry. The network test, *Change DNS* and the software update check (`winget`) use the network only when you run them. The network test pings your router, Cloudflare and, if needed, a second public address, and sends a test DNS query (for a Microsoft site, then for `example.com` if the server does not answer) to your DNS servers and a few public ones (Cloudflare, Google, plus Yandex in Russia or AliDNS in China); only if yours do not answer does it also query the other services in the list. *Change DNS* sends the same test query to your servers and to every service it offers. After a DNS change or restore, the servers now in use are tested as in the network test. If your servers seem silent, the app also asks Windows to look up a random name under `microsoft.com`, which contains no information about you or your PC. When the update selection window opens, the app asks the publishers' servers for the size of each installer, without downloading it. In *Startup programs*, the *Search the web* button in the details opens a Google search in your browser with the item's name and its file name, never its location. The DISM repair, when needed, may download files from Windows Update. Checking for a new version of this app contacts GitHub only if you accept it at first launch, enable it in ⚙️, or click the button in *About*; only the app version is sent, along with what any web request carries (such as your IP address). Nothing is downloaded or installed automatically.
 

@@ -1,23 +1,42 @@
+<div align="center">
+
+[![k1rOuX Maintenance Tool](captures/roue.svg)](../../releases/latest)
+
 # k1rOuX Maintenance Tool
 
-[![Télécharger k1rOuX Maintenance Tool](captures/roue.svg)](../../releases/latest)
+**Une application gratuite pour nettoyer, réparer et diagnostiquer Windows, même sans être expert.**
+
+Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : k1rOuX.
 
 [![Version](captures/badges/version.svg)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
 [![License: GPL-3.0](captures/badges/license.svg)](LICENSE)
 [![Build and tests](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/actions/workflows/build.yml)
 [![Platform: Windows 10 | 11](captures/badges/platform.svg)](https://github.com/k1rOuX/k1rOuX-Maintenance-Tool/releases/latest)
 
+[![Télécharger pour Windows](captures/badges/telecharger.svg)](../../releases/latest)
+
 🇬🇧 [Read in English](README.md)
 
-Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : k1rOuX.
+![Démonstration : mises à jour, nettoyage, programmes au démarrage, thèmes et langues](captures/demo.gif)
+
+</div>
+
+## En bref
+
+- **Tout au même endroit** : nettoyage, mises à jour de logiciels, programmes au démarrage, DNS, santé des disques, erreurs et réparation de Windows.
+- **Un seul fichier `.exe`, gratuit et open source** : ni installation, ni compte, ni publicité, ni télémétrie.
+- **Vous choisissez ce qui est supprimé** : rien n'est coché d'avance dans les fenêtres de nettoyage, et une confirmation est demandée. Seule exception : les fichiers temporaires de plus de 24 h, que la maintenance complète (et la maintenance mensuelle, si vous l'activez) supprime sans autre question.
+- **Retour en arrière possible** pour les DNS, les programmes au démarrage et les entrées orphelines : l'état d'origine est enregistré avant tout changement.
+- **Des résultats clairs** : les problèmes détectés sont classés par gravité, avec un conseil.
+- **12 langues et 8 thèmes**, plus un thème à vos couleurs.
 
 ## Captures d'écran
 
-![Démonstration : mises à jour, thèmes et langues](captures/demo.gif)
-
-![Choix des logiciels à mettre à jour, avec leur taille](captures/mises_a_jour.png)
-
-![Changement de DNS, chaque serveur testé en direct](captures/changer_dns.png)
+| Mises à jour de logiciels | Changer de DNS |
+|:---:|:---:|
+| ![Choix des logiciels à mettre à jour, avec leur taille](captures/mises_a_jour.png) | ![Changement de DNS, chaque serveur testé en direct](captures/changer_dns.png) |
+| **Nettoyage** | **Programmes au démarrage** |
+| ![Choix de ce qui sera vidé, avec l'espace à libérer](captures/nettoyage.png) | ![Choix des programmes lancés avec Windows](captures/demarrage.png) |
 
 ## Téléchargement
 
@@ -46,11 +65,11 @@ Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ �
 | Nettoyage temporaire | Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
-| CHKDSK | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
-| DISM | Vérifie l'image Windows et ne la répare que si nécessaire |
-| SFC | Vérifie les fichiers système |
+| Vérifier le disque (CHKDSK) | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
+| Vérifier l'image Windows (DISM) | Vérifie l'image Windows et ne la répare que si nécessaire |
+| Vérifier les fichiers système (SFC) | Vérifie les fichiers système |
 
-Les composants Windows et les entrées orphelines n'en font pas partie : ils se lancent à part, depuis les groupes *Nettoyage* et *Outils*.
+Les composants Windows et les entrées orphelines n'en font pas partie : ils se lancent à part, depuis les groupes *Nettoyage* et *Logiciels*.
 
 Chaque étape peut aussi être lancée seule. **Arrêter après l'étape en cours** n'interrompt pas l'opération en cours.
 
@@ -64,16 +83,21 @@ Quand une opération échoue, le journal l'explique en quelques lignes, avec un 
 
 Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données. Les secteurs défectueux déjà connus de Windows sont signalés, quelle que soit sa langue ; si le bilan de CHKDSK n'est pas reconnu, « — » s'affiche.
 
-### Outils
+### Nettoyage du disque
+
+- **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
+- **Composants Windows** : supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées.
+
+### Logiciels
+
+- **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer. Pendant l'installation, une case par logiciel montre l'avancement, avec la quantité téléchargée et la vitesse quand Windows les fournit. La fenêtre de choix indique le poids de chaque téléchargement quand le serveur de l'éditeur le fournit.
+- **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
+- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`). Les sauvegardes se restaurent depuis la fenêtre, de la plus récente à la plus ancienne ; une entrée recréée entre-temps n'est jamais écrasée.
+
+### Réseau
 
 - **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS, avec un résumé qui indique où se situe la panne (câble ou Wi-Fi, box, fournisseur d'accès, DNS) et signale une connexion instable. Chaque DNS configuré (IPv4 et IPv6) est interrogé ; s'ils sont tous muets alors que d'autres répondent, l'appli propose d'en changer : liste adaptée au pays, classée par type de protection et testée en direct, réglage d'origine enregistré et restaurable. S'il échoue, un bouton propose une réparation douce (cache DNS et adresse IP). Seulement si elle ne suffit pas, une réinitialisation de Winsock et TCP/IP est proposée, après confirmation et enregistrement de la configuration ; un redémarrage est nécessaire.
 - **Changer de DNS** : disponible même quand tout fonctionne. Vos serveurs actuels sont testés, puis vous choisissez dans la même liste que le diagnostic réseau ; le réglage d'origine est enregistré et restaurable.
-- **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
-- **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
-- **Rechercher les mises à jour** : liste les mises à jour `winget`, puis permet de choisir lesquelles installer. Pendant l'installation, une case par logiciel montre l'avancement, avec la quantité téléchargée et la vitesse quand Windows les fournit. La fenêtre de choix indique le poids de chaque téléchargement quand le serveur de l'éditeur le fournit.
-- **Programmes au démarrage** : liste et désactive les éléments lancés avec Windows.
-- **Composants Windows** : supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées.
-- **Entrées orphelines** : logiciels désinstallés encore listés, démarrages automatiques et « App Paths » visant un fichier disparu, valeurs de démarrage vides. Rien n'est coché par défaut ; une sauvegarde est créée avant toute suppression dans `%LOCALAPPDATA%\k1rOuX\sauvegardes_registre` (fichier `.reg`). Les sauvegardes se restaurent depuis la fenêtre, de la plus récente à la plus ancienne ; une entrée recréée entre-temps n'est jamais écrasée.
 
 ### Suppression de fichiers
 
@@ -99,13 +123,15 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Test de la mémoire** : pendant 5, 15 ou 30 minutes au choix, enchaîne en boucle sur la mémoire libre des motifs fixes, des bits baladeurs, des données aléatoires, des copies de blocs et un essai de rétention, avec plusieurs cœurs. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire occupée par Windows et vos logiciels.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
 - **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Seuls les deux dossiers temporaires habituels de Windows sont vidés (`%LOCALAPPDATA%\Temp` et `C:\Windows\Temp`). Si la variable `TEMP` désigne un autre emplacement, ou si l'un de ces dossiers est remplacé par une jonction, il n'est pas nettoyé et l'application le signale.
+- **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
 
 ## Rapport, maintenance planifiée et aide
 
 - **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session, et l'ouvre.
 - **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
+- **Fermer pendant une analyse** : la fenêtre peut se fermer pendant une simple lecture (disques, erreurs, réseau…), même si Windows ne répond plus. Pendant une opération qui modifie le PC, elle reste ouverte jusqu'à la fin.
 - **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, si le PC est allumé et votre session ouverte. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
-- **À propos** (⚙️) : version, README et journal d'erreurs.
+- **À propos** (⚙️) : version, README et journal d'erreurs. **Effacer** supprime ce journal après confirmation ; **Ouvrir le dossier** montre son fichier.
 
 ## Confort
 
@@ -114,10 +140,11 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 11 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
 - **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. L'icône n'apparaît dans la zone de notification que pendant 15 secondes ; un clic sur elle ou sur la notification ramène la fenêtre au premier plan.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
-- **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours) et redémarrage en attente.
+- **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours ; vider seulement le cache DNS ne la change pas) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.
-- **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte.
-- **Panneau latéral** : les groupes sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Maintenance complète*.
+- **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte. Les longs chemins de l'analyse du disque y sont abrégés ; le chemin entier s'affiche au survol et figure dans le texte copié et dans le journal enregistré.
+- **Échelle de Windows** : toute la fenêtre suit le réglage de Windows (125 %, 150 %, 250 %…). Dans le nettoyage, les mises à jour et la suppression de fichiers, un appui sur le texte coche la ligne, à la souris comme au doigt.
+- **Panneau latéral** : cinq groupes, *Nettoyage*, *Logiciels*, *Réseau*, *Diagnostic* et *Vérification et réparation*. Ils sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Maintenance complète*.
 - **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
 - **Alertes de fin** : seulement pour DISM, SFC, les composants Windows, les mises à jour, le test de la mémoire et les opérations de plus de 60 s. Désactivables dans ⚙️.
@@ -144,7 +171,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 | Valeur ou sous-clé | Contenu |
 |---|---|
 | `langue` | Code de la langue (`fr`, `en`, `de`…) |
-| `theme` | `clair`, `sombre`, `laiton`, `phosphore`, `ocean`, `violet`, `sepia` ou `cx` |
+| `theme` | `clair`, `sombre`, `laiton`, `phosphore`, `ocean`, `violet`, `sepia`, `cx` ou `perso` (thème personnalisé) |
 | `notifications` | `oui` ou `non` |
 | `analyse_demarrage` | `oui` ou `non` |
 | `maj_auto` | Recherche de nouvelles versions : `oui` ou `non` |
@@ -157,6 +184,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 | `dernier\` | Date et résultat de la dernière exécution de chaque opération |
 | `maj_exclues` | Logiciels décochés dans les mises à jour |
 | `geometrie` | Taille et position de la fenêtre |
+| `geometrie_echelle` | Échelle de Windows au moment où cette taille a été enregistrée |
 
 Une valeur n'apparaît qu'une fois enregistrée.
 
@@ -167,8 +195,12 @@ Dossier `%LOCALAPPDATA%\k1rOuX\` :
 | Fichier | Contenu |
 |---|---|
 | `demarrage_original.json` | État d'origine des programmes au démarrage modifiés. **Ne le supprimez pas** si vous voulez pouvoir annuler. |
+| `dns_precedent.json` | Vos réglages DNS d'origine. **Ne le supprimez pas** si vous voulez pouvoir les restaurer. |
+| `*_copie.json` | Copies de ces deux fichiers, utilisées si l'un d'eux est abîmé |
+| `*_abime_*.json` | Fichiers trouvés abîmés, mis de côté au lieu d'être écrasés |
+| `network_*.txt` | Configuration réseau enregistrée avant une réinitialisation. Contient vos adresses IP et MAC. |
 | `coche_*.png` | Images des cases cochées selon le thème, recréées par l'application |
-| `erreurs.log` | Erreurs de l'application |
+| `erreurs.log` | Erreurs de l'application ; au-delà de 500 Ko, les plus anciennes passent dans `erreurs.log.ancien` |
 | `maintenance_auto.log` | Résultat de la dernière maintenance planifiée |
 | `sauvegardes_registre\` | Sauvegardes faites avant de supprimer des entrées orphelines |
 
@@ -223,18 +255,22 @@ La maintenance complète s'interrompt et vous demande quoi faire : continuer san
 | `maj.py` | Recherche d'une nouvelle version sur GitHub |
 | `codes_arret.py` | Codes d'arrêt des écrans bleus |
 | `tests/` | Tests automatiques, lancés avant chaque compilation |
+| `captures/` | Images des README et scripts qui les créent, absents du `.exe` |
 | `reglages.py` | Export et import des réglages |
 | `gravite.py` | Niveaux de gravité des problèmes détectés |
 | `tableau.py` | Logique du tableau de bord |
 | `perso.py` | Thème personnalisé |
 | `questions.py` | Confirmations Oui / Non dans la langue de l'appli |
+| `icones.py` | Icônes du panneau latéral |
+| `affichage.py` | Échelle de Windows, taille des fenêtres, listes à cocher, menus et journal |
 | `version_exe.py` | Informations de version du `.exe` |
 | `memoire.py` | Test rapide de la mémoire libre |
 | `performances.py` | Mesure des performances (WinSAT) |
 | `serveurs_dns.py` | Test et changement des DNS |
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
-| `erreurs.py` | Journal d'erreurs |
+| `erreurs.py` | Journal d'erreurs et explication des échecs |
+| `originaux.py` | Réglages d'origine (démarrage, DNS), enregistrés en double |
 | `systeme.py` | Chemins complets des programmes de Windows |
 | `suivi_maj.py` | Suivi des mises à jour de logiciels |
 | `barre_segmentee.py` | Barre d'avancement : une case par logiciel |
@@ -261,4 +297,4 @@ Rôles dans l'équipe :
 
 ## Confidentialité
 
-Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau, *Changer de DNS* et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. Le test réseau contacte par ping votre box, Cloudflare et, si besoin, une seconde adresse publique, et envoie une question DNS de test (pour un site de Microsoft, puis pour `example.com` si le serveur ne répond pas) à vos serveurs DNS et à quelques serveurs publics (Cloudflare, Google, plus Yandex en Russie ou AliDNS en Chine) ; les autres services de la liste ne sont interrogés que si les vôtres ne répondent pas. *Changer de DNS* envoie cette même question à vos serveurs et à tous les services qu'il propose. Si vos serveurs semblent muets, l'application demande aussi à Windows de chercher un nom tiré au hasard sous `microsoft.com`, qui ne contient aucune information sur vous ou votre PC. À l'ouverture de la fenêtre de choix des mises à jour, l'application demande aux serveurs des éditeurs la taille de chaque installateur, sans le télécharger. Dans *Programmes au démarrage*, le bouton *Rechercher sur le Web* des détails ouvre dans votre navigateur une recherche Google avec le nom de l'élément et celui de son fichier, jamais son emplacement. La réparation DISM, si elle est nécessaire, peut télécharger des fichiers depuis Windows Update. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.
+Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau, *Changer de DNS* et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. Le test réseau contacte par ping votre box, Cloudflare et, si besoin, une seconde adresse publique, et envoie une question DNS de test (pour un site de Microsoft, puis pour `example.com` si le serveur ne répond pas) à vos serveurs DNS et à quelques serveurs publics (Cloudflare, Google, plus Yandex en Russie ou AliDNS en Chine) ; les autres services de la liste ne sont interrogés que si les vôtres ne répondent pas. *Changer de DNS* envoie cette même question à vos serveurs et à tous les services qu'il propose. Après un changement ou une restauration des DNS, les serveurs en place sont testés comme dans le test réseau. Si vos serveurs semblent muets, l'application demande aussi à Windows de chercher un nom tiré au hasard sous `microsoft.com`, qui ne contient aucune information sur vous ou votre PC. À l'ouverture de la fenêtre de choix des mises à jour, l'application demande aux serveurs des éditeurs la taille de chaque installateur, sans le télécharger. Dans *Programmes au démarrage*, le bouton *Rechercher sur le Web* des détails ouvre dans votre navigateur une recherche Google avec le nom de l'élément et celui de son fichier, jamais son emplacement. La réparation DISM, si elle est nécessaire, peut télécharger des fichiers depuis Windows Update. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.

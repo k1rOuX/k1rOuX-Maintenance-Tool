@@ -583,12 +583,9 @@ def une_image(nom, sortie, temporaire):
     images = liste_des_images()
     _, prendre, *arguments = images[nom]
     lignes = machine(application) if nom == next(iter(images)) else []
-    if lignes:
-        lignes.append(f"Emojis à liseré sans correction : {len(emojis.liseres(22))}"
-                      f" sur {len(emojis.ESSAI)}")
     try:
         emojis.corriger()
-    except Exception:  # l'image est prise quand même, et le contrôle dira si elle est nette
+    except Exception:  # l'image est prise quand même, et le contrôle la signalera
         lignes.append(traceback.format_exc())
     try:
         prendre(Atelier(application, os.path.join(temporaire, "reglages.ini")),
@@ -600,8 +597,9 @@ def une_image(nom, sortie, temporaire):
         restes = emojis.liseres(23)
         if restes:
             lignes.append("LISERÉ possible autour des emojis : " + " ".join(restes))
-        elif len(lignes) > 1:
-            lignes.append("Emojis à liseré après correction : 0")
+        elif lignes:
+            lignes.append(f"Emojis dessinés avec la correction : {len(emojis.ESSAI)}"
+                          f" sur {len(emojis.ESSAI)}")
         reussie = not REFUS and not restes
     print("\n".join(lignes + ["REFUSÉ : " + refus for refus in REFUS]))
     sys.stdout.flush()
