@@ -630,7 +630,7 @@ class Worker(QThread):
     def executer(self, cle, core):
         """Lance une opération et mesure sa durée. N'émet aucun signal."""
         debut = time.monotonic()
-        core.etat = None
+        core.etat, core.annule = None, False
         try:
             succes, message = getattr(core, METHODES[cle])()
         except Exception as e:  # une étape en échec ne bloque pas les autres
@@ -661,8 +661,10 @@ class Worker(QThread):
         date = f"{datetime.now():%d/%m %H:%M}"
         hors_diag = self.depuis_outil and cle == "dnschange"
         # un aperçu ne nettoie rien ; l'outil DNS n'a pas de date ; remettre les anciens
-        # DNS n'est pas un diagnostic du réseau, même après un changement qu'il a proposé
-        if cle not in ("preview", "dnstool", "dnsrestore") and not hors_diag:
+        # DNS n'est pas un diagnostic du réseau, même après un changement qu'il a proposé ;
+        # après un arrêt demandé, la date du dernier résultat reste
+        if (cle not in ("preview", "dnstool", "dnsrestore") and not hors_diag
+                and not core.annule):
             nom_date = tableau.TUILES.get(cle, cle)
             preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
         # vider seulement le cache DNS n'est pas une maintenance du PC
@@ -970,7 +972,9 @@ class MainWindow(QMainWindow):
         principal.addWidget(self.progression)
 
         self.minuterie = QTimer(self)
-        self.minuterie.timeout.connect(self.actualiser_statut)
+        self.minuterie.setSingleShot(True)
+        self.minuterie.setTimerType(Qt.PreciseTimer)
+        self.minuterie.timeout.connect(self.battre)
         # visible le temps d'une notification seulement ; un clic ramène la fenêtre
         self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
         self.tray.setToolTip("k1rOuX Maintenance Tool")
@@ -1935,8 +1939,14 @@ class MainWindow(QMainWindow):
 
     def demarrer_chrono(self, nom):
         self.etape_nom, self.etape_debut = nom, time.monotonic()
+        self.battre()
+
+    def battre(self):
+        """Affiche le temps écoulé, puis attend le changement de seconde suivant. Répéter
+        « 1000 ms » prendrait un peu de retard à chaque fois, et une seconde finirait par manquer."""
         self.actualiser_statut()
-        self.minuterie.start(1000)
+        ecoule = int(1000 * (time.monotonic() - self.etape_debut))
+        self.minuterie.start(1010 - ecoule % 1000)
 
     def actualiser_statut(self):
         minutes, secondes = divmod(int(time.monotonic() - self.etape_debut), 60)

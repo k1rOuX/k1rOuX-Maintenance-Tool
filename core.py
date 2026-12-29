@@ -562,6 +562,7 @@ class CoreMaintenance(Diagnostic):
         self.maj_disponibles = None
         self.gros_fichiers = None  # (taille, chemin) proposés à la suppression
         self.partiel = False    # une partie seulement a réussi
+        self.annule = False     # arrêtée par l'utilisateur, sans résultat
         self.paquets = []       # (nom, identifiant, version, nouvelle)
         self.selection = None   # identifiants cochés, None : tous
         self.arret = lambda: False  # arrêt demandé par l'interface
@@ -748,7 +749,7 @@ class CoreMaintenance(Diagnostic):
         apres = performances.derniere(performances.dossier()) if code == 0 else None
         if not apres or apres[0] < debut - 2:  # jamais un ancien résultat présenté comme neuf
             if suivi.arret:
-                self.partiel = True
+                self.partiel, self.annule = True, suivi.arret == "demande"
                 return False, "\n".join(suivi.explication())
             return False, self._echec(t(self.langue, "perf_echec", code=code & 0xFFFFFFFF),
                                       sortie, f"WinSAT (code {code})")
@@ -811,7 +812,7 @@ class CoreMaintenance(Diagnostic):
                                                    n=erreurs, essais=essais)),
                 "💡 " + par_phrases(t(self.langue, "mem_conseil"))])
         if not complet:
-            self.partiel = True
+            self.partiel = self.annule = True
             return False, t(self.langue, "mem_arrete")
         return True, "\n".join([
             t(self.langue, "mem_ok", taille=testee, totale=self._taille(totale), cycles=cycles),
@@ -1316,7 +1317,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             racine, lecteurs, supprimable, self.arret,
             lambda octets: self.progress(min(int(100 * octets / utilise), 99)))
         if resultat is None:
-            self.partiel = True  # affiché ⚠️
+            self.partiel = self.annule = True  # affiché ⚠️
             return False, t(self.langue, "analyse_annulee")
         dossiers, fichiers, candidats, (refus, erreurs, exemples) = resultat
         self.gros_fichiers = candidats

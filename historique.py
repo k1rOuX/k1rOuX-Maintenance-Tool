@@ -87,7 +87,16 @@ def charger():
 
 
 def trier(contenu):
-    return sorted((e for cle, e in contenu.items() if cle != EFFACE), key=quand)
+    """De la plus ancienne à la plus récente. Windows recopie parfois un résultat dans un nouveau
+    fichier, sans rien mesurer : les quatre vitesses sont alors identiques jusqu'aux décimales,
+    ce que deux vraies mesures ne donnent pas. Seul le premier est montré."""
+    gardees, vues = [], set()
+    for e in sorted((e for cle, e in contenu.items() if cle != EFFACE), key=quand):
+        vitesses = tuple(e[c] for c in SERIES)
+        if e["source"] == "app" or vitesses not in vues:
+            gardees.append(e)
+        vues.add(vitesses)
+    return gardees
 
 
 def ajouter(chemin, entree):
@@ -107,7 +116,7 @@ def effacer():
 # ---------- comparaison ----------
 
 class Point:
-    """Un jour de mesure : la valeur du milieu si la mesure a été faite plusieurs fois."""
+    """Un jour de mesure : la valeur médiane si la mesure a été faite plusieurs fois."""
 
     def __init__(self, mesures, comptees, changes):
         self.mesures = mesures

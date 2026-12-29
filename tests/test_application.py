@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from string import Formatter
 from types import SimpleNamespace
 from unittest import mock
@@ -1373,7 +1373,7 @@ class Performances(MesureSimulee):
 
     def test_baisse_confirmee_a_la_deuxieme(self):
         for jour in (30, 20, 10):
-            self.ecrire(f"jour{jour}", age=jour * self.JOUR)
+            self.ecrire(f"jour{jour}", age=jour * self.JOUR, cpu=1000 + jour)
         coeur, (_, texte) = self.mesurer(seq=3000)
         self.assertEqual(coeur.etat, (gravite.INFO, 1))
         self.assertNotIn("🟠", texte)
@@ -1442,6 +1442,17 @@ class Performances(MesureSimulee):
             if fichier.endswith(".xml"):
                 os.remove(os.path.join(self.dossier, fichier))
         self.assertEqual(len(historique.charger()), 2)
+
+    def test_resultat_recopie_par_windows(self):
+        self.ecrire("a", age=30 * self.JOUR, seq=5330.125)
+        self.ecrire("b", age=2 * self.JOUR, seq=5330.125)  # vu sur un vrai PC : mêmes décimales
+        self.ecrire("c", age=self.JOUR, seq=5330.126)
+        mesures = historique.charger()
+        self.assertEqual([m["seq"] for m in mesures], [5330.125, 5330.126])
+        self.assertGreater(historique.quand(mesures[1]) - historique.quand(mesures[0]),
+                           timedelta(days=28))  # la première des deux, la vraie
+        self.mesurer(seq=5330.125)  # une mesure faite avec l'application est toujours gardée
+        self.assertEqual(len(historique.charger()), 3)
 
     def test_effacer_ne_fait_pas_revenir_celles_de_windows(self):
         self.ecrire("a", age=3600)

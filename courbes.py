@@ -3,7 +3,7 @@ import csv
 import math
 from datetime import datetime, timedelta
 
-from PyQt5.QtCore import QLocale, QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
@@ -18,7 +18,7 @@ from langues import VIRGULE, entier, lisible, t
 from questions import oui_non
 
 PERIODES = (("tout", None), ("an", 365), ("trimestre", 91))  # en jours
-MOIS_ANNEE = {"ja": "{a}年{m}月", "zh": "{a}年{m}月", "ko": "{a}년 {m}월"}
+MARGE = 20  # de part et d'autre de la courbe : la moitié d'une date
 SOUS_LA_COURBE = 20  # place des dates
 
 
@@ -28,6 +28,30 @@ def graduation(valeur):
         return 1
     ordre = 10 ** math.floor(math.log10(valeur))
     return next(k * ordre for k in (1, 1.5, 2, 3, 4, 5, 6, 8, 10) if k * ordre >= valeur)
+
+
+def repartir(moments, largeur, mini):
+    """Abscisses de 0 à largeur, espacées selon le temps écoulé. Des mesures rapprochées, après
+    des semaines sans aucune, gardent au moins « mini » entre elles pour ne pas se chevaucher ;
+    moins si elles sont nombreuses, pour que les longues périodes vides se voient encore."""
+    if len(moments) < 2:
+        return [largeur / 2] * len(moments)
+    durees = [max(0, b - a) for a, b in zip(moments, moments[1:])]
+    mini = min(mini, 0.6 * largeur / len(durees))
+    serres = set()
+    while True:
+        reste = sum(d for i, d in enumerate(durees) if i not in serres)
+        echelle = (largeur - mini * len(serres)) / reste if reste else 0
+        nouveaux = {i for i, d in enumerate(durees) if i not in serres and d * echelle < mini}
+        if not nouveaux:
+            break
+        serres |= nouveaux
+    if len(serres) == len(durees):  # toutes au même moment
+        mini = largeur / len(durees)
+    abscisses = [0]
+    for i, d in enumerate(durees):
+        abscisses.append(abscisses[-1] + (mini if i in serres else d * echelle))
+    return abscisses
 
 
 def degres(langue, valeur):
@@ -56,15 +80,16 @@ class Courbe(QWidget):
         self.langue, self.couleurs = langue, couleurs
         self.graduations, self.dates, self.discrete = graduations, dates, discrete
         self.points, self.valeurs, self.selection = [], [], None
+        self.placees = None, []
         self.alignees = [self]  # courbes affichées l'une sous l'autre, aux mêmes dates
         self.setMinimumHeight(hauteur)
 
-    def montrer(self, points, valeurs, ecrire, periodes=(), basses=(), maximum=None, limite=None,
-                note=""):
+    def montrer(self, points, valeurs, ecrire, periodes=(), basses=(), maximum=None, limite=None):
         """valeurs : une par point, None si elle est inconnue. periodes : (début, fin, référence).
-        limite : trait en pointillés. note : écrite au-dessus de la dernière référence."""
+        limite : trait en pointillés."""
         self.points, self.valeurs, self.ecrire = points, valeurs, ecrire
-        self.periodes, self.basses, self.limite, self.note = periodes, basses, limite, note
+        self.placees = None, []
+        self.periodes, self.basses, self.limite = periodes, basses, limite
         connues = [v for v in [*valeurs, limite, *(r for _, _, r in periodes)] if v]
         self.maximum = max(maximum or 0, graduation(max(connues, default=1) * 1.08)
                            if not maximum or max(connues, default=0) > maximum else 0)
@@ -85,11 +110,19 @@ class Courbe(QWidget):
         bas = SOUS_LA_COURBE if self.dates else 6
         return QRectF(gauche, 8, max(10, self.width() - gauche - 12), max(10, self.height() - 8 - bas))
 
-    def x(self, moment):
+    def x(self, rang):
         cadre = self.cadre()
-        debut, fin = self.points[0].date.timestamp(), self.points[-1].date.timestamp()
-        part = (moment.timestamp() - debut) / (fin - debut) if fin > debut else 0.5
-        return self.sens(cadre.left() + 8 + part * (cadre.width() - 16))
+        taille = cadre.left(), cadre.width()
+        if self.placees[0] != taille:
+            large = max(1, cadre.width() - 2 * MARGE)
+            self.placees = taille, [cadre.left() + MARGE + x for x in repartir(
+                [p.date.timestamp() for p in self.points], large, self.largeur_date() + 14)]
+        return self.sens(self.placees[1][rang])
+
+    def ecart_mini(self):
+        """Distance entre les deux points les plus proches."""
+        x = [self.x(i) for i in range(len(self.points))]
+        return min((abs(b - a) for a, b in zip(x, x[1:])), default=self.width())
 
     def y(self, valeur):
         cadre = self.cadre()
@@ -107,46 +140,28 @@ class Courbe(QWidget):
     def mousePressEvent(self, evenement):
         connus = [i for i, v in enumerate(self.valeurs) if v is not None]
         if connus and self.selection is not None:
-            self.choisi.emit(min(connus, key=lambda i: abs(self.x(self.points[i].date)
-                                                           - evenement.x())))
+            self.choisi.emit(min(connus, key=lambda i: abs(self.x(i) - evenement.x())))
         else:  # quatre courbes : toute la carte réagit
             super().mousePressEvent(evenement)
 
     # ---------- dates ----------
 
-    def nom_du_mois(self, annee, mois, entier_):
-        if entier_ and self.langue in MOIS_ANNEE:
-            return MOIS_ANNEE[self.langue].format(a=annee, m=mois)
-        nom = QLocale(self.langue).standaloneMonthName(mois, QLocale.ShortFormat)
-        return f"{nom} {annee}" if entier_ else nom
+    def dates_courtes(self):
+        """L'année n'est écrite que si elle change."""
+        format_ = "%d/%m" if len({p.date.year for p in self.points}) == 1 else "%d/%m/%y"
+        return [lisible(self.langue, p.date.strftime(format_)) for p in self.points]
+
+    def largeur_date(self):
+        return max(map(self.fontMetrics().horizontalAdvance, self.dates_courtes()), default=0)
 
     def reperes(self):
-        """[(x, texte)] : jours ou mois à intervalles réguliers, sans se toucher."""
-        debut, fin = self.points[0].date, self.points[-1].date
-        if (fin - debut).days <= 62:
-            premier = debut.replace(hour=12, minute=0, second=0)
-            jours = [premier + timedelta(days=n) for n in range((fin - debut).days + 2)]
-            dates, pas = [j for j in jours if j.date() <= fin.date()], (1, 2, 7, 14, 28, 62)
-
-            def nommer(_, moment):
-                return lisible(self.langue, f"{moment:%d/%m}")
-        else:
-            dates, annee, mois = [], debut.year, debut.month
-            while datetime(annee, mois, 1) <= fin:
-                if datetime(annee, mois, 1) >= debut:
-                    dates.append(datetime(annee, mois, 1))
-                annee, mois = (annee + 1, 1) if mois == 12 else (annee, mois + 1)
-            pas = (1, 2, 3, 6, 12, 24, 60, 120)
-
-            def nommer(rang, moment):
-                return self.nom_du_mois(moment.year, moment.month, not rang or moment.month == 1)
-        largeur = self.fontMetrics().horizontalAdvance
-        for ecart in pas:
-            choix = [(self.x(d), nommer(i, d)) for i, d in enumerate(dates[::ecart])]
-            if all(abs(b[0] - a[0]) > (largeur(a[1]) + largeur(b[1])) / 2 + 12
-                   for a, b in zip(choix, choix[1:])):
-                break
-        return choix
+        """[(x, texte)] : la date de chaque point, sauf celles qui en toucheraient une autre.
+        La dernière y est toujours."""
+        gardes, place = [], self.largeur_date() + 10
+        for i, texte in reversed(list(enumerate(self.dates_courtes()))):
+            if not gardes or abs(self.x(i) - gardes[-1][0]) >= place:
+                gardes.append((self.x(i), texte))
+        return gardes
 
     # ---------- dessin ----------
 
@@ -175,7 +190,7 @@ class Courbe(QWidget):
                                  Qt.AlignCenter | Qt.TextDontClip, texte)
         self.dessiner_references(peintre, cadre, discret)
         if self.selection is not None:
-            x = self.x(self.points[self.selection].date)
+            x = self.x(self.selection)
             peintre.setPen(QPen(discret, 1))
             peintre.drawLine(QPointF(x, cadre.top()), QPointF(x, cadre.bottom()))
         self.dessiner_valeurs(peintre)
@@ -187,44 +202,28 @@ class Courbe(QWidget):
         for debut, fin, valeur in traits:
             gauche = self.sens(cadre.left())
             if debut:  # matériel remplacé : trait plein entre les deux époques
-                gauche = (self.x(self.points[debut - 1].date) + self.x(self.points[debut].date)) / 2
+                gauche = (self.x(debut - 1) + self.x(debut)) / 2
                 peintre.setPen(QPen(discret, 1))
                 peintre.drawLine(QPointF(gauche, cadre.top()), QPointF(gauche, cadre.bottom()))
             if not valeur:
                 continue
             derniere = fin == len(self.points)
             droite = (self.sens(cadre.right()) if derniere else
-                      (self.x(self.points[fin - 1].date) + self.x(self.points[fin].date)) / 2)
+                      (self.x(fin - 1) + self.x(fin)) / 2)
             peintre.setPen(pointilles)
             peintre.drawLine(QPointF(gauche, self.y(valeur)), QPointF(droite, self.y(valeur)))
-            if derniere and self.note:
-                peintre.setPen(discret)
-                largeur = self.fontMetrics().horizontalAdvance(self.note) + 4
-                cote = Qt.AlignLeft if self.layoutDirection() == Qt.RightToLeft else Qt.AlignRight
-                # sous le trait, ou au-dessus si la courbe y passe
-                places = [self.zone(cadre.right() - largeur - 14, self.y(valeur) + ecart, largeur, 16)
-                          for ecart in (12, -26)]
-                libres = [z for z in places if z.top() >= 0 and not self.traverse(z, debut)]
-                peintre.drawText((libres or places)[0], cote | Qt.AlignAbsolute | Qt.AlignVCenter
-                                 | Qt.TextDontClip, self.note)
-
-    def traverse(self, zone, debut):
-        """La courbe passe-t-elle dans cette zone ? Seulement les mesures à partir de debut."""
-        large = zone.adjusted(-4, -4, 4, 4)
-        suite = [QPointF(self.x(p.date), self.y(v))
-                 for p, v in list(zip(self.points, self.valeurs))[debut:] if v is not None]
-        return any(large.contains(a + (b - a) * n / 40)
-                   for a, b in zip(suite, suite[1:]) for n in range(41))
 
     def dessiner_valeurs(self, peintre):
         trait = QColor(self.couleurs["discret" if self.discrete else "info"])
         bornes = [(debut, fin) for debut, fin, _ in self.periodes] or [(0, len(self.points))]
         for debut, fin in bornes:
-            suite = [QPointF(self.x(self.points[i].date), self.y(self.valeurs[i]))
+            suite = [QPointF(self.x(i), self.y(self.valeurs[i]))
                      for i in range(debut, fin) if self.valeurs[i] is not None]
             peintre.setPen(QPen(trait, 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             peintre.drawPolyline(QPolygonF(suite))
         rayon = 3.6 if self.graduations == 2 else 4.5
+        # points nombreux : plus petits, le trait reste visible
+        rayon = max(1.5, min(rayon, self.ecart_mini() / 4))
         for i, (point, valeur) in enumerate(zip(self.points, self.valeurs)):
             if valeur is None:
                 continue
@@ -232,10 +231,11 @@ class Courbe(QWidget):
                        else QColor(self.couleurs["alerte"]) if self.basses and self.basses[i]
                        else trait)
             r = rayon + 2 * (i == self.selection)
-            centre = QPointF(self.x(point.date), self.y(valeur))
+            centre = QPointF(self.x(i), self.y(valeur))
             peintre.setPen(Qt.NoPen)
             peintre.setBrush(QColor(self.couleurs["zone"]))
-            peintre.drawEllipse(centre, r + 2, r + 2)
+            bord = min(2, r / 2)
+            peintre.drawEllipse(centre, r + bord, r + bord)
             dessiner_point(peintre, centre, r, couleur, point.windows)
 
 
@@ -367,28 +367,32 @@ class FenetreHistorique(QDialog):
         ligne, self.legendes = QHBoxLayout(), {}
         ligne.setSpacing(6)
         for genre, cle in (("plein", "app"), ("vide", "windows"), ("trait", "legende")):
-            largeur = 26 if genre == "trait" else 12
-            image = affichage.image_nette(largeur, 12)
-            image.fill(Qt.transparent)
-            peintre = QPainter(image)
-            peintre.setRenderHint(QPainter.Antialiasing)
-            if genre == "trait":
-                pointilles = QPen(QColor(self.couleurs["discret"]), 1.5)
-                pointilles.setDashPattern([4, 3])
-                peintre.setPen(pointilles)
-                peintre.drawLine(QPointF(0, 6), QPointF(largeur, 6))
-            else:
-                dessiner_point(peintre, QPointF(6, 6), 4, QColor(self.couleurs["info"]),
-                               genre == "vide")
-            peintre.end()
             signe, texte = QLabel(), etiquette(self.dire(cle), nom="discret")
-            signe.setPixmap(image)
+            signe.setPixmap(self.signe(genre))
             ligne.addWidget(signe)
             ligne.addWidget(texte)
             ligne.addSpacing(14)
             self.legendes[genre] = signe, texte
         ligne.addStretch()
         return ligne
+
+    def signe(self, genre):
+        """Image de la légende : point plein, point vide ou trait de la référence."""
+        largeur = 26 if genre == "trait" else 12
+        image = affichage.image_nette(largeur, 12)
+        image.fill(Qt.transparent)
+        peintre = QPainter(image)
+        peintre.setRenderHint(QPainter.Antialiasing)
+        if genre == "trait":
+            pointilles = QPen(QColor(self.couleurs["discret"]), 1.5)
+            pointilles.setDashPattern([4, 3])
+            peintre.setPen(pointilles)
+            peintre.drawLine(QPointF(0, 6), QPointF(largeur, 6))
+        else:
+            dessiner_point(peintre, QPointF(6, 6), 4, QColor(self.couleurs["info"]),
+                           genre == "vide")
+        peintre.end()
+        return image
 
     def page_detail(self):
         page = QWidget()
@@ -398,7 +402,14 @@ class FenetreHistorique(QDialog):
         self.titre_detail = etiquette(style="font-weight:bold; font-size:10pt;")
         self.sous_titre = etiquette(nom="discret", renvoi=True)
         self.grande = Courbe(self.langue, self.couleurs, 110, graduations=4)
-        contenu.addWidget(self.titre_detail)
+        # la référence est écrite ici : près des points, elle les gênerait
+        entete, self.reference = QHBoxLayout(), (QLabel(), etiquette(nom="discret"))
+        self.reference[0].setPixmap(self.signe("trait"))
+        entete.setSpacing(6)
+        entete.addWidget(self.titre_detail, 1)
+        for element in self.reference:
+            entete.addWidget(element)
+        contenu.addLayout(entete)
         contenu.addWidget(self.sous_titre)
         contenu.addWidget(self.grande, 1)
         gras = "font-weight:bold; padding-top:4px;"
@@ -574,9 +585,11 @@ class FenetreHistorique(QDialog):
         serie, unite = self.analyse.series[cle], t(self.langue, "perf_debit", v="").strip()
         self.titre_detail.setText(self.nom(cle))
         self.sous_titre.setText(f"{self.dire('d_' + cle)} ({unite})")
-        reference = (self.dire("reference", v=debit(self.langue, serie.reference))
-                     if serie.reference else "")
-        self.grande.montrer(self.points, ecrire=lambda v: entier(self.langue, v), note=reference,
+        for element in self.reference:
+            element.setVisible(bool(serie.reference))
+        if serie.reference:
+            self.reference[1].setText(self.dire("reference", v=debit(self.langue, serie.reference)))
+        self.grande.montrer(self.points, ecrire=lambda v: entier(self.langue, v),
                             **self.visibles(cle))
         limites = [m["limite"] for p in self.points for m in p.mesures if m.get("limite")]
         for nom, (titre, bande) in self.bandes.items():

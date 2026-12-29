@@ -236,7 +236,7 @@ class ToucheEntree(unittest.TestCase):
 
 class Coeur:
     """Remplace CoreMaintenance : note les étapes lancées, sans toucher au PC."""
-    partiel, etat, rapport = False, None, ""
+    partiel, annule, etat, rapport = False, False, None, ""
     categories = erreurs_disque = reseau = dns = dns_restaurable = None
     maj_disponibles = gros_fichiers = None
     paquets, a_cibler = [], set()
@@ -703,11 +703,24 @@ class DateDeMaintenance(unittest.TestCase):
             reglages = {}
             faux = mock.Mock(setValue=reglages.__setitem__)
             travail = main.Worker([cle], "fr")
-            coeur = mock.Mock(etat=None, rapport="")
+            coeur = mock.Mock(etat=None, rapport="", annule=False)
             with mock.patch.object(main, "preferences", lambda: faux):
                 travail.conclure(cle, "x", coeur, succes, "", [])
             self.assertEqual("maintenance" in reglages, attendu, (cle, succes))
             self.assertIn("dernier/" + main.tableau.TUILES.get(cle, cle), reglages)
+
+
+class DateApresUnArret(unittest.TestCase):
+    def test_la_date_du_dernier_resultat_reste(self):
+        for cle in ("perf", "space", "memory"):
+            for annule in (True, False):
+                reglages = {}
+                travail = main.Worker([cle], "fr")
+                with mock.patch.object(main, "preferences",
+                                       lambda: mock.Mock(setValue=reglages.__setitem__)):
+                    travail.conclure(cle, "x", mock.Mock(etat=None, rapport="", annule=annule),
+                                     None, "", [])
+                self.assertEqual("dernier/" + cle in reglages, not annule, cle)
 
 
 class DateDuDiagnosticReseau(unittest.TestCase):
@@ -722,7 +735,8 @@ class DateDuDiagnosticReseau(unittest.TestCase):
                 travail.depuis_outil = outil
                 with mock.patch.object(main, "preferences",
                                        lambda: mock.Mock(setValue=reglages.__setitem__)):
-                    travail.conclure(cle, "x", mock.Mock(etat=None, rapport=""), succes, "", [])
+                    travail.conclure(cle, "x", mock.Mock(etat=None, rapport="", annule=False),
+                                     succes, "", [])
                 self.assertEqual(list(reglages), ["dernier/net"] if attendu else [], (cle, outil))
 
 
@@ -967,6 +981,19 @@ class PanneauDeGauche(unittest.TestCase):
                     lisibles = sum(main.perso.contraste(c, fond.name()) >= 1.9 for c in dessines)
                     self.assertGreater(lisibles, 0.5 * len(dessines))
 
+    def test_aucune_seconde_sautee(self):
+        fenetre, horloge = self.ouvrir(), [100.0]
+        attentes, affichees = [], []
+        with mock.patch.object(main.time, "monotonic", lambda: horloge[0]), \
+                mock.patch.object(fenetre.minuterie, "start", attentes.append):
+            fenetre.demarrer_chrono("X")
+            for n in range(120):  # chaque réveil arrive un peu en retard, parfois beaucoup
+                horloge[0] += attentes[-1] / 1000 + (0.6 if n % 10 == 0 else 0.015)
+                fenetre.battre()
+                affichees.append(int(fenetre.statut.text().split("(")[1][3:5])
+                                 + 60 * int(fenetre.statut.text().split("(")[1][:2]))
+        self.assertEqual(affichees, list(range(1, 121)))
+
     def test_mesure_en_cours(self):
         """À droite de la durée : l'étape, puis la température du disque."""
         for langue in main.LANGUES:
@@ -1195,15 +1222,54 @@ class HistoriqueDesPerformances(unittest.TestCase):
         dialogue = self.ouvrir()
         dialogue.agrandir("seq")
         application.processEvents()
-        places = {tuple(round(c.x(p.date)) for p in c.points) for c in
+        places = {tuple(round(c.x(i)) for i in range(len(c.points))) for c in
                   (dialogue.grande, *(b for _, b in dialogue.bandes.values()))}
         self.assertEqual(len(places), 1)
+
+    def test_mesures_rapprochees_sans_chevauchement(self):
+        for jour in (0, 33, 34, 35):  # rien pendant un mois, puis trois jours de suite
+            self.ajouter(jour)
+        dialogue = self.ouvrir()
+        dialogue.agrandir("seq")
+        application.processEvents()
+        for courbe in (dialogue.cartes["seq"][2], dialogue.grande):
+            x = [courbe.x(i) for i in range(4)]
+            large = courbe.fontMetrics().horizontalAdvance("06/07")
+            self.assertGreater(min(b - a for a, b in zip(x, x[1:])), large)
+            self.assertGreater(x[1] - x[0], 2 * (x[2] - x[1]))  # le mois vide se voit
+            self.assertEqual([texte for _, texte in courbe.reperes()],
+                             ["06/07", "05/07", "04/07", "01/06"])
+        self.assertIn("5\u00a0000 Mo/s", dialogue.reference[1].text())
+
+    def test_places_selon_le_temps(self):
+        jour = 86400
+        self.assertEqual(courbes.repartir([5], 300, 40), [150])
+        self.assertEqual(courbes.repartir([0, jour, 3 * jour], 300, 40), [0, 100, 300])
+        self.assertEqual(courbes.repartir([0, 33 * jour, 34 * jour, 35 * jour], 300, 40),
+                         [0, 220, 260, 300])
+        self.assertEqual(courbes.repartir([7, 7, 7], 300, 40), [0, 150, 300])
+        # nombreuses, avec un long vide : il reste visible
+        x = courbes.repartir([n * jour + (200 * jour if n > 30 else 0) for n in range(61)], 300, 40)
+        self.assertAlmostEqual(x[-1], 300)
+        self.assertGreater(x[31] - x[30], 100)
+        self.assertGreater(min(b - a for a, b in zip(x, x[1:])), 2.9)
+
+    def test_dates_lisibles_avec_beaucoup_de_mesures(self):
+        for jour in range(0, 900, 9):
+            self.ajouter(jour)
+        for langue in ("fr", "ar"):
+            courbe = self.ouvrir(langue).cartes["seq"][2]
+            reperes = courbe.reperes()
+            large = courbe.fontMetrics().horizontalAdvance(reperes[0][1])
+            self.assertEqual(reperes[0][0], courbe.x(99))
+            self.assertGreaterEqual(len(reperes), 3)
+            self.assertGreater(min(abs(a[0] - b[0]) for a, b in zip(reperes, reperes[1:])), large)
 
     def test_sens_de_lecture_en_arabe(self):
         self.remplir()
         for langue, croissant in (("fr", True), ("ar", False)):
             courbe = self.ouvrir(langue).cartes["seq"][2]
-            x = [courbe.x(p.date) for p in courbe.points]
+            x = [courbe.x(i) for i in range(len(courbe.points))]
             self.assertEqual(x, sorted(x, reverse=not croissant))
 
     def test_liste_complete_et_lignes_assez_hautes(self):
