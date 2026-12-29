@@ -13,7 +13,7 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
 
 from PyQt5.QtCore import QEvent, QPoint, QSettings, Qt
-from PyQt5.QtGui import QHelpEvent, QTextCursor
+from PyQt5.QtGui import QFont, QHelpEvent, QTextCursor
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QWidget)
@@ -539,6 +539,162 @@ class ListeACocher(unittest.TestCase):
                 impossible = image()
                 self.grisee.setFlags(actif)
                 self.assertNotEqual(impossible, image(), theme)
+
+
+class FenetreParLangue(unittest.TestCase):
+    """La vraie fenêtre principale, dans la langue voulue."""
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.reglages = QSettings(os.path.join(dossier.name, "r.ini"), QSettings.IniFormat)
+        self.addCleanup(main.orienter, "fr")
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        for remplacement in (mock.patch.object(main, "preferences", lambda: self.reglages),
+                             mock.patch.object(main, "redemarrage_en_attente", return_value=False),
+                             mock.patch.object(main.VerifPlanification, "start"),
+                             mock.patch.dict(os.environ, LOCALAPPDATA=dossier.name)):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def ouvrir(self, langue):
+        self.reglages.setValue("langue", langue)
+        main.orienter(langue)
+        fenetre = main.MainWindow()
+        self.addCleanup(fenetre.deleteLater)
+        return fenetre
+
+
+class SensArabe(FenetreParLangue):
+    """En arabe, tout se lit de droite à gauche, sauf les chemins, les noms et les mesures."""
+
+    def lignes(self, fenetre):
+        """[(texte, écrite de droite à gauche)] du journal."""
+        document = fenetre.journal.document()
+        blocs = [document.findBlockByNumber(i) for i in range(document.blockCount())]
+        return [(bloc.text(), bloc.textDirection() == Qt.RightToLeft) for bloc in blocs]
+
+    def test_espace_libre_du_cote_du_titre(self):
+        for langue, cote in (("fr", Qt.AlignLeft), ("ar", Qt.AlignRight)):
+            for cle, case in self.ouvrir(langue).pastilles.items():
+                case.definir("Titre", "412.60 GB (44 %)", "#ffffff")
+                for texte in (case.titre, case.valeur):
+                    with self.subTest(langue=langue, case=cle):
+                        self.assertEqual(texte.alignment(),
+                                         Qt.AlignAbsolute | Qt.AlignVCenter | cote)
+
+    def test_fleche_d_un_groupe_ferme_vers_le_texte(self):
+        for langue, fermee in (("fr", "▸"), ("ar", "◂")):
+            fenetre = self.ouvrir(langue)
+            for groupe, titre in fenetre.titres.items():
+                with self.subTest(langue=langue, groupe=groupe):
+                    self.assertTrue(titre.text().startswith(fermee))
+                    fenetre.replier(groupe)
+                    self.assertTrue(titre.text().startswith("▾"))
+                    fenetre.replier(groupe)
+                    self.assertTrue(titre.text().startswith(fermee))
+
+    def test_ligne_du_journal_qui_commence_par_un_nom_de_disque(self):
+        fenetre = self.ouvrir("ar")
+        disque = langues.t("ar", "disque", icone="✅", nom="WD_BLACK 1TB", type="SSD", go=932,
+                           etat=langues.t("ar", "Healthy"))
+        chemin = "C:\\Users\\محمد\\ملف.txt"
+        fenetre.ajouter_log("\n".join(["✅ WD", disque, "      ↳ " + chemin, "ipconfig /flushdns",
+                                       "•  7-Zip (x64)        24.09  →  25.01", chemin]))
+        lignes = self.lignes(fenetre)
+        self.assertEqual([droite for _, droite in lignes],
+                         [False, True, False, False, True, False])
+        self.assertIn("\u202a932 GB\u202c", lignes[1][0])
+        self.assertTrue(lignes[2][0].endswith("↳ " + chemin))  # chemin et flèche inchangés
+        self.assertIn("\u202a7-Zip (x64)\u202c", lignes[4][0])
+        self.assertIn("←", lignes[4][0])
+        fenetre.realigner()  # taille du texte changée : chaque ligne garde son sens
+        self.assertEqual(self.lignes(fenetre), lignes)
+
+    def test_autres_langues_inchangees(self):
+        fenetre = self.ouvrir("fr")
+        fenetre.ajouter_log("✅ Disques\n✅ WD • SSD, 932 Go • 41 °C\n▸ Titre\n•  7-Zip  1  →  2")
+        self.assertEqual([texte.lstrip("\u00a0") for texte, _ in self.lignes(fenetre)][1:],
+                         ["✅ WD • SSD, 932 Go • 41 °C", "▸ Titre", "•  7-Zip  1  →  2"])
+        self.assertFalse(any(droite for _, droite in self.lignes(fenetre)))
+
+    def test_mesures_dans_le_bon_ordre(self):
+        for mesure in ("41 °C", "3 %", "44%", "28.4 TB", "932 GB", "1024 KB", "85.3 MB/s", "12 ms"):
+            with self.subTest(mesure):
+                self.assertEqual(langues.ligne_arabe(f"الحرارة: {mesure}"),
+                                 f"الحرارة: \u202a{mesure}\u202c")
+        # chaque élément d'une liste à sa place, et un chemin sans changement
+        self.assertEqual(langues.ligne_arabe("↳ قرص • WD، 9 C:\\a • 41 °C"),
+                         "↲ قرص \u200f•\u200f WD\u200f،\u200f 9 C:\\a • 41 °C")
+        self.assertEqual(core.taille_lisible(3 * 1024 ** 2, "ar"), "\u202a3.0 MB\u202c")
+
+
+class PolicesAsiatiques(FenetreParLangue):
+    """Qt remplaçait les caractères japonais, chinois et coréens par d'anciennes polices."""
+
+    WINDOWS = ["Arial", "Consolas", "MS UI Gothic", "SimSun", "Segoe UI", "Segoe UI Emoji",
+               "Tahoma", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic"]
+
+    def installer(self, polices):
+        remplacement = mock.patch.object(affichage, "QFontDatabase", return_value=mock.Mock(
+            families=lambda: polices))
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+
+    def test_police_de_la_langue_avant_les_anciennes(self):
+        self.installer(self.WINDOWS)
+        for langue, premiere in (("ja", "Yu Gothic UI"), ("zh", "Microsoft YaHei UI"),
+                                 ("ko", "Malgun Gothic")):
+            with self.subTest(langue):
+                familles = affichage.completer_police(QFont("Segoe UI", 9), langue).families()
+                self.assertEqual(familles[:4], ["Segoe UI", "Arial", "Segoe UI Emoji", premiere])
+                self.assertEqual(len(familles), 6)  # les deux autres langues ensuite
+                # Windows japonais ou chinois : l'ancienne police n'est plus la première
+                for ancienne in ("MS UI Gothic", "SimSun"):
+                    familles = affichage.completer_police(QFont(ancienne, 9), langue).families()
+                    self.assertEqual(familles[0], "Tahoma")
+                    self.assertNotIn(ancienne, familles)
+
+    def test_autres_langues_et_polices_absentes_inchangees(self):
+        police = QFont("Consolas", 10)
+        for polices in (self.WINDOWS, ["Arial", "Consolas", "MS UI Gothic"]):
+            self.installer(polices)
+            for langue in main.LANGUES:
+                if polices is self.WINDOWS and langue in affichage.POLICES_ASIE:
+                    continue
+                with self.subTest(langue=langue, polices=len(polices)):
+                    self.assertEqual(affichage.completer_police(police, langue), police)
+
+    def test_changement_de_langue_sans_redemarrer(self):
+        self.installer(self.WINDOWS)
+        menus = QFont("Segoe UI", 9)  # Windows donne sa propre police aux menus
+        origine = application.font()
+        ancienne = QApplication.font("QMenu")
+        self.addCleanup(QApplication.setFont, ancienne, "QMenu")
+        QApplication.setFont(menus, "QMenu")
+        fenetre = self.ouvrir("fr")
+        journal = fenetre.journal.font()
+        for langue, premiere in (("ja", "Yu Gothic UI"), ("ko", "Malgun Gothic"), ("fr", None)):
+            fenetre.regler("langue", langue)
+            with self.subTest(langue):
+                for police, base in ((application.font(), origine), (fenetre.journal.font(), journal),
+                                     (QApplication.font("QMenu"), menus)):
+                    self.assertEqual(police.pointSize(), base.pointSize())
+                    if premiere:
+                        self.assertEqual(police.families()[0], base.family())
+                        self.assertEqual(police.families()[3], premiere)
+                    else:
+                        self.assertEqual(police, base)
+
+    def test_noms_du_menu_langue_nets_dans_toutes_les_langues(self):
+        self.installer(self.WINDOWS)
+        menu = self.ouvrir("fr").sous_menus["langue"]
+        polices = {action.text(): action.font().families() for action in menu.actions()}
+        for nom, premiere in (("日本語", "Yu Gothic UI"), ("中文", "Microsoft YaHei UI"),
+                              ("한국어", "Malgun Gothic")):
+            self.assertEqual(polices.pop(nom)[3], premiere)
+        self.assertFalse(any(polices.values()))
 
 
 if __name__ == "__main__":

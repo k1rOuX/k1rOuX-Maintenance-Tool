@@ -119,8 +119,10 @@ DECIMALE_GB = re.compile(r"(\d+)[.,](\d+)(?= (?:GB|/))")  # « 15.9 » dans « 1
 
 def taille_lisible(octets, langue="fr"):
     if octets >= 1024 ** 3:
-        return f"{nombre(langue, octets / 1024 ** 3, 2)} {'Go' if langue == 'fr' else 'GB'}"
-    return f"{nombre(langue, octets / 1024 ** 2)} {'Mo' if langue == 'fr' else 'MB'}"
+        texte = f"{nombre(langue, octets / 1024 ** 3, 2)} {'Go' if langue == 'fr' else 'GB'}"
+    else:
+        texte = f"{nombre(langue, octets / 1024 ** 2)} {'Mo' if langue == 'fr' else 'MB'}"
+    return lisible(langue, texte)
 
 
 class InfoCorbeille(ctypes.Structure):

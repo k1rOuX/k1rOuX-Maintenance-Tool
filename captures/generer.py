@@ -453,7 +453,7 @@ def liste_des_images():
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
             images[f"controle/{prendre.__name__}_{echelle * 100:g}_{theme}.png"] = (
                 echelle, prendre, "fr", theme)
-    for langue in ("de", "ru", "ar", "ja"):
+    for langue in ("de", "ru", "ar", "ja", "zh", "ko"):
         images[f"controle/langue_{langue}.png"] = 1, langue_entiere, langue
     return images
 

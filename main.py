@@ -18,7 +18,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
@@ -48,7 +48,7 @@ from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
 from version import VERSION
-from langues import t, lisible, nombre
+from langues import ARABE, ligne_arabe, lisible, nombre, t
 from questions import oui_non
 
 THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
@@ -145,6 +145,14 @@ class Roue(QWidget):
             peintre.drawPolygon(polygone(points))
 
 
+def aligner_textes(*textes):
+    """Tous du même côté : Qt place une date ou une taille d'après ses chiffres ou ses lettres
+    et, en arabe, elle partirait à l'opposé du nom."""
+    cote = Qt.AlignRight if QApplication.layoutDirection() == Qt.RightToLeft else Qt.AlignLeft
+    for texte in textes:
+        texte.setAlignment(Qt.AlignAbsolute | Qt.AlignVCenter | cote)
+
+
 class Tuile(QPushButton):
     """Bouton : icône, puis nom et, en petit, dernière exécution ou courte description."""
 
@@ -170,10 +178,7 @@ class Tuile(QPushButton):
         self.nom.setText(nom)
         self.date.setText(date)
         self.date.setVisible(bool(date))
-        # Qt place une date d'après ses chiffres : en arabe, elle partirait à l'opposé du nom
-        cote = Qt.AlignRight if QApplication.layoutDirection() == Qt.RightToLeft else Qt.AlignLeft
-        for label in (self.nom, self.date):
-            label.setAlignment(Qt.AlignAbsolute | Qt.AlignVCenter | cote)
+        aligner_textes(self.nom, self.date)
 
 
 class Pastille(QPushButton):
@@ -201,6 +206,7 @@ class Pastille(QPushButton):
     def definir(self, titre, valeur, couleur):
         self.titre.setText(titre)
         self.valeur.setText(valeur)
+        aligner_textes(self.titre, self.valeur)
         self.point.setStyleSheet(f"color:{couleur}; font-size:15pt;")
         self.setStyleSheet(f"QPushButton {{ border:2px solid {couleur}; }}")
 
@@ -209,7 +215,6 @@ class Pastille(QPushButton):
 LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{23}): ")
 # retrait ou heure, puis symbole, d'une ligne du journal : la suite d'une ligne longue s'y aligne
 RETRAIT = re.compile(r"^(?:\u00a0{6}\s*|\[\d\d:\d\d:\d\d\] )(?:[▸⬆💡✅⚠❌🔴🟠🔵•↳]\ufe0f?\s+)?")
-ARABE = re.compile("[\u0600-\u06ff]")  # ligne écrite de droite à gauche : laissée telle quelle
 
 
 COULEURS_JOURNAL = {
@@ -364,6 +369,7 @@ def traduire_qt(langue):
 
 def orienter(langue):
     traduire_qt(langue)
+    affichage.choisir_polices(langue)
     QApplication.instance().setLayoutDirection(
         Qt.RightToLeft if langue == "ar" else Qt.LeftToRight)
 
@@ -1011,6 +1017,8 @@ class MainWindow(QMainWindow):
                     lambda _, r=reglage, v=valeur: self.regler(r, v))
                 if reglage == "langue":
                     action.setIcon(drapeau(valeur))
+                    if valeur in affichage.POLICES_ASIE:  # nom net dans toutes les langues
+                        action.setFont(affichage.completer_police(sous_menu.font(), valeur))
                 sous_menu.addAction(action)
                 if reglage == "theme":
                     self.actions_theme[valeur] = action
@@ -1170,6 +1178,10 @@ class MainWindow(QMainWindow):
         return True
 
     def traduire(self):
+        police = affichage.completer_police(self.journal.font(), self.langue)
+        if police != self.journal.font():
+            self.journal.setFont(police)
+            self.realigner()
         self.boutons[0].setText(t(self.langue, "complet"))
         for cle, tuile in self.tuiles.items():
             nom = t(self.langue, "op_" + cle)
@@ -1180,9 +1192,8 @@ class MainWindow(QMainWindow):
             else:
                 tuile.setToolTip(t(self.langue, "aide_" + cle))
                 tuile.definir(cle, nom, preferences().value(f"dernier/{cle}", "—"))
-        for groupe, titre in self.titres.items():
-            fleche = "▸" if preferences().value(f"replie/{groupe}", "non") == "oui" else "▾"
-            titre.setText(f"{fleche}  {t(self.langue, groupe).upper()}")
+        for groupe in self.titres:
+            self.titrer(groupe)
         self.titre_journal.setText(t(self.langue, "journal").upper())
         self.reparer.setText(t(self.langue, "op_repair"))
         self.restaurer_dns.setText(t(self.langue, "op_dnsrestore"))
@@ -1289,7 +1300,12 @@ class MainWindow(QMainWindow):
         preferences().setValue(f"replie/{groupe}", "oui" if replie else "non")
         for cle in self.groupes[groupe]:
             self.tuiles[cle].setVisible(not replie)
-        fleche = "▸" if replie else "▾"
+        self.titrer(groupe)
+
+    def titrer(self, groupe):
+        """Titre d'un groupe : la flèche va vers le texte s'il est fermé, vers le bas sinon."""
+        ferme = preferences().value(f"replie/{groupe}", "non") == "oui"
+        fleche = ("◂" if self.langue == "ar" else "▸") if ferme else "▾"
         self.titres[groupe].setText(f"{fleche}  {t(self.langue, groupe).upper()}")
 
     def effacer_journal(self):
@@ -1338,25 +1354,36 @@ class MainWindow(QMainWindow):
             texte = texte[1:]
             if not self.journal.document().isEmpty():
                 self.journal.append("<div>&nbsp;</div>")
+        # un chemin ou une commande garde son sens, le reste se lit de droite à gauche
+        debut, chemin, _ = texte.partition(":\\")
+        liste = not chemin and debut.lstrip().startswith("•")
+        arabe = self.langue == "ar" and bool(liste or ARABE.search(debut))
+        if arabe:
+            texte = ligne_arabe(texte)
         # escape : la sortie des commandes ne doit pas être lue comme du HTML
         self.journal.append(
             f'<div style="white-space:pre-wrap; {style}">{escape(texte)}</div>')
-        # marge fixée à chaque ligne : sinon la suivante hériterait de la précédente
-        self.aligner(self.journal.document().lastBlock(), 24 if retrait else 0)
+        # marge et sens fixés à chaque ligne : sinon la suivante hériterait de la précédente
+        self.aligner(self.journal.document().lastBlock(), 24 if retrait else 0, arabe)
         self.journal.abreger_chemin(self.journal.document().lastBlock())
 
-    def aligner(self, bloc, marge=None):
+    def aligner(self, bloc, marge=None, arabe=False):
         """Une ligne trop longue reprend sous la valeur (« libellé : valeur »), sinon
         sous le début de son texte."""
-        texte = bloc.text()
-        debut = None if ARABE.search(texte) else (
+        texte, forme = bloc.text(), bloc.blockFormat()
+        if marge is None:  # ligne déjà écrite : elle garde son sens
+            arabe = forme.layoutDirection() == Qt.RightToLeft
+        debut = None if arabe or ARABE.search(texte) else (
             LIBELLE.match(texte) or affichage.AVANT_CHEMIN.match(texte) or RETRAIT.match(texte))
         if not debut and marge is None:
             return
         largeur = self.journal.fontMetrics().horizontalAdvance(debut.group()) if debut else 0
-        forme = bloc.blockFormat()
         forme.setLeftMargin(largeur or marge or 0)
         forme.setTextIndent(-largeur)
+        if arabe:
+            forme.setLayoutDirection(Qt.RightToLeft)
+        else:  # d'après le premier mot de la ligne
+            forme.clearProperty(QTextFormat.LayoutDirection)
         QTextCursor(bloc).setBlockFormat(forme)
 
     def realigner(self):
@@ -1573,7 +1600,7 @@ class MainWindow(QMainWindow):
         groupe, cases = QButtonGroup(dialogue), {}
 
         def ajouter(ou, identifiant, nom, temps, possible, description, adresses):
-            etat = (f"{temps} ms" if temps is not None
+            etat = (lisible(self.langue, f"{temps} ms") if temps is not None
                     else "—" if possible else t(self.langue, "dns_muet"))
             if identifiant == donnees["actuel"]:
                 etat += "  •  " + t(self.langue, "dns_actuel")
@@ -1702,6 +1729,8 @@ class MainWindow(QMainWindow):
         for nom, ident, ancienne, nouvelle in self.paquets:
             nom = nom_affiche(nom, ancienne)
             texte = f"{nom}    {ancienne}  →  {nouvelle}"
+            if self.langue == "ar":
+                texte = ligne_arabe(texte)
             if ident in self.a_cibler:  # à cocher soi-même
                 texte += f"    ({t(self.langue, 'maj_ciblage')})"
             item = QListWidgetItem(texte, liste)

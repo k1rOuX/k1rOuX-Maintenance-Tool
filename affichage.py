@@ -3,8 +3,8 @@ import re
 
 from PyQt5.QtCore import QEvent, QMimeData, QRect, QSize, Qt
 from PyQt5.QtGui import (
-    QGuiApplication, QIcon, QPainter, QPixmap, QTextCharFormat, QTextCursor, QTextDocument,
-    QTextDocumentFragment, QTextFormat)
+    QFont, QFontDatabase, QGuiApplication, QIcon, QPainter, QPixmap, QTextCharFormat, QTextCursor,
+    QTextDocument, QTextDocumentFragment, QTextFormat)
 from PyQt5.QtWidgets import (
     QApplication, QListWidget, QMenu, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit,
     QToolTip)
@@ -30,6 +30,47 @@ def image_nette(largeur, hauteur):
     image = QPixmap(round(largeur * echelle()), round(hauteur * echelle()))
     image.setDevicePixelRatio(echelle())
     return image
+
+
+# Pour les caractères absents de la police, Qt 5 suit une liste figée d'anciennes polices de
+# Windows (MS UI Gothic, Gulim, SimSun), dessinées point par point : celles-ci passent avant.
+# Un Windows japonais, chinois ou coréen peut donner leur nom dans sa langue.
+POLICES_ASIE = {"ja": ("Yu Gothic UI", "Meiryo UI", "Yu Gothic", "游ゴシック"),
+                "zh": ("Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑"),
+                "ko": ("Malgun Gothic", "맑은 고딕")}
+# sur ces Windows, l'application entière part de l'une de ces anciennes polices
+ANCIENNES = {"MS UI Gothic", "MS PGothic", "SimSun", "宋体", "Gulim", "굴림", "PMingLiU", "新細明體"}
+# symboles et emojis : les mêmes que dans les autres langues
+SYMBOLES = ("Arial", "Segoe UI Emoji")
+# éléments que Windows affiche dans une autre police que le reste de l'application
+POLICES_A_PART = ("QMenu", "QMenuBar", "QMenuItem", "QMessageBox", "QTipLabel", "QStatusBar",
+                  "QAbstractItemView", "QListView", "QHeaderView", "QPushButton", "QLabel")
+
+
+def completer_police(police, langue):
+    """La même police, complétée pour le japonais, le chinois ou le coréen. Inchangée dans
+    les autres langues, ou si Windows n'a aucune des polices prévues."""
+    police, connues, familles = QFont(police), set(QFontDatabase().families()), []
+    if connues.intersection(POLICES_ASIE.get(langue, ())):
+        base = "Tahoma" if police.family() in ANCIENNES else police.family()
+        # celles de la langue d'abord, puis les autres : noms du menu « Langue », fichiers…
+        listes = [SYMBOLES, POLICES_ASIE[langue]]
+        listes += [noms for autre, noms in POLICES_ASIE.items() if autre != langue]
+        familles = [base] + [nom for noms in listes for nom in noms if nom in connues]
+    police.setFamilies(familles)
+    return police
+
+
+def choisir_polices(langue):
+    """Polices de toute l'application, à la bonne langue."""
+    base = QApplication.font()
+    a_part = {classe: QApplication.font(classe) for classe in POLICES_A_PART}
+    if completer_police(base, langue) == base:
+        return
+    QApplication.setFont(completer_police(base, langue))  # oublie les polices à part
+    for classe, police in a_part.items():
+        if police != base:
+            QApplication.setFont(completer_police(police, langue), classe)
 
 
 def place(parent=None):

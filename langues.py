@@ -186,6 +186,26 @@ def lisible(langue, texte):
     return f"\u202a{texte}\u202c" if langue == "ar" else texte
 
 
+ARABE = re.compile("[\u0600-\u06ff]")
+# nombre et unité : au milieu d'un texte arabe, « 41 °C » s'afficherait « C° 41 »
+MESURE = re.compile(r"\d[\d.,]*\s?(?:°C|%|(?:ms|[KMGT]B(?:/s)?)\b)")
+# nom de logiciel ou numéro de version, dans une liste en colonnes
+COLONNE = re.compile(r"[^\s•]\S*(?: \S+)*")
+
+
+def ligne_arabe(texte):
+    """Ligne à lire de droite à gauche, même si elle commence en lettres latines : flèches
+    retournées, mesures, noms et versions gardés de gauche à droite. Un chemin est inchangé."""
+    texte, separateur, chemin = texte.partition(":\\")
+    texte = texte.translate(str.maketrans("▸↳→", "◂↲←"))
+    if ARABE.search(texte):
+        texte = MESURE.sub(lambda mesure: lisible("ar", mesure.group()), texte)
+        texte = re.sub("[•،]", "\u200f\\g<0>\u200f", texte)
+    else:
+        texte = COLONNE.sub(lambda colonne: lisible("ar", colonne.group()) + "\u200f", texte)
+    return texte + separateur + chemin
+
+
 # langues qui écrivent « 1,5 » et non « 1.5 »
 VIRGULE = {"fr", "de", "ru", "es", "pt", "it", "pl"}
 
