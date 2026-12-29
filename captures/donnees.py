@@ -2,7 +2,10 @@
 
 L'application met elle-même ces réponses en forme : les captures suivent donc son code,
 dans toutes les langues. Aucune de ces valeurs ne vient d'un vrai PC."""
+import json
 from datetime import datetime, timedelta
+
+from version import VERSION
 
 # aujourd'hui, à une heure fixe : seule la date change d'une fois à l'autre
 MAINTENANT = datetime.now().replace(hour=10, minute=24, second=37, microsecond=0)
@@ -11,6 +14,10 @@ HIER = MAINTENANT - timedelta(days=1)
 # barre de titre des captures : gris foncé (format 0x00BBGGRR, comme dans Windows)
 ACCENT = 0x3C3E40
 ESPACE_TOTAL, ESPACE_LIBRE = 930 * 1024 ** 3, 412.6 * 1024 ** 3
+
+# écrans imités à chaque échelle, en pixels ; 250 % : une tablette Surface
+ECRANS = {1: (1920, 1080), 1.5: (1920, 1080), 2: (3840, 2160), 2.5: (2736, 1824)}
+BARRE_DES_TACHES = 48
 
 REGLAGES = {
     "maintenance": HIER.replace(hour=21, minute=12).isoformat(),
@@ -51,11 +58,90 @@ def tableau_winget():
                      + [ligne(*champs, "winget") for *champs, _ in LOGICIELS])
 
 
+def telechargement(identifiant):
+    """Ce que Windows signale pendant l'installation d'un logiciel, une fois par seconde."""
+    total, debit = TAILLES[identifiant], 9_400_000
+    yield "telechargement", 0, total, 0
+    for recu in [*range(debit // 10, total, debit), total]:
+        yield "telechargement", recu, total, debit
+    yield from [("installation",)] * 3
+
+
+# ---------- DNS ----------
+
+DNS_EN_PLACE = ("1.1.1.2", "1.0.0.2", "2606:4700:4700::1112", "2606:4700:4700::1002")
+DNS_BOX = "192.168.1.1"
+CARTE_RESEAU = "cfg|" + json.dumps({
+    "guid": "{00000000-0000-0000-0000-000000000000}", "indice": 7, "carte": "Ethernet",
+    "v4": DNS_EN_PLACE[:2], "v6": DNS_EN_PLACE[2:], "fixe4": ",".join(DNS_EN_PLACE[:2]),
+    "fixe6": ",".join(DNS_EN_PLACE[2:]), "dhcp4": DNS_BOX, "vpn": False, "domaine": False})
+
+
+def tester_dns(adresses):
+    """Tous répondent, à peu près aussi vite : aucun service n'est mis en avant."""
+    return {a: 2 if a == DNS_BOX else 9 + sum(a.encode()) % 6 for a in adresses}
+
+
+# ---------- fenêtres ----------
+
+NETTOYAGE = [  # catégorie, octets, raison qui empêche de la vider
+    ("temp", 1_997_000_000, ""), ("wu", 671_000_000, ""), ("edge", 327_000_000, ""),
+    ("chrome", 1_288_000_000, "bloque_navigateur"), ("firefox", 0, "")]
+
+DOSSIER = r"C:\Users\Camille"
+
+
+def programme(genre, nom, editeur, fichier, actif=True):
+    return {"type": genre, "nom": nom, "editeur": editeur, "fichier": fichier, "actif": actif,
+            "microsoft": "Microsoft" in editeur, "id": nom}
+
+
+DEMARRAGE = [
+    programme("approuve", "Discord", "Discord Inc.",
+              DOSSIER + r"\AppData\Local\Discord\Update.exe --processStart Discord.exe", False),
+    programme("approuve", "OneDrive", "Microsoft Corporation",
+              r'"C:\Program Files\Microsoft OneDrive\OneDrive.exe" /background'),
+    programme("approuve", "RtkAudUService", "Realtek Semiconductor",
+              r'"C:\Windows\System32\RtkAudUService64.exe" -background'),
+    programme("approuve", "SecurityHealth", "Microsoft Corporation",
+              r"%windir%\system32\SecurityHealthSystray.exe"),
+    programme("approuve", "Steam", "Valve Corporation",
+              r'"C:\Program Files (x86)\Steam\steam.exe" -silent'),
+    programme("store", "SpotifyAB.SpotifyMusic", "Spotify AB", "Spotify", False),
+    programme("tache", "Adobe Acrobat Update Task", "Adobe Inc.",
+              r"C:\Program Files (x86)\Common Files\Adobe\ARM\1.0\AdobeARM.exe"),
+    programme("tache", "Launch Adobe CCXProcess", "Adobe Inc.",
+              r"C:\Program Files\Adobe\Adobe Creative Cloud Experience\CCXProcess.exe"),
+    programme("service", "AdobeARMservice", "Adobe Inc.",
+              r'"C:\Program Files (x86)\Common Files\Adobe\ARM\1.0\armsvc.exe"'),
+    programme("service", "NVDisplay.ContainerLocalSystem", "NVIDIA Corporation",
+              r'"C:\Program Files\NVIDIA Corporation\Display.NvContainer\NVDisplay.Container.exe" -s'),
+    programme("service", "WSearch", "Microsoft Corporation",
+              r"C:\Windows\system32\SearchIndexer.exe /Embedding"),
+    programme("lecture", "Userinit", "Microsoft Corporation", r"C:\Windows\system32\userinit.exe")]
+
+FICHIER_ERREURS = DOSSIER + r"\AppData\Local\k1rOuX\erreurs.log"
+JOURNAL_ERREURS = f"""[{HIER:%Y-%m-%d} 21:15:08] v{VERSION}
+space :
+Traceback (most recent call last):
+  File "main.py", line 620, in executer
+    succes, message = getattr(core, METHODES[cle])()
+  File "core.py", line 1187, in disk_space
+    entrees = list(os.scandir(dossier))
+PermissionError: [WinError 5] Accès refusé: 'D:\\\\Sauvegardes\\\\Photos 2019'
+
+[{MAINTENANT:%Y-%m-%d} 09:47:31] v{VERSION}
+Programmes au démarrage, tache : OSError('PowerShell : timeout (60 s)')
+"""
+
+
 REPONSES = (  # ce que contient la commande, réponse de Windows, durée en secondes
+    ("--id", "", 0),  # durée comptée par telechargement()
+    ("Get-NetIPConfiguration", CARTE_RESEAU, 0.8),
     ("Get-PhysicalDisk", DISQUES, 2.4),
     ("Get-WinEvent", ERREURS, 1.3),
     ("Win32_PnPEntity", PILOTES, 1.1),
-    ("winget", tableau_winget(), 3.2))
+    ("winget", tableau_winget(), 3.25))
 
 
 def repondre(commande):
