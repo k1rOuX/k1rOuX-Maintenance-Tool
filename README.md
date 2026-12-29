@@ -38,6 +38,10 @@ A maintenance application for Windows, written in Python with PyQt5. Author: k1r
 |**Cleanup**|**Startup programs**|
 |![Choosing what to empty, with the space to free](captures/nettoyage_en.png)|![Choosing which programs start with Windows](captures/demarrage_en.png)|
 
+|Performance history|
+|:---:|
+|![Processor, memory and disk charts, with a drop flagged](captures/performances_en.png)|
+
 ## Download
 
 Get the latest `.exe` from the [Releases page](../../releases/latest). Its SHA-256 checksum is in `SHA256.txt`.

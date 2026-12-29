@@ -38,6 +38,10 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 | **Nettoyage** | **Programmes au démarrage** |
 | ![Choix de ce qui sera vidé, avec l'espace à libérer](captures/nettoyage.png) | ![Choix des programmes lancés avec Windows](captures/demarrage.png) |
 
+| Historique des performances |
+|:---:|
+| ![Courbes du processeur, de la mémoire et du disque, avec une baisse signalée](captures/performances.png) |
+
 ## Téléchargement
 
 Le dernier `.exe` se trouve sur la [page des versions](../../releases/latest). Son empreinte SHA-256 est dans `SHA256.txt`.
