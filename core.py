@@ -1704,10 +1704,12 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         return self._echec(titre + "\n" + cause, sortie, outil, conseil, detail="")
 
 
-# clé : méthode, dans l'ordre de la maintenance complète
+# clé : méthode, dans l'ordre de la maintenance
 OPERATIONS = {
     "restore": "create_restore_point",
     "disks": "check_disks",
+    "events": "windows_errors",
+    "drivers": "device_problems",
     "clean": "clean_temp",
     "bin": "empty_bin",
     "dns": "flush_dns",
@@ -1716,14 +1718,12 @@ OPERATIONS = {
     "sfc": "run_sfc",
 }
 
-# outils lancés à la demande, hors maintenance complète
+# outils lancés à la demande, hors maintenance
 OUTILS = {
     "winsxs": "clean_components",
     "info": "system_info",
     "perf": "performance_test",
     "net": "network_test",
-    "events": "windows_errors",
-    "drivers": "device_problems",
     "battery": "battery_health",
     "memory": "memory_test",
     "space": "analyze_space",

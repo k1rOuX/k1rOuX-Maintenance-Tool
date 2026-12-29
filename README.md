@@ -25,7 +25,7 @@ A maintenance application for Windows, written in Python with PyQt5. Author: k1r
 
 * **Everything in one place**: cleanup, software updates, startup programs, DNS, disk health, Windows errors and repair.
 * **A single `.exe` file, free and open source**: no installation, no account, no ads, no telemetry.
-* **You choose what gets deleted**: nothing is ticked in advance in the cleanup windows, and you are asked to confirm. The only exception: temporary files older than 24 h, which full maintenance (and monthly maintenance, if you turn it on) deletes without asking again.
+* **You choose what gets deleted**: nothing is ticked in advance in the cleanup windows, and you are asked to confirm. The only exception: temporary files older than 24 h, which maintenance (and monthly maintenance, if you turn it on) deletes without asking again.
 * **You can go back** for DNS, startup programs and orphaned entries: the original state is saved before any change.
 * **Clear results**: detected problems are ranked by severity, with advice.
 * **12 languages and 8 themes**, plus a theme in your own colours.
@@ -54,14 +54,16 @@ If a standard account enters the password of another administrator account at la
 
 ## Features
 
-### Full maintenance
+### Maintenance
 
-The **Full maintenance** button runs the steps ticked in ⚙️ → *Full maintenance steps*, in the order below.
+The **Start maintenance** button runs the ticked steps, in the order below. They are all ticked at first. The line below this button shows how many steps are ticked; click **Choose steps** to tick or untick them. The same list is in ⚙️ → *Maintenance steps*.
 
 |Step|Purpose|
 |---|---|
-|Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on. If the point cannot be created, full maintenance asks before continuing. If the step is unticked, a reminder appears at the start of the log and before DISM or SFC|
+|Restore point|Creates a restore point and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on. If the point cannot be created, maintenance asks before continuing. If the step is unticked, a reminder appears at the start of the log and before DISM or SFC|
 |Disk health|Shows the status of the physical disks; skipped if they were already read since the app opened|
+|Recent Windows errors|Summarises important errors from the last 7 days, without changing anything; skipped in the same way|
+|Driver problems|Lists devices reported as faulty or disabled, without changing anything; skipped in the same way|
 |Temp cleanup|Deletes temporary files created and last modified more than 24 hours ago|
 |Empty recycle bin|Permanent deletion, after confirmation|
 |Flush DNS cache|`ipconfig /flushdns`|
@@ -125,7 +127,7 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
   * **While measuring**: the current step and the system disk temperature are shown. The measurement stops on request, or if this disk reaches the critical limit it reports itself.
 * **Memory test**: for 5, 15 or 30 minutes, repeatedly runs fixed patterns, walking bits, random data, block copies and a retention test on free memory, using several cores. An error points to a real problem; no error guarantees nothing for the memory used by Windows and your programs.
 * **Pending restart**: flagged at startup and before DISM or SFC.
-* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Full maintenance only empties temporary files. Only the two usual Windows temporary folders are emptied (`%LOCALAPPDATA%\Temp` and `C:\Windows\Temp`). If the `TEMP` variable points somewhere else, or if one of these folders is replaced by a junction, it is not cleaned and the app says so.
+* **Cleanup**: first measures reclaimable space, then empties only what you tick (temporary files, Windows Update downloads, Edge, Chrome and Firefox caches). Nothing is ticked by default. Browsers must be closed. Maintenance only empties temporary files. Only the two usual Windows temporary folders are emptied (`%LOCALAPPDATA%\Temp` and `C:\Windows\Temp`). If the `TEMP` variable points somewhere else, or if one of these folders is replaced by a junction, it is not cleaned and the app says so.
 * **System information**: Windows version, hardware, memory, network and security.
 
 ## Report, scheduled maintenance and help
@@ -147,14 +149,14 @@ If CHKDSK reports a problem, a button offers to schedule `chkdsk /f /r` at the n
 * **Taskbar**: shows the progress of the operation.
 * **Log**: **Clear** button; `Ctrl` + mouse wheel changes the text size. Long paths from the disk analysis are shortened; the full path appears on hover and is kept in copied text and in the saved log.
 * **Windows scaling**: the whole window follows the Windows setting (125%, 150%, 250%…). In the cleanup, update and file deletion windows, clicking or tapping the text ticks the line.
-* **Side panel**: five groups, *Cleanup*, *Software*, *Network*, *Diagnostics* and *Check and repair*. They are closed when the app opens; click a title to open or close one. The **Restore point** button always stays visible below *Full maintenance*.
+* **Side panel**: five groups, *Cleanup*, *Software*, *Network*, *Diagnostics* and *Check and repair*. They are closed when the app opens; click a title to open or close one. The **Restore point** button always stays visible below *Start maintenance*.
 * **Settings export / import** (⚙️): theme and custom colors, ticked steps, notifications, check at startup, log text size, software excluded from updates, as a `.json` file. The language, consent for the new version check and the history are not transferred.
 * **Severity levels**: detected problems are marked 🔴 critical, 🟠 to watch or 🔵 information, with advice.
 * **End alerts**: only for DISM, SFC, Windows components, updates, the memory test and operations longer than 60 s. Can be turned off in ⚙️.
 
 ## Settings (⚙️)
 
-* **Full maintenance steps**: at the top of the menu.
+* **Maintenance steps**: at the top of the menu, the same list as below the **Start maintenance** button.
 * **Language**: French, English, German, Russian, Chinese, Japanese, Arabic, Spanish, Portuguese, Italian, Polish, Korean. On first launch, the Windows language is used, otherwise English.
 * **Theme**: Light, Dark, Brass, Phosphor, Ocean, Violet night, Sepia or CX tribute (matching the logo). On first launch: CX tribute if Windows is in dark mode, Light otherwise.
 * **Notifications**: on or off.
@@ -183,7 +185,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 |`taille_journal`|Log text size|
 |`replie\`|Collapsed groups of the side panel|
 |`perso\`|Custom theme colors|
-|`etape\`|Steps ticked for full maintenance|
+|`etape\`|Steps ticked for maintenance|
 |`dernier\`|Date and result of the last run of each operation|
 |`maj_exclues`|Software unticked in updates|
 |`geometrie`|Window size and position|
@@ -224,7 +226,7 @@ The `.exe` is not signed yet, and SmartScreen is wary of programs it does not kn
 ### Does the app delete anything without asking?
 
 - **Cleanup**, **Deleting files** and **Orphaned entries**: only what you tick is deleted, and nothing is ticked at first.
-- **Full maintenance**: temporary files created and last modified more than 24 hours ago are deleted without a further question. The recycle bin is emptied only after confirmation. Each step can be unticked in ⚙️.
+- **Maintenance**: temporary files created and last modified more than 24 hours ago are deleted without a further question. The recycle bin is emptied only after confirmation. Each step can be unticked with **Choose steps**.
 - **Monthly scheduled maintenance**, if you turn it on: the same temporary files are deleted automatically.
 
 ### Why does a software update fail?
@@ -241,7 +243,7 @@ Without it, Windows cannot create restore points. It is only turned on if you an
 
 ### What happens if the restore point cannot be created?
 
-Full maintenance pauses and asks what to do: continue without it, or cancel before the next steps. **Cancel** is the default choice, and the reason for the failure is in the log. If Windows simply keeps a recent point (by default, it only creates one every 24 hours), maintenance continues without asking.
+Maintenance pauses and asks what to do: continue without it, or cancel before the next steps. **Cancel** is the default choice, and the reason for the failure is in the log. If Windows simply keeps a recent point (by default, it only creates one every 24 hours), maintenance continues without asking.
 
 ## Code layout
 

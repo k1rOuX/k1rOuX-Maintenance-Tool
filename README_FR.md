@@ -25,7 +25,7 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 
 - **Tout au même endroit** : nettoyage, mises à jour de logiciels, programmes au démarrage, DNS, santé des disques, erreurs et réparation de Windows.
 - **Un seul fichier `.exe`, gratuit et open source** : ni installation, ni compte, ni publicité, ni télémétrie.
-- **Vous choisissez ce qui est supprimé** : rien n'est coché d'avance dans les fenêtres de nettoyage, et une confirmation est demandée. Seule exception : les fichiers temporaires de plus de 24 h, que la maintenance complète (et la maintenance mensuelle, si vous l'activez) supprime sans autre question.
+- **Vous choisissez ce qui est supprimé** : rien n'est coché d'avance dans les fenêtres de nettoyage, et une confirmation est demandée. Seule exception : les fichiers temporaires de plus de 24 h, que la maintenance (et la maintenance mensuelle, si vous l'activez) supprime sans autre question.
 - **Retour en arrière possible** pour les DNS, les programmes au démarrage et les entrées orphelines : l'état d'origine est enregistré avant tout changement.
 - **Des résultats clairs** : les problèmes détectés sont classés par gravité, avec un conseil.
 - **12 langues et 8 thèmes**, plus un thème à vos couleurs.
@@ -54,14 +54,16 @@ Si un compte standard saisit le mot de passe d'un autre compte administrateur au
 
 ## Fonctions
 
-### Maintenance complète
+### Maintenance
 
-Le bouton **Maintenance complète** enchaîne les étapes cochées dans ⚙️ → *Étapes de la maintenance complète*, dans l'ordre ci-dessous.
+Le bouton **Lancer la maintenance** enchaîne les étapes cochées, dans l'ordre ci-dessous. Elles le sont toutes au départ. La ligne placée sous ce bouton indique combien d'étapes sont cochées ; cliquez sur **Choisir les étapes** pour en cocher ou en décocher. La même liste se trouve dans ⚙️ → *Étapes de la maintenance*.
 
 | Étape | Rôle |
 |---|---|
-| Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance complète demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |
+| Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |
 | Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont déjà été lus depuis l'ouverture |
+| Erreurs récentes de Windows | Résume les erreurs importantes des 7 derniers jours, sans rien modifier ; sautée de la même façon |
+| Pilotes en problème | Liste les périphériques signalés en erreur ou désactivés, sans rien modifier ; sautée de la même façon |
 | Nettoyage temporaire | Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h |
 | Vider la corbeille | Suppression définitive, après confirmation |
 | Vider le cache DNS | `ipconfig /flushdns` |
@@ -125,7 +127,7 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
   - **Pendant la mesure** : l'étape en cours et la température du disque système sont affichées. La mesure s'arrête à la demande, ou si ce disque atteint la limite critique qu'il indique lui-même.
 - **Test de la mémoire** : pendant 5, 15 ou 30 minutes au choix, enchaîne en boucle sur la mémoire libre des motifs fixes, des bits baladeurs, des données aléatoires, des copies de blocs et un essai de rétention, avec plusieurs cœurs. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire occupée par Windows et vos logiciels.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
-- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance complète ne vide que les fichiers temporaires. Seuls les deux dossiers temporaires habituels de Windows sont vidés (`%LOCALAPPDATA%\Temp` et `C:\Windows\Temp`). Si la variable `TEMP` désigne un autre emplacement, ou si l'un de ces dossiers est remplacé par une jonction, il n'est pas nettoyé et l'application le signale.
+- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance ne vide que les fichiers temporaires. Seuls les deux dossiers temporaires habituels de Windows sont vidés (`%LOCALAPPDATA%\Temp` et `C:\Windows\Temp`). Si la variable `TEMP` désigne un autre emplacement, ou si l'un de ces dossiers est remplacé par une jonction, il n'est pas nettoyé et l'application le signale.
 - **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
 
 ## Rapport, maintenance planifiée et aide
@@ -147,14 +149,14 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Barre des tâches** : affiche la progression de l'opération.
 - **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte. Les longs chemins de l'analyse du disque y sont abrégés ; le chemin entier s'affiche au survol et figure dans le texte copié et dans le journal enregistré.
 - **Échelle de Windows** : toute la fenêtre suit le réglage de Windows (125 %, 150 %, 250 %…). Dans le nettoyage, les mises à jour et la suppression de fichiers, un appui sur le texte coche la ligne, à la souris comme au doigt.
-- **Panneau latéral** : cinq groupes, *Nettoyage*, *Logiciels*, *Réseau*, *Diagnostic* et *Vérification et réparation*. Ils sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Maintenance complète*.
+- **Panneau latéral** : cinq groupes, *Nettoyage*, *Logiciels*, *Réseau*, *Diagnostic* et *Vérification et réparation*. Ils sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Lancer la maintenance*.
 - **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
 - **Alertes de fin** : seulement pour DISM, SFC, les composants Windows, les mises à jour, le test de la mémoire et les opérations de plus de 60 s. Désactivables dans ⚙️.
 
 ## Réglages (⚙️)
 
-- **Étapes de la maintenance complète** : en haut du menu.
+- **Étapes de la maintenance** : en haut du menu, la même liste que sous le bouton **Lancer la maintenance**.
 - **Langue** : français, anglais, allemand, russe, chinois, japonais, arabe, espagnol, portugais, italien, polonais, coréen. Au premier lancement, la langue de Windows est utilisée, sinon l'anglais.
 - **Thème** : Clair, Sombre, Laiton, Phosphore, Océan, Nuit violette, Sépia ou CX tribute (assorti au logo). Au premier lancement : CX tribute si Windows est en mode sombre, Clair sinon.
 - **Notifications** : activées ou non.
@@ -183,7 +185,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 | `taille_journal` | Taille du texte du journal |
 | `replie\` | Groupes repliés du panneau latéral |
 | `perso\` | Couleurs du thème personnalisé |
-| `etape\` | Étapes cochées de la maintenance complète |
+| `etape\` | Étapes cochées de la maintenance |
 | `dernier\` | Date et résultat de la dernière exécution de chaque opération |
 | `maj_exclues` | Logiciels décochés dans les mises à jour |
 | `geometrie` | Taille et position de la fenêtre |
@@ -224,7 +226,7 @@ Le `.exe` n'est pas encore signé, et SmartScreen se méfie des programmes qu'il
 ### L'application supprime-t-elle quelque chose sans demander ?
 
 - **Nettoyage**, **Suppression de fichiers** et **Entrées orphelines** : seul ce que vous cochez est supprimé, et rien n'est coché au départ.
-- **Maintenance complète** : les fichiers temporaires créés et modifiés il y a plus de 24 h sont supprimés sans autre question. La corbeille n'est vidée qu'après confirmation. Chaque étape peut être décochée dans ⚙️.
+- **Maintenance** : les fichiers temporaires créés et modifiés il y a plus de 24 h sont supprimés sans autre question. La corbeille n'est vidée qu'après confirmation. Chaque étape peut être décochée avec **Choisir les étapes**.
 - **Maintenance mensuelle planifiée**, si vous l'activez : les mêmes fichiers temporaires sont supprimés automatiquement.
 
 ### Pourquoi une mise à jour de logiciel échoue-t-elle ?
@@ -241,7 +243,7 @@ Sans elle, Windows ne peut pas créer de point de restauration. Elle n'est activ
 
 ### Que se passe-t-il si le point de restauration ne peut pas être créé ?
 
-La maintenance complète s'interrompt et vous demande quoi faire : continuer sans point, ou annuler avant les étapes suivantes. **Annuler** est le choix par défaut, et la raison de l'échec est dans le journal. Si Windows garde simplement un point récent (par défaut, il n'en crée qu'un toutes les 24 h), la maintenance continue sans question.
+La maintenance s'interrompt et vous demande quoi faire : continuer sans point, ou annuler avant les étapes suivantes. **Annuler** est le choix par défaut, et la raison de l'échec est dans le journal. Si Windows garde simplement un point récent (par défaut, il n'en crée qu'un toutes les 24 h), la maintenance continue sans question.
 
 ## Organisation du code
 

@@ -407,6 +407,11 @@ class TableauDeBord(unittest.TestCase):
     def test_point_de_restauration_en_tete(self):
         self.assertEqual(list(core.OPERATIONS)[0], "restore")
 
+    def test_lectures_avant_ce_qui_modifie_le_pc(self):
+        """Erreurs et pilotes : lus à chaque maintenance, sans rien changer."""
+        self.assertEqual(list(core.OPERATIONS)[1:4], ["disks", "events", "drivers"])
+        self.assertFalse(set(core.OPERATIONS) & set(core.OUTILS))
+
     def test_total_des_tailles(self):
         mo = 1024 ** 2
         self.assertIn("3,0 Mo", tailles.resume([mo, 2 * mo], "fr"))

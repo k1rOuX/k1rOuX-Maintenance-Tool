@@ -15,7 +15,7 @@ op_repair~🛠 chkdsk /f /r beim Neustart planen~🛠 Запланировать
 op_upgrade~⬆ Auswählen und aktualisieren…~⬆ Выбрать и обновить…~⬆ 选择并更新…~⬆ 選択して更新…~⬆ اختيار وتحديث…
 op_delete~🗑 Dateien zum Löschen wählen…~🗑 Выбрать файлы для удаления…~🗑 选择要删除的文件…~🗑 削除するファイルを選択…~🗑 اختيار ملفات للحذف…
 titre_upgrade~Updates~Обновления~更新~更新~التحديثات
-complet~🚀 Komplette Wartung~🚀 Полное обслуживание~🚀 完整维护~🚀 フルメンテナンス~🚀 صيانة كاملة
+complet~Wartung starten~Начать обслуживание~开始维护~メンテナンスを開始~بدء الصيانة
 arret~⏹ Nach diesem Schritt stoppen~⏹ Остановить после шага~⏹ 当前步骤后停止~⏹ 現在の手順後に停止~⏹ التوقف بعد الخطوة الحالية
 pret~Bereit~Готово~就绪~準備完了~جاهز
 en_cours~Läuft: {nom}~Выполняется: {nom}~正在运行：{nom}~実行中: {nom}~قيد التشغيل: {nom}
@@ -25,7 +25,7 @@ langue~Sprache~Язык~语言~言語~اللغة
 theme~Design~Тема~主题~テーマ~المظهر
 clair~Hell~Светлая~浅色~ライト~فاتح
 sombre~Dunkel~Тёмная~深色~ダーク~داكن
-etapes~Schritte der Wartung~Шаги обслуживания~完整维护步骤~メンテナンスの手順~خطوات الصيانة
+etapes~Schritte der Wartung~Шаги обслуживания~维护步骤~メンテナンスの手順~خطوات الصيانة
 enregistrer~💾 Protokoll speichern~💾 Сохранить журнал~💾 保存日志~💾 ログを保存~💾 حفظ السجل
 journal~Protokoll~Журнал~日志~ログ~السجل
 grp_nettoyage~Bereinigung~Очистка~清理~クリーンアップ~التنظيف
@@ -175,7 +175,7 @@ op_chkdsk~Comprobar el disco (CHKDSK)~Verificar o disco (CHKDSK)~Controlla il di
 op_dism~Comprobar imagen de Windows (DISM)~Verificar a imagem do Windows (DISM)~Controlla l'immagine di Windows (DISM)~Sprawdź obraz Windows (DISM)~Windows 이미지 검사 (DISM)
 op_sfc~Comprobar archivos del sistema (SFC)~Verificar os arquivos do sistema (SFC)~Controlla i file di sistema (SFC)~Sprawdź pliki systemowe (SFC)~시스템 파일 검사 (SFC)
 titre_upgrade~Actualizaciones~Atualizações~Aggiornamenti~Aktualizacje~업데이트
-complet~🚀 Mantenimiento completo~🚀 Manutenção completa~🚀 Manutenzione completa~🚀 Pełna konserwacja~🚀 전체 유지 관리
+complet~Iniciar mantenimiento~Iniciar manutenção~Avvia manutenzione~Rozpocznij konserwację~유지 관리 시작
 arret~⏹ Detener tras el paso actual~⏹ Parar após a etapa atual~⏹ Ferma dopo il passaggio attuale~⏹ Zatrzymaj po bieżącym kroku~⏹ 현재 단계 후 중지
 pret~Listo~Pronto~Pronto~Gotowe~준비됨
 en_cours~En curso: {nom}~Em andamento: {nom}~In corso: {nom}~W toku: {nom}~실행 중: {nom}
@@ -192,7 +192,7 @@ langue~Idioma~Idioma~Lingua~Język~언어
 theme~Tema~Tema~Tema~Motyw~테마
 clair~Claro~Claro~Chiaro~Jasny~밝게
 sombre~Oscuro~Escuro~Scuro~Ciemny~어둡게
-etapes~Pasos del mantenimiento completo~Etapas da manutenção completa~Passaggi della manutenzione completa~Kroki pełnej konserwacji~전체 유지 관리 단계
+etapes~Pasos del mantenimiento~Etapas da manutenção~Passaggi della manutenzione~Kroki konserwacji~유지 관리 단계
 deja~La aplicación ya está abierta.~O aplicativo já está aberto.~L'applicazione è già aperta.~Aplikacja jest już uruchomiona.~프로그램이 이미 실행 중입니다.
 grp_nettoyage~Limpieza~Limpeza~Pulizia~Czyszczenie~정리
 grp_reparation~Verificación y reparación~Verificação e reparo~Verifica e riparazione~Sprawdzanie i naprawa~검사 및 복구
@@ -393,7 +393,7 @@ pil_28~{nom} : pilote non installé (code {code})~{nom}: driver not installed (c
 pil_43~{nom} : arrêté après une erreur (code {code})~{nom}: stopped after reporting a problem (code {code})~{nom}: nach Fehler angehalten (Code {code})~{nom}: остановлено из-за ошибки (код {code})~{nom}：因错误已停止（代码 {code}）~{nom}: 問題により停止（コード {code}）~{nom}: توقف بعد خطأ (الرمز {code})~{nom}: detenido por un error (código {code})~{nom}: parado após um erro (código {code})~{nom}: arrestato dopo un errore (codice {code})~{nom}: zatrzymane po błędzie (kod {code})~{nom}: 오류로 중지됨 (코드 {code})
 pil_autre~{nom} : erreur (code {code})~{nom}: error (code {code})~{nom}: Fehler (Code {code})~{nom}: ошибка (код {code})~{nom}：错误（代码 {code}）~{nom}: エラー（コード {code}）~{nom}: خطأ (الرمز {code})~{nom}: error (código {code})~{nom}: erro (código {code})~{nom}: errore (codice {code})~{nom}: błąd (kod {code})~{nom}: 오류 (코드 {code})
 pil_inactif~{nom} : désactivé~{nom}: disabled~{nom}: deaktiviert~{nom}: отключено~{nom}：已禁用~{nom}: 無効~{nom}: معطل~{nom}: deshabilitado~{nom}: desativado~{nom}: disattivato~{nom}: wyłączone~{nom}: 사용 안 함
-aide_clean~Mesure l'espace récupérable, puis vous choisissez quoi vider. La maintenance complète ne vide que les fichiers temporaires.~Measures reclaimable space, then you choose what to empty. Full maintenance only empties temporary files.~Misst den freigebbaren Platz, dann wählen Sie aus. Die komplette Wartung leert nur temporäre Dateien.~Оценивает место, затем вы выбираете. Полное обслуживание удаляет только временные файлы.~先统计可释放空间，再由您选择。完整维护仅清理临时文件。~解放できる容量を測定してから選択します。フルメンテナンスは一時ファイルのみです。~يقيس المساحة القابلة للتحرير ثم تختار. الصيانة الكاملة تحذف الملفات المؤقتة فقط.~Mide el espacio recuperable y usted elige. El mantenimiento completo solo borra temporales.~Mede o espaço recuperável e você escolhe. A manutenção completa só limpa temporários.~Misura lo spazio recuperabile, poi scegli. La manutenzione completa svuota solo i temporanei.~Mierzy miejsce, potem wybierasz. Pełna konserwacja usuwa tylko pliki tymczasowe.~확보 가능한 공간을 측정한 뒤 선택합니다. 전체 유지 관리는 임시 파일만 삭제합니다.
+aide_clean~Mesure l'espace récupérable, puis vous choisissez quoi vider. La maintenance ne vide que les fichiers temporaires.~Measures reclaimable space, then you choose what to empty. Maintenance only empties temporary files.~Misst den freigebbaren Platz, dann wählen Sie aus. Die Wartung leert nur temporäre Dateien.~Оценивает место, затем вы выбираете. Обслуживание удаляет только временные файлы.~先统计可释放空间，再由您选择。维护仅清理临时文件。~解放できる容量を測定してから選択します。メンテナンスは一時ファイルのみです。~يقيس المساحة القابلة للتحرير ثم تختار. الصيانة تحذف الملفات المؤقتة فقط.~Mide el espacio recuperable y usted elige. El mantenimiento solo borra temporales.~Mede o espaço recuperável e você escolhe. A manutenção só limpa temporários.~Misura lo spazio recuperabile, poi scegli. La manutenzione svuota solo i temporanei.~Mierzy miejsce, potem wybierasz. Konserwacja usuwa tylko pliki tymczasowe.~확보 가능한 공간을 측정한 뒤 선택합니다. 유지 관리는 임시 파일만 삭제합니다.
 op_preview~Aperçu du nettoyage~Cleanup preview~Bereinigungsvorschau~Предпросмотр очистки~清理预览~クリーンアップのプレビュー~معاينة التنظيف~Vista previa de limpieza~Prévia da limpeza~Anteprima pulizia~Podgląd czyszczenia~정리 미리 보기
 op_purge~Nettoyage~Cleanup~Bereinigung~Очистка~清理~クリーンアップ~التنظيف~Limpieza~Limpeza~Pulizia~Czyszczenie~정리
 apercu_total~Espace récupérable : {taille}~Reclaimable space: {taille}~Freigebbarer Speicher: {taille}~Можно освободить: {taille}~可释放空间：{taille}~解放できる容量: {taille}~المساحة القابلة للتحرير: {taille}~Espacio recuperable: {taille}~Espaço recuperável: {taille}~Spazio recuperabile: {taille}~Do odzyskania: {taille}~확보 가능한 공간: {taille}
@@ -1093,6 +1093,10 @@ orph_sauvegarde_ko~La sauvegarde n'a pas pu être créée : rien n'a été suppr
 orph_restaurer_ko~La restauration n'a pas pu se terminer. Les entrées déjà remises restent en place.~The restore could not be completed. Entries already restored stay in place.~Die Wiederherstellung konnte nicht abgeschlossen werden. Bereits wiederhergestellte Einträge bleiben erhalten.~Не удалось завершить восстановление. Уже восстановленные записи остаются.~还原未能完成。已还原的项目会保留。~復元を完了できませんでした。すでに復元した項目はそのまま残ります。~تعذّر إكمال الاستعادة. تبقى الإدخالات المستعادة في مكانها.~No se pudo terminar la restauración. Las entradas ya restauradas se conservan.~Não foi possível concluir a restauração. As entradas já restauradas permanecem.~Impossibile completare il ripristino. Le voci già ripristinate restano al loro posto.~Nie udało się ukończyć przywracania. Już przywrócone wpisy pozostają.~복원을 완료하지 못했습니다. 이미 복원된 항목은 그대로 유지됩니다.
 confirmer_erreurs~Effacer définitivement toutes les erreurs enregistrées ?~Permanently clear all recorded errors?~Alle aufgezeichneten Fehler endgültig löschen?~Безвозвратно удалить все записанные ошибки?~要永久清除所有错误记录吗？~記録されたエラーをすべて完全に消去しますか？~هل تريد مسح جميع الأخطاء المسجلة نهائيًا؟~¿Borrar definitivamente todos los errores registrados?~Limpar definitivamente todos os erros registrados?~Cancellare definitivamente tutti gli errori registrati?~Trwale usunąć wszystkie zapisane błędy?~기록된 오류를 모두 영구적으로 지울까요?
 confirmer_erreurs_detail~Elles aident à comprendre un problème : gardez-les si vous voulez en signaler un.~They help to understand a problem: keep them if you want to report one.~Sie helfen, ein Problem zu verstehen: Behalten Sie sie, wenn Sie eines melden möchten.~Они помогают понять причину проблемы: сохраните их, если хотите о ней сообщить.~这些记录有助于了解问题原因：如需反馈问题，请保留。~問題の原因を知る手がかりになります。問題を報告する場合は残しておいてください。~تساعد هذه الأخطاء على فهم المشكلة: احتفظ بها إذا أردت الإبلاغ عن مشكلة.~Ayudan a entender un problema: consérvelos si quiere informar de alguno.~Eles ajudam a entender um problema: guarde-os se quiser relatar algum.~Aiutano a capire un problema: conservali se vuoi segnalarne uno.~Pomagają zrozumieć problem: zachowaj je, jeśli chcesz jakiś zgłosić.~문제를 파악하는 데 도움이 됩니다. 문제를 신고하려면 남겨 두세요.
+etapes_compte~{n} étapes sur {total}~{n} of {total} steps~{n} von {total} Schritten~{n} из {total} шагов~已选 {n}/{total} 个步骤~手順 {n}/{total}~الخطوات: {n} من {total}~{n} de {total} pasos~{n} de {total} etapas~{n} di {total} passaggi~{n} z {total} kroków~{total}단계 중 {n}단계
+etapes_une~{n} étape sur {total}~{n} of {total} steps~{n} von {total} Schritten~{n} из {total} шагов~已选 {n}/{total} 个步骤~手順 {n}/{total}~الخطوات: {n} من {total}~{n} de {total} pasos~{n} de {total} etapas~{n} di {total} passaggi~{n} z {total} kroków~{total}단계 중 {n}단계
+etapes_zero~Aucune étape cochée~No step ticked~Kein Schritt ausgewählt~Шаги не выбраны~未选择步骤~手順の選択なし~لم تُحدد أي خطوة~Ningún paso marcado~Nenhuma etapa marcada~Nessun passaggio scelto~Nie wybrano kroków~선택한 단계 없음
+etapes_choisir~Choisir les étapes~Choose steps~Schritte auswählen~Выбрать шаги~选择步骤~手順を選択~اختيار الخطوات~Elegir los pasos~Escolher as etapas~Scegli i passaggi~Wybierz kroki~단계 선택
 """
 for ligne in TABLE_43.strip().splitlines():
     cle, fr, en, *textes = ligne.split("~")

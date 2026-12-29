@@ -866,7 +866,17 @@ class PointDecoche(unittest.TestCase):
         self.lancer(cles=["disks"], lus=["disks"])  # seule étape cochée : relue
         self.assertEqual(self.etapes, ["disks"])
 
-    def test_refus_hors_maintenance_complete(self):
+    def test_erreurs_et_pilotes_deja_lus(self):
+        """Sautés comme les disques, mais pas une étape qui modifie le PC, même déjà faite."""
+        lectures = ["disks", "events", "drivers"]
+        self.lancer(lus=lectures + ["clean"])
+        self.assertEqual(self.etapes, [c for c in main.OPERATIONS if c not in lectures])
+        self.lancer(cles=lectures, lus=["disks"])  # jamais lus : ils le sont maintenant
+        self.assertEqual(self.etapes, ["events", "drivers"])
+        self.lancer(cles=lectures, lus=lectures)  # rien d'autre à faire : relus
+        self.assertEqual(self.etapes, lectures)
+
+    def test_refus_hors_maintenance(self):
         """Bouton « Vider la corbeille », puis « Non » : rien à expliquer."""
         fenetre = mock.Mock(langue="fr", worker=None)
         fenetre.confirmer.return_value = False
@@ -943,6 +953,61 @@ class PanneauDeGauche(unittest.TestCase):
                 for texte in (tuile.nom, tuile.date):
                     with self.subTest(langue=langue, cle=cle, texte=texte.text()):
                         self.assertLessEqual(texte.sizeHint().width(), texte.width())
+
+    def test_compteur_des_etapes(self):
+        """Sous « Lancer la maintenance » : il suit les cases, d'où qu'elles soient changées."""
+        self.reglages.setValue("etape/sfc", "non")
+        fenetre, total = self.ouvrir(), len(main.OPERATIONS)
+        compte = fenetre.choix_etapes.compte
+        self.assertIn(f"{total - 1} étapes sur {total}", compte.text())
+        fenetre.actions_etapes["sfc"].setChecked(True)
+        self.assertIn(f"{total} étapes sur {total}", compte.text())
+        for cle in main.OPERATIONS:  # réglages importés d'un fichier
+            self.reglages.setValue(f"etape/{cle}", "oui" if cle == "clean" else "non")
+        fenetre.appliquer_reglages()
+        self.assertIn(f"1 étape sur {total}", compte.text())
+        fenetre.actions_etapes["clean"].setChecked(False)
+        self.assertIn("Aucune étape cochée", compte.text())
+
+    def test_ligne_des_etapes(self):
+        """La même liste que dans ⚙, sous le doigt, et rien à changer pendant une opération."""
+        fenetre = self.ouvrir()
+        ligne = fenetre.choix_etapes
+        self.assertIs(ligne.menu(), fenetre.menu_etapes)
+        self.assertIn(fenetre.menu_etapes.menuAction(), fenetre.reglages.menu().actions())
+        self.assertGreaterEqual(ligne.height(), 40)
+        fenetre.activer(False)
+        self.assertFalse(ligne.isEnabled())
+        fenetre.activer(True)
+        self.assertTrue(ligne.isEnabled())
+
+    def test_lancer_la_maintenance_et_reglages(self):
+        """Même hauteur, assez grands pour le doigt, avec des icônes de la taille du panneau."""
+        fenetre = self.ouvrir()
+        bouton, reglages = fenetre.boutons[0], fenetre.reglages
+        self.assertEqual(bouton.nom.text(), "Lancer la maintenance")
+        self.assertEqual(bouton.accessibleName(), bouton.nom.text())
+        self.assertGreaterEqual(bouton.height(), 40)
+        self.assertEqual((bouton.y(), bouton.height()), (reglages.y(), reglages.height()))
+        attendue = fenetre.tuiles["clean"].icone.font().pointSize()
+        for icone in (bouton.icone, reglages):
+            self.assertEqual(icone.font().pointSize(), attendue)
+
+    def test_ligne_des_etapes_entiere_dans_les_12_langues(self):
+        police = QFont("Tahoma", 8)
+        if QFontInfo(police).family() != "Tahoma":
+            self.skipTest("police Tahoma absente")
+        self.addCleanup(application.setFont, application.font())
+        application.setFont(police)
+        for langue in main.LANGUES:
+            fenetre = self.ouvrir(langue)
+            bouton, ligne = fenetre.boutons[0], fenetre.choix_etapes
+            with self.subTest(langue=langue, bouton=bouton.nom.text()):
+                self.assertLessEqual(bouton.layout().sizeHint().width(), bouton.width())
+            for cochees in (0, 1, 10):
+                ligne.definir(langue, cochees, 10)
+                with self.subTest(langue=langue, cochees=cochees):
+                    self.assertLessEqual(ligne.layout().sizeHint().width(), ligne.width())
 
     def test_date_alignee_sous_le_nom_en_arabe(self):
         for langue, cote in (("fr", Qt.AlignLeft), ("ar", Qt.AlignRight)):

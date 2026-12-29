@@ -183,6 +183,71 @@ class Tuile(QPushButton):
         aligner_textes(self.nom, self.date)
 
 
+class BoutonMaintenance(QPushButton):
+    """« Lancer la maintenance » : l'icône a la taille de celles du panneau, pas celle du texte."""
+    HAUTEUR = 40  # confortable au doigt ; la même pour ⚙, à côté
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("principal")
+        self.setFixedHeight(self.HAUTEUR)
+        self.icone, self.nom = QLabel("🚀"), QLabel()
+        self.icone.setObjectName("icone")
+        disposition = QHBoxLayout(self)
+        disposition.setContentsMargins(6, 0, 6, 0)
+        disposition.setSpacing(8)
+        disposition.addStretch()
+        for label in (self.icone, self.nom):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+            disposition.addWidget(label)
+        disposition.addStretch()
+
+    def definir(self, nom):
+        self.nom.setText(nom)
+        self.setAccessibleName(nom)  # lu par le Narrateur, comme le texte d'un bouton ordinaire
+
+
+class ChoixEtapes(QPushButton):
+    """Ligne sous « Lancer la maintenance » : nombre d'étapes cochées, et leur liste au clic."""
+
+    def __init__(self, menu):
+        super().__init__()
+        self.setObjectName("etapes")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(40)  # confortable au doigt, malgré un texte d'une seule ligne
+        self.compte, self.choisir = QLabel(), QLabel()
+        self.compte.setObjectName("discret")
+        self.choisir.setObjectName("lien")
+        disposition = QHBoxLayout(self)
+        disposition.setContentsMargins(0, 0, 0, 4)  # plus près du bouton que de la suite
+        disposition.setSpacing(6)
+        disposition.addStretch()
+        for label in (self.compte, self.choisir):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+            disposition.addWidget(label)
+        disposition.addStretch()
+        self.setMenu(menu)
+
+    def definir(self, langue, cochees, total):
+        cle = {0: "etapes_zero", 1: "etapes_une"}.get(cochees, "etapes_compte")
+        self.compte.setText(t(langue, cle, n=cochees, total=total) + "  •")
+        self.choisir.setText(t(langue, "etapes_choisir") + " ▾")
+        self.setToolTip(t(langue, "etapes"))
+
+    def souligner(self, actif):
+        police = self.choisir.font()
+        police.setUnderline(actif)
+        self.choisir.setFont(police)
+
+    def enterEvent(self, event):
+        self.souligner(self.isEnabled())
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.souligner(False)
+        super().leaveEvent(event)
+
+
 class Pastille(QPushButton):
     """Case du tableau de bord : titre et état, cliquable pour (re)lancer l'analyse."""
 
@@ -444,6 +509,8 @@ def appliquer_theme(theme):
         "QLabel { background:transparent; }"
         f"QLabel#titreJournal {{ color:{discret}; font-weight:bold; }}"
         f"QLabel#discret {{ color:{discret}; font-size:8pt; }}"
+        f"QLabel#lien {{ color:{COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL['clair'])['titre']};"
+        " font-size:8pt; }"
         "QLabel#icone { font-size:12pt; }"
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
         "QLabel#bandeau { padding:0 14px; }"
@@ -484,10 +551,14 @@ def appliquer_theme(theme):
         f"QPushButton {{ background:{zone}; border:1px solid {bord};"
         " border-radius:6px; padding:7px 14px; }"
         f"QPushButton:hover {{ border-color:{accent}; }}"
-        f"QPushButton:disabled, QPushButton QLabel:disabled {{ color:{discret}; }}"
+        f"QPushButton:disabled, QPushButton QLabel:disabled, QLabel#lien:disabled"
+        f" {{ color:{discret}; }}"
         f"QPushButton#principal {{ background:{accent}; color:{perso.texte_sur(accent)};"
         " border:none; }"
         f"QPushButton#principal:hover {{ background:{QColor(accent).darker(115).name()}; }}"
+        f"QPushButton#principal QLabel {{ color:{perso.texte_sur(accent)}; }}"
+        f"QPushButton#principal QLabel:disabled"
+        f" {{ color:{perso.texte_sur(perso.melange(accent, fond))}; }}"
         # bouton déclenché par la touche Entrée : même couleur, bordure gardée pour que la
         # taille ne change pas quand la touche Tab en désigne un autre
         f"QPushButton:default {{ background:{accent}; color:{perso.texte_sur(accent)};"
@@ -507,6 +578,8 @@ def appliquer_theme(theme):
         f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
         f"QPushButton#groupe:hover {{ color:{texte}; }}"
+        "QPushButton#reglages { font-size:12pt; padding:0 12px; }"  # comme les autres icônes
+        "QPushButton#etapes { background:transparent; border:none; padding:0; }"
         "QListWidget::indicator, QTreeWidget::indicator, QCheckBox::indicator"
         f" {{ width:14px; height:14px; border:1px solid {discret};"
         f" border-radius:3px; background:{fond}; }}"
@@ -823,13 +896,22 @@ class MainWindow(QMainWindow):
         colonne.setContentsMargins(0, 0, 0, 0)
         colonne.setSpacing(6)
         haut = QHBoxLayout()
-        complet = QPushButton()
-        complet.setObjectName("principal")
+        complet = BoutonMaintenance()
         complet.clicked.connect(self.maintenance_complete)
         haut.addWidget(complet, 1)
         self.reglages = QPushButton("⚙️")
+        self.reglages.setObjectName("reglages")
+        self.reglages.setFixedHeight(complet.HAUTEUR)
         haut.addWidget(self.reglages)
-        colonne.addLayout(haut)
+        # sans espace autour de la ligne des étapes : elle l'occupe, pour le doigt
+        debut = QVBoxLayout()
+        debut.setSpacing(0)
+        haut.setSpacing(colonne.spacing())
+        debut.addLayout(haut)
+        self.menu_etapes = QMenu(self)
+        self.choix_etapes = ChoixEtapes(self.menu_etapes)
+        debut.addWidget(self.choix_etapes)
+        colonne.addLayout(debut)
 
         contenu = QWidget()
         # jamais plus large que la colonne : sinon le contenu glisse vers la gauche dès
@@ -838,12 +920,12 @@ class MainWindow(QMainWindow):
         liste = QVBoxLayout(contenu)
         liste.setContentsMargins(0, 0, 4, 0)
         liste.setSpacing(4)
-        self.boutons, self.tuiles, self.titres = [complet], {}, {}
+        self.boutons, self.tuiles, self.titres = [complet, self.choix_etapes], {}, {}
         self.groupes = {}
         # hors de la liste : toujours visible, c'est le premier geste conseillé
         point = self.tuiles["restore"] = Tuile()
         point.clicked.connect(lambda: self.lancer(["restore"]))
-        colonne.addWidget(point)
+        debut.addWidget(point)
         self.boutons.append(point)
         for groupe, cles in GROUPES:
             titre = self.titres[groupe] = QPushButton()
@@ -1010,7 +1092,7 @@ class MainWindow(QMainWindow):
             "theme": [(nom, None) for nom in THEMES],
         }
         self.actions_theme = {}
-        self.menu_etapes = menu.addMenu("")
+        menu.addMenu(self.menu_etapes)  # la même liste que sous « Lancer la maintenance »
         self.menu_etapes.installEventFilter(self)
         self.actions_etapes = {}
         for cle in OPERATIONS:
@@ -1019,6 +1101,7 @@ class MainWindow(QMainWindow):
             action.setChecked(preferences().value(f"etape/{cle}", "oui") == "oui")
             action.toggled.connect(lambda actif, c=cle: preferences().setValue(
                 f"etape/{c}", "oui" if actif else "non"))
+            action.toggled.connect(self.compter_etapes)
             self.actions_etapes[cle] = action
         for reglage, options in choix.items():
             sous_menu = (affichage.MenuImages if reglage == "langue" else QMenu)(menu)
@@ -1198,7 +1281,7 @@ class MainWindow(QMainWindow):
         if police != self.journal.font():
             self.journal.setFont(police)
             self.realigner()
-        self.boutons[0].setText(t(self.langue, "complet"))
+        self.boutons[0].definir(t(self.langue, "complet"))
         for cle, tuile in self.tuiles.items():
             nom = t(self.langue, "op_" + cle)
             if cle in ("startup", "orphans", "dnstool"):  # fenêtres à part, sans date
@@ -1220,6 +1303,7 @@ class MainWindow(QMainWindow):
         self.menu_etapes.setTitle(t(self.langue, "etapes"))
         for cle, action in self.actions_etapes.items():
             action.setText(t(self.langue, "op_" + cle))
+        self.compter_etapes()
         self.enregistrer.setText(t(self.langue, "enregistrer"))
         self.effacer.setText(t(self.langue, "effacer"))
         self.actualiser_bandeau()
@@ -1240,6 +1324,10 @@ class MainWindow(QMainWindow):
             action.setText(t(self.langue, valeur))
         if not (self.worker and self.worker.isRunning()):
             self.statut.setText(t(self.langue, "pret"))
+
+    def compter_etapes(self, *_):
+        cochees = sum(action.isChecked() for action in self.actions_etapes.values())
+        self.choix_etapes.definir(self.langue, cochees, len(self.actions_etapes))
 
     def eventFilter(self, objet, event):
         if (objet is self.journal.viewport() and event.type() == QEvent.Wheel
@@ -1452,13 +1540,12 @@ class MainWindow(QMainWindow):
 
     def maintenance_complete(self):
         cles = [c for c, a in self.actions_etapes.items() if a.isChecked()]
-        # déjà lus depuis l'ouverture ; seule étape cochée, ils sont relus à la demande
-        if "disks" in self.resultats and len(cles) > 1:
-            cles = [c for c in cles if c != "disks"]
+        # déjà lus depuis l'ouverture ; sans autre étape cochée, ils sont relus à la demande
+        cles = [c for c in cles if c not in LECTURES or c not in self.resultats] or cles
         self.lancer(cles, sans_point=not self.actions_etapes["restore"].isChecked())
 
     def lancer(self, cles, outil=False, sans_point=False):
-        """sans_point : maintenance complète dont le point de restauration est décoché."""
+        """sans_point : maintenance dont le point de restauration est décoché."""
         if self.worker and self.worker.isRunning():
             return
         demandees = cles
@@ -1506,8 +1593,8 @@ class MainWindow(QMainWindow):
             # la détection peut se tromper : le point est tenté quand même, sans rien activer
             activer = False
         if not cles:
-            if sans_point:  # maintenance complète : un clic a toujours une réponse
-                self.ajouter_titre(t(self.langue, "complet"))
+            if sans_point:  # maintenance : un clic a toujours une réponse
+                self.ajouter_titre(t(self.langue, "etapes"))
                 conseil = "" if demandees else f"\n💡 ⚙ → {t(self.langue, 'etapes')}"
                 self.ajouter_log(f"🔵 {t(self.langue, 'aucune')}{conseil}")
             return
