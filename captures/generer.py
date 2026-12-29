@@ -10,7 +10,7 @@ captures/, et « controle », des vues à plusieurs échelles, thèmes et langue
 
 Rien n'est modifié sur le système : les réglages vont dans un dossier temporaire, et tout
 programme, écriture ailleurs, changement du registre ou accès au réseau est refusé et signalé.
-Ces fichiers et Pillow ne servent qu'ici : ils ne sont jamais dans le .exe."""
+Ces fichiers et Pillow ne servent qu'ici: ils ne sont jamais dans le .exe."""
 import argparse
 import os
 import subprocess
