@@ -4,6 +4,7 @@ import ctypes
 import ipaddress
 import json
 import os
+import re
 import socket
 import struct
 import sys
@@ -1207,6 +1208,11 @@ class Lisezmoi(unittest.TestCase):
         texte = "#### Screenshots\n\n![a](captures/a.png)\n\n![b](captures/b.png)\n\n#### Download\n"
         self.assertEqual(extras.sans_captures(texte), "#### Download\n")
 
+    def test_galerie_en_tableau_retiree(self):
+        texte = ("## Captures d'écran\n\n| Nettoyage | DNS |\n|:---:|:---:|\n"
+                 "| ![a](captures/a.png) | ![b](captures/b.png) |\n\n## Téléchargement\n\nTexte\n")
+        self.assertEqual(extras.sans_captures(texte), "## Téléchargement\n\nTexte\n")
+
     def test_badge_version_a_jour(self):
         # image fixe du dépôt : à mettre à jour avec version.py
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1216,6 +1222,25 @@ class Lisezmoi(unittest.TestCase):
     def test_badges_retires(self):
         texte = "[![Version](https://x/v.svg)](https://x)\n[Lire](README_FR.md)\n"
         self.assertEqual(extras.sans_captures(texte), "[Lire](README_FR.md)\n")
+
+    def test_readme_du_depot_sans_image_ni_balise(self):
+        """Le .exe ne contient pas les images : « À propos » n'en garde que le texte."""
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for nom in ("README_FR.md", "README.md"):
+            with open(os.path.join(racine, nom), encoding="utf-8") as f:
+                texte = extras.sans_captures(f.read())
+            self.assertTrue(texte.lstrip().startswith("# k1rOuX Maintenance Tool\n"), nom)
+            self.assertNotIn("![", texte, nom)
+            self.assertNotRegex(texte, r"(?m)^\s*</?\w", nom)
+
+    def test_images_des_readme_presentes(self):
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for nom in ("README_FR.md", "README.md"):
+            with open(os.path.join(racine, nom), encoding="utf-8") as f:
+                images = re.findall(r"!\[[^]]*\]\((captures/[^)]+)\)", f.read())
+            self.assertTrue(images, nom)
+            for image in images:
+                self.assertTrue(os.path.isfile(os.path.join(racine, image)), f"{nom} : {image}")
 
 
 class Batterie(unittest.TestCase):

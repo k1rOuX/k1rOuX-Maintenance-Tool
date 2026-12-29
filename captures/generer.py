@@ -147,6 +147,7 @@ def charger_application(reglages, rythme):
     suivi_maj.Surveillance = SansSurveillance
     serveurs_dns.tester = donnees.tester_dns
     serveurs_dns.pays = lambda: "FR"
+    simuler_nettoyage(core.CoreMaintenance, diagnostic, donnees, rythme)
     erreurs.FICHIER = donnees.FICHIER_ERREURS
     erreurs.journaux = lambda: [donnees.FICHIER_ERREURS]
     diagnostic.redemarrage_en_attente = main.redemarrage_en_attente = lambda: False
@@ -159,6 +160,22 @@ def charger_application(reglages, rythme):
     main.shutil = SimpleNamespace(disk_usage=lambda _: SimpleNamespace(
         total=donnees.ESPACE_TOTAL, free=donnees.ESPACE_LIBRE))
     return main, donnees
+
+
+def simuler_nettoyage(coeur, diagnostic, donnees, rythme):
+    """L'application mesure et présente elle-même des dossiers inventés."""
+    octets = {cle: taille for cle, taille, _ in donnees.NETTOYAGE}
+    blocages = {cle: raison for cle, _, raison in donnees.NETTOYAGE}
+
+    def dossiers(_):
+        rythme.ajouter(donnees.DUREE_MESURE)
+        return {cle: ([cle], 0) for cle in octets}
+
+    coeur._dossiers_nettoyage = dossiers
+    coeur._peser = lambda _, dossier, *__: octets[dossier]
+    coeur._processus = lambda _: ()
+    coeur._blocage = lambda _, cle, *__: blocages[cle]
+    diagnostic.dossiers_temp = lambda: ([], [])
 
 
 def ecran(donnees):
@@ -206,11 +223,11 @@ class Atelier:
         self.main, self.donnees = charger_application(reglages, self.rythme)
         application.setWindowIcon(self.main.QIcon(self.main.chemin_ressource("icone.ico")))
 
-    def ouvrir(self, langue, theme, groupes=(), operations=()):
+    def ouvrir(self, langue, theme, groupes=(), operations=(), exclus=None):
         main, preferences = self.main, self.main.preferences()
         preferences.clear()
         for cle, valeur in {**self.donnees.REGLAGES, "langue": langue, "theme": theme,
-                            "maj_exclues": self.donnees.EXCLUS}.items():
+                            "maj_exclues": exclus or self.donnees.EXCLUS}.items():
             preferences.setValue(cle, valeur)
         main.orienter(langue)
         main.appliquer_theme(theme)
@@ -303,6 +320,67 @@ def changer_dns(atelier, chemin, langue):
     cadre.superposer(dessous, choix, place).save(chemin, optimize=True)
 
 
+def avant_et_apres(atelier, choisir):
+    """À donner à Atelier.dialogue : la fenêtre telle qu'elle s'ouvre, puis après un choix."""
+    def prendre(dialogue):
+        avant = atelier.cadre(dialogue)
+        choisir(dialogue)
+        attendre(lambda: True)
+        return avant, atelier.cadre(dialogue)
+    return prendre
+
+
+def choix_du_nettoyage(atelier, langue):
+    """Deux images : l'espace mesuré, puis une ligne cochée."""
+    import cadre
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QListWidget
+    fenetre, vues = atelier.ouvrir(langue, "cx", ["grp_nettoyage"], [ANALYSE]), []
+    fenetre.lignes.clear()
+    fenetre.journal.clear()
+
+    def cocher(dialogue):
+        dialogue.findChild(QListWidget).item(0).setCheckState(Qt.Checked)
+
+    def prendre(dialogue):
+        vues.extend(avant_et_apres(atelier, cocher)(dialogue))
+
+    def mesurer():  # l'application ouvre elle-même la fenêtre, une fois l'espace mesuré
+        fenetre.lancer(["preview"])
+        attendre(lambda: vues)
+
+    atelier.dialogue(mesurer, prendre, taille=(560, 280))
+    dessous = atelier.cadre(fenetre, active=False)
+    return [cadre.superposer(dessous, vue, (415, 306)) for vue in vues]
+
+
+def choix_du_demarrage(atelier, langue):
+    """Deux images : les programmes lancés avec Windows, puis l'un d'eux décoché."""
+    import cadre
+    from PyQt5.QtCore import Qt
+    fenetre = atelier.ouvrir(langue, "sombre", ["grp_logiciels"], [ANALYSE])
+
+    def decocher(dialogue):  # un clic sur la case sélectionne aussi la ligne
+        ligne = next(l for l, e in dialogue.lignes if e["nom"] == atelier.donnees.DECOCHE)
+        dialogue.arbre.setCurrentItem(ligne)
+        ligne.setCheckState(0, Qt.Unchecked)
+
+    vues = ouvrir_demarrage(atelier, fenetre, langue, avant_et_apres(atelier, decocher),
+                            taille=(780, 420))
+    dessous = atelier.cadre(fenetre, active=False)
+    return [cadre.superposer(dessous, vue, (195, 196)) for vue in vues]
+
+
+def ouvrir_demarrage(atelier, fenetre, langue, *arguments, **options):
+    return atelier.dialogue(lambda: atelier.main.FenetreDemarrage(fenetre, langue).exec_(),
+                            *arguments, pret=lambda d: d.analyse.isFinished() and d.lignes,
+                            **options)
+
+
+def apres_le_choix(atelier, chemin, langue, montrer):
+    montrer(atelier, langue)[-1].save(chemin, optimize=True)
+
+
 def nettoyage(atelier, chemin, langue, theme):
     fenetre = atelier.ouvrir(langue, theme)
     fenetre.categories = atelier.donnees.NETTOYAGE
@@ -311,8 +389,7 @@ def nettoyage(atelier, chemin, langue, theme):
 
 def demarrage(atelier, chemin, langue, theme):
     fenetre = atelier.ouvrir(langue, theme)
-    atelier.dialogue(lambda: atelier.main.FenetreDemarrage(fenetre, langue).exec_(),
-                     pret=lambda d: d.analyse.isFinished() and d.lignes).save(chemin, optimize=True)
+    ouvrir_demarrage(atelier, fenetre, langue).save(chemin, optimize=True)
 
 
 def erreurs(atelier, chemin, langue, theme):
@@ -372,7 +449,7 @@ def installation(atelier, fenetre):
         for _ in range(3):
             roue.angle += 360 / roue.DENTS / 4  # le mouvement se répète sans à-coup
             segments.pas += 1
-            images.append((atelier.cadre(fenetre), 50))
+            images.append((atelier.cadre(fenetre), 60))
         rythme.suite.release()
 
 
@@ -412,27 +489,31 @@ def animation(atelier, chemin, langue):
     def montrer(image, duree, degrades=False):
         scenes.append(([(image, duree)], degrades))
 
-    montrer(atelier.cadre(atelier.ouvrir(langue, "cx", (), [ANALYSE])), 2600)
+    montrer(atelier.cadre(atelier.ouvrir(langue, "cx", (), [ANALYSE])), 2400)
     # mises à jour : choix, installation, résultat
-    fenetre = atelier.ouvrir(langue, "sombre", ["grp_logiciels"], [ANALYSE, ["updates"]])
+    fenetre = atelier.ouvrir(langue, "sombre", ["grp_logiciels"], [ANALYSE, ["updates"]],
+                             atelier.donnees.EXCLUS_ANIMATION)
     fenetre.action_notif.setChecked(False)  # sans la fenêtre de fin : le journal suffit
     montrer(choix_des_mises_a_jour(atelier, fenetre, lambda: fenetre.lancer(["upgrade"]),
-                                   valider=True), 3000, degrades=True)  # l'ombre
+                                   valider=True), 2800, degrades=True)  # l'ombre
     scenes.append((installation(atelier, fenetre), False))
-    montrer(atelier.cadre(fenetre), 2200)
+    montrer(atelier.cadre(fenetre), 1800)
+    # nettoyage, puis programmes au démarrage : la fenêtre, et un choix
+    for choix in (choix_du_nettoyage, choix_du_demarrage):
+        scenes.append((list(zip(choix(atelier, langue), (1700, 2500))), True))
     # thèmes
     fenetre = atelier.ouvrir(langue, "cx", ["grp_diag"], [ANALYSE])
-    montrer(menu_des_reglages(atelier, fenetre, "theme"), 2000)
+    montrer(menu_des_reglages(atelier, fenetre, "theme"), 1600)
     for theme in ("clair", "laiton", "ocean"):
         fenetre.regler("theme", theme)
         attendre(lambda: True)
-        montrer(atelier.cadre(fenetre), 1000)
-    montrer(theme_personnalise(atelier, fenetre), 2600, degrades=True)
+        montrer(atelier.cadre(fenetre), 900)
+    montrer(theme_personnalise(atelier, fenetre), 2200, degrades=True)
     # langues
     fenetre = atelier.ouvrir(langue, "cx", (), [ANALYSE])
-    montrer(menu_des_reglages(atelier, fenetre, "langue"), 2400)
+    montrer(menu_des_reglages(atelier, fenetre, "langue"), 2000)
     for autre in ("ja", "ar"):
-        montrer(atelier.cadre(atelier.ouvrir(autre, "cx", (), [ANALYSE])), 1500)
+        montrer(atelier.cadre(atelier.ouvrir(autre, "cx", (), [ANALYSE])), 1400)
     cadre.ecrire_gif(scenes, chemin)
 
 
@@ -445,6 +526,8 @@ def liste_des_images():
         images[f"readme/demo{fin}.gif"] = 1, animation, langue
         images[f"readme/mises_a_jour{fin}.png"] = 1, mises_a_jour, langue
         images[f"readme/changer_dns{fin}.png"] = 1, changer_dns, langue
+        images[f"readme/nettoyage{fin}.png"] = 1, apres_le_choix, langue, choix_du_nettoyage
+        images[f"readme/demarrage{fin}.png"] = 1, apres_le_choix, langue, choix_du_demarrage
     for echelle in (1, 1.5, 2, 2.5):
         for theme in ("sombre", "clair"):
             images[f"controle/principale_{echelle * 100:g}_{theme}.png"] = (

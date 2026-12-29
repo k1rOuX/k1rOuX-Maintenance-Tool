@@ -50,9 +50,10 @@ def tableaux_en_listes(texte):
 
 
 def sans_captures(texte):
-    """Les images ne sont pas dans le .exe : on retire les badges et les captures."""
-    texte = re.sub(r"(?m)^\[!\[.*\n?", "", texte)  # badges : images cliquables
-    return re.sub(r"(?m)^#+ (Screenshots|Captures d'écran)[ \t]*\n(?:[ \t]*\n|!\[.*\n?)*", "", texte)
+    """Les images ne sont pas dans le .exe : on retire les badges, l'animation, la galerie, et le
+    centrage de l'en-tête, que Qt ne sait pas lire."""
+    texte = re.sub(r"(?m)^(\[?!\[|</?div\b).*\n?", "", texte)
+    return re.sub(r"(?ms)^#+ (Screenshots|Captures d'écran)[ \t]*\n.*?(?=^#|\Z)", "", texte)
 
 
 def adresse_lien(lien):

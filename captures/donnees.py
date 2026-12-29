@@ -48,6 +48,7 @@ LOGICIELS = (  # nom, identifiant, version, nouvelle version, octets à téléch
     ("VLC media player", "VideoLAN.VLC", "3.0.20", "3.0.21", 44_800_000))
 TAILLES = {identifiant: octets for _, identifiant, _, _, octets in LOGICIELS}
 EXCLUS = "Audacity.Audacity"  # décoché, comme si l'utilisateur l'avait choisi
+EXCLUS_ANIMATION = EXCLUS + "|VideoLAN.VLC"  # deux logiciels seulement, pour aller plus vite
 
 
 def tableau_winget():
@@ -87,6 +88,7 @@ def tester_dns(adresses):
 NETTOYAGE = [  # catégorie, octets, raison qui empêche de la vider
     ("temp", 1_997_000_000, ""), ("wu", 671_000_000, ""), ("edge", 327_000_000, ""),
     ("chrome", 1_288_000_000, "bloque_navigateur"), ("firefox", 0, "")]
+DUREE_MESURE = 1.8  # secondes
 
 DOSSIER = r"C:\Users\Camille"
 
@@ -119,6 +121,8 @@ DEMARRAGE = [
     programme("service", "WSearch", "Microsoft Corporation",
               r"C:\Windows\system32\SearchIndexer.exe /Embedding"),
     programme("lecture", "Userinit", "Microsoft Corporation", r"C:\Windows\system32\userinit.exe")]
+
+DECOCHE = "Steam"  # le programme que l'on décoche dans les images des README
 
 FICHIER_ERREURS = DOSSIER + r"\AppData\Local\k1rOuX\erreurs.log"
 JOURNAL_ERREURS = f"""[{HIER:%Y-%m-%d} 21:15:08] v{VERSION}
