@@ -9,6 +9,8 @@ import sys
 IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400
 SMART_RCV_DRIVE_DATA = 0x0007C088
 IOCTL_ATA_PASS_THROUGH = 0x0004D02C
+IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
+DISQUE = 7  # FILE_DEVICE_DISK
 
 
 class CommandeATA(ctypes.Structure):
@@ -165,7 +167,47 @@ def decoder_smart(reponse, nom, secteur=512):
     return valeurs
 
 
-def _interroger(numero, code, demande, taille):
+def demande_temperature():
+    """Température et limites du disque (Windows 10 et suivants)."""
+    return struct.pack("<III", 52, 0, 0)  # StorageDeviceTemperatureProperty, requête standard
+
+
+def decoder_temperature(reponse):
+    """(température, limite critique) en °C ; None pour ce que le disque n'indique pas."""
+    if len(reponse) < 24:
+        return None, None
+    limite, _, nombre = struct.unpack_from("<hhH", reponse, 8)
+    # la première est la température d'ensemble ; -32768 : non communiquée
+    temp = struct.unpack_from("<h", reponse, 26)[0] if nombre and len(reponse) >= 40 else 0
+    return (temp if 0 < temp < 120 else None), (limite if 40 <= limite <= 120 else None)
+
+
+def temperature(numero):
+    """(température, limite critique déclarée par le disque), None si inconnues."""
+    if sys.platform != "win32":
+        return None, None
+    try:
+        temp, limite = decoder_temperature(_interroger(
+            numero, IOCTL_STORAGE_QUERY_PROPERTY, demande_temperature(), 24 + 16 * 16))
+    except (OSError, ValueError, struct.error):
+        temp = limite = None
+    return (temp if temp is not None else lire(numero, "").get("temp")), limite
+
+
+def disque_de(lecteur):
+    """Numéro du disque physique qui porte « C: » ; None s'il y en a plusieurs (volume réparti)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        reponse = _interroger(lecteur, IOCTL_STORAGE_GET_DEVICE_NUMBER, b"", 12, acces=0)
+        genre, numero, _ = struct.unpack("<Iii", reponse)
+    except (OSError, ValueError, struct.error):
+        return None
+    return numero if genre == DISQUE and numero >= 0 else None
+
+
+def _interroger(appareil, code, demande, taille, acces=0xC0000000):
+    """appareil : numéro d'un disque physique, ou lecteur (« C: »)."""
     from ctypes import wintypes
     noyau = ctypes.WinDLL("kernel32", use_last_error=True)
     noyau.CreateFileW.restype = wintypes.HANDLE
@@ -177,7 +219,8 @@ def _interroger(numero, code, demande, taille):
                                       ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
     noyau.CloseHandle.argtypes = [wintypes.HANDLE]
     # lecture et écriture demandées par Windows pour transmettre la commande
-    disque = noyau.CreateFileW(rf"\\.\PhysicalDrive{numero}", 0xC0000000, 3, None, 3, 0, None)
+    nom = appareil if isinstance(appareil, str) else f"PhysicalDrive{appareil}"
+    disque = noyau.CreateFileW(rf"\\.\{nom}", acces, 3, None, 3, 0, None)
     if disque == wintypes.HANDLE(-1).value:
         return b""
     try:

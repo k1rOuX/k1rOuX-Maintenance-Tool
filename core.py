@@ -18,12 +18,12 @@ import tempfile
 import threading
 import time
 import unicodedata
-from datetime import datetime
 from xml.etree import ElementTree
 
 from diagnostic import DELAI_LECTURE, Diagnostic, dossiers_temp, est_ancien
-from erreurs import SansReponse, phrase_utile
+from erreurs import SansReponse, noter, phrase_utile
 from langues import par_phrases, t, lisible, nombre
+import historique
 import memoire
 import originaux
 import serveurs_dns
@@ -425,6 +425,130 @@ def lire_batteries(chemin):
     return batteries
 
 
+def espace_libre():
+    """Espace libre du disque de Windows, en %, ou None."""
+    try:
+        disque = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + os.sep)
+        return round(100 * disque.free / disque.total)
+    except (OSError, ZeroDivisionError):
+        return None
+
+
+class SuiviMesure:
+    """Pendant une mesure : dit quel élément est mesuré et la température du disque de Windows,
+    et arrête la mesure à la demande ou si ce disque atteint la limite indiquée par son
+    fabricant. Un disque qui n'indique pas de limite n'en reçoit pas une inventée : sa
+    température est seulement montrée."""
+
+    PAUSE = 2  # secondes entre deux lectures de la température
+
+    def __init__(self, core):
+        self.core = core
+        self.disque = smart.disque_de(os.environ.get("SystemDrive", "C:"))
+        self.premiere = self.haute = self.limite = self.degres = None
+        self.etape, self.vues, self.verrou = "", {}, threading.Lock()
+        self.journal, self.debut_journal = performances.journal(), 0
+        with contextlib.suppress(OSError):  # rien n'est lu des mesures précédentes
+            self.debut_journal = os.path.getsize(self.journal)
+        self.arret = ""  # « demande » ou « chaleur »
+        self.fini = threading.Event()
+
+    def __enter__(self):
+        if self.disque is not None:
+            self.lire()
+        # à part : un disque lent à répondre ne retarde pas l'arrêt demandé
+        for tache in (self.suivre, self.ecouter):
+            threading.Thread(target=tache, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.fini.set()
+
+    def lancer(self, commande):
+        if self.arret:  # disque déjà trop chaud
+            return -1, ""
+        try:
+            return self.core._executer(commande, lecture=self.reconnaitre)
+        except OSError as e:
+            return -1, str(e)
+
+    def lire(self):
+        temp, limite = smart.temperature(self.disque)
+        if temp is None or self.fini.is_set():
+            return
+        self.premiere = self.premiere or temp
+        self.haute = max(self.haute or temp, temp)
+        self.limite = self.limite or limite
+        self.degres = temp
+        self.annoncer()
+        if self.limite and temp >= self.limite:
+            self.arret = self.arret or "chaleur"
+
+    def reconnaitre(self, texte):
+        """texte : la fin de ce que WinSAT a écrit, à l'écran ou dans son journal. Une étape
+        annoncée aux deux endroits, ou relue, ne compte qu'une fois."""
+        with self.verrou:
+            for cle, options in performances.etapes(texte, self.etape):
+                if options in self.vues.get(cle, ()) or self.fini.is_set():
+                    continue
+                self.vues.setdefault(cle, set()).add(options)
+                self.etape = cle
+                self.annoncer()
+                if self.rang():  # sinon, durée encore inconnue : la barre reste animée
+                    self.core.progress(performances.avancement(self.vues))
+
+    def rang(self):
+        """Combien des mesures gardées ont commencé, dans l'ordre choisi par WinSAT."""
+        return sum(cle in performances.PARTS for cle in self.vues)
+
+    def annoncer(self):
+        rang = self.rang() if self.etape in performances.PARTS else 0
+        self.core.suivi_mesure(self.etape, rang, self.degres)
+
+    def lire_journal(self):
+        """Selon la version de Windows, WinSAT n'écrit à l'écran qu'à la fin : son journal, lui,
+        avance avec la mesure."""
+        try:
+            with open(self.journal, "rb") as f:
+                if os.path.getsize(self.journal) < self.debut_journal:  # recommencé par WinSAT
+                    self.debut_journal = 0
+                f.seek(max(self.debut_journal, os.path.getsize(self.journal) - 20_000))
+                texte = f.read().replace(b"\0", b"")  # parfois écrit sur deux octets par lettre
+        except OSError:
+            return
+        self.reconnaitre(texte.decode("ascii", errors="replace"))
+
+    def suivre(self):
+        while self.disque is not None and not self.fini.wait(self.PAUSE):
+            self.lire()
+
+    def ecouter(self):
+        while not self.fini.wait(0.3):
+            self.lire_journal()
+            if self.core.arret():
+                self.arret = self.arret or "demande"
+            if self.arret:
+                self.core.couper()
+
+    def usure(self, modele):
+        return None if self.disque is None else smart.lire(self.disque, modele or "").get("usure")
+
+    def explication(self):
+        """Lignes du journal après un arrêt."""
+        langue = self.core.langue
+
+        def degres(valeur):
+            return lisible(langue, f"{valeur}\u00a0°C")
+
+        rien = t(langue, "perf_rien")
+        if self.arret == "demande":
+            return [t(langue, "perf_arretee"), rien]
+        return ["⚠️ " + t(langue, "perf_chaude", temp=degres(self.haute)), rien,
+                "💡 " + t(langue, "perf_refroidir"),
+                "🌡️ " + t(langue, "perf_temperatures", nom=t(langue, "perf_disque"),
+                          debut=degres(self.premiere), haut=degres(self.haute))]
+
+
 class CoreMaintenance(Diagnostic):
     def __init__(self, log=print, progress=lambda valeur: None, langue="fr"):
         self.langue = langue
@@ -441,6 +565,7 @@ class CoreMaintenance(Diagnostic):
         self.paquets = []       # (nom, identifiant, version, nouvelle)
         self.selection = None   # identifiants cochés, None : tous
         self.arret = lambda: False  # arrêt demandé par l'interface
+        self.suivi_mesure = lambda etape, rang, degres: None  # pendant la mesure des performances
         self.processus = set()  # commandes en cours
         self.abandonne = False  # fenêtre fermée pendant une lecture
         self.log = log
@@ -456,12 +581,18 @@ class CoreMaintenance(Diagnostic):
     def abandonner(self):
         """Arrête les commandes en cours et empêche les suivantes. Pour les lectures seulement."""
         self.abandonne = True
+        self.couper()
+
+    def couper(self):
+        """Termine les commandes en cours."""
         for processus in list(self.processus):
             with contextlib.suppress(OSError):  # elle vient de se terminer
                 processus.kill()
 
-    def _executer(self, commande, encodage="oem", entree=None, limite=2000, delai=None):
+    def _executer(self, commande, encodage="oem", entree=None, limite=2000, delai=None,
+                  lecture=None):
         """Lance une commande, suit sa progression, retourne (code, sortie).
+        lecture : reçoit la fin de la sortie, à chaque ajout.
         delai : secondes laissées à une lecture ; ensuite elle est arrêtée (SansReponse).
         Jamais pour une modification : interrompre DISM ou SFC en pleine réparation est risqué."""
         decodeur = codecs.getincrementaldecoder(encodage)(errors="replace")
@@ -481,7 +612,9 @@ class CoreMaintenance(Diagnostic):
                 if not bloc:
                     break
                 sortie += decodeur.decode(bloc)
-                valeurs = POURCENT.findall(sortie[-200:])
+                if lecture:
+                    lecture(sortie[-2000:])
+                valeurs = None if lecture else POURCENT.findall(sortie[-200:])
                 if valeurs:
                     self.progress(min(int(valeurs[-1]), 100))
                 tailles = OCTETS.findall(sortie[-200:]) if self.suivi_octets else None
@@ -606,25 +739,27 @@ class CoreMaintenance(Diagnostic):
         if sur_batterie():  # WinSAT refuse de mesurer
             self.partiel = True
             return False, t(self.langue, "perf_secteur")
-        repertoire = performances.dossier()
-        # lue avant le lancement : -restart clean refait toutes les mesures
-        avant = performances.derniere(repertoire)
+        mode = performances.mode_alimentation()
         self.log(t(self.langue, "perf_debut"))
         self.progress(-1)  # durée inconnue
         debut = time.time()
-        try:
-            code, sortie = self._executer(["winsat", "formal", "-restart", "clean"])
-        except OSError as e:
-            code, sortie = -1, str(e)
-        apres = performances.derniere(repertoire) if code == 0 else None
+        with SuiviMesure(self) as suivi:
+            code, sortie = suivi.lancer(["winsat", "formal", "-restart", "clean"])
+        apres = performances.derniere(performances.dossier()) if code == 0 else None
         if not apres or apres[0] < debut - 2:  # jamais un ancien résultat présenté comme neuf
+            if suivi.arret:
+                self.partiel = True
+                return False, "\n".join(suivi.explication())
             return False, self._echec(t(self.langue, "perf_echec", code=code & 0xFFFFFFFF),
                                       sortie, f"WinSAT (code {code})")
 
-        _, notes, debits = apres
+        date, chemin, notes, debits, materiel = apres
+        garde = self._garder_mesure(chemin, historique.mesure(
+            date, debits, materiel, "app", libre=espace_libre(), temp=suivi.haute,
+            limite=suivi.limite, usure=suivi.usure(materiel["disque"]), mode=mode))
 
         def debit(cle):
-            return lisible(self.langue, t(self.langue, "perf_debit", v=f"{debits[cle]:.0f}"))
+            return historique.debit(self.langue, debits[cle])
 
         details = {
             "cpu": f"{t(self.langue, 'perf_compression')} {debit('cpu')}",
@@ -634,21 +769,24 @@ class CoreMaintenance(Diagnostic):
         lignes = ["▸ " + t(self.langue, "perf_titre", max=nombre(self.langue, performances.NOTE_MAX))]
         lignes += [f"{t(self.langue, 'perf_' + cle):<18}: {nombre(self.langue, notes[cle])}   {detail}"
                    for cle, detail in details.items()]
-        if not avant:
-            lignes.append(t(self.langue, "perf_premiere"))
-            return True, "\n".join(lignes)
-        date = lisible(self.langue, f"{datetime.fromtimestamp(avant[0]):%d/%m/%Y %H:%M}")
-        reculs = performances.baisses(avant[2], debits)
-        if not reculs:
-            lignes.append("✅ " + t(self.langue, "perf_stable", date=date))
-            return True, "\n".join(lignes)
-        noms = {"cpu": "perf_n_cpu", "ram": "perf_ram", "seq": "perf_n_seq", "alea": "perf_n_alea"}
-        lignes.append("⚠️ " + t(self.langue, "perf_baisse", date=date))
-        lignes += [f"⚠️ {t(self.langue, noms[c])} : {lisible(self.langue, f'−{pct} %')}"
-                   for c, pct in reculs]
-        lignes.append("💡 " + t(self.langue, "perf_conseil"))
-        self.partiel = True
-        return False, "\n".join(lignes)
+        lignes.append("▸ " + t(self.langue, "perf_comparaison"))
+        role, suite = historique.comparaison(self.langue, historique.Analyse(garde))
+        lignes += suite
+        lignes.append("📈 " + t(self.langue, "perf_toutes", nom=t(self.langue, "op_perf")))
+        niveau = {"alerte": gravite.SURVEILLER, "info": gravite.INFO}.get(role, 0)
+        self.partiel = bool(niveau)
+        self.etat = (niveau, 1 if niveau else 0)
+        return not niveau, "\n".join(lignes)
+
+    def _garder_mesure(self, chemin, mesure):
+        """Ajoute la mesure à l'historique et le rend, elle en dernier."""
+        try:
+            historique.ajouter(chemin, mesure)
+        except OSError as e:
+            noter(f"Historique des performances : {e!r}")
+            self.log("🟠 " + t(self.langue, "perf_non_gardee"))
+        anciennes = [m for m in historique.charger() if m["date"] < mesure["date"]]
+        return anciennes + [mesure]
 
     def memory_test(self):
         """Test rapide de la mémoire libre. Ne modifie rien sur le PC."""

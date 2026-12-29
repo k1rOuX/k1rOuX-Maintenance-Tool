@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from unittest import mock
 
 if sys.platform != "win32":
@@ -17,9 +18,11 @@ from PyQt5.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
     QPushButton, QRadioButton, QTextEdit, QWidget)
 
+import courbes
 import demarrage
 import erreurs
 import extras
+import historique
 import icones
 import langues
 import main
@@ -964,6 +967,19 @@ class PanneauDeGauche(unittest.TestCase):
                     lisibles = sum(main.perso.contraste(c, fond.name()) >= 1.9 for c in dessines)
                     self.assertGreater(lisibles, 0.5 * len(dessines))
 
+    def test_mesure_en_cours(self):
+        """À droite de la durée : l'étape, puis la température du disque."""
+        for langue in main.LANGUES:
+            fenetre = self.ouvrir(langue)
+            fenetre.etape_nom, fenetre.etape_debut = "X", time.monotonic()
+            fenetre.suivre_mesure("ram", 2, 47)
+            texte = fenetre.statut.text()
+            for attendu in (langues.t(langue, "perf_e_ram").replace(" ", "\u00a0"), "47\u00a0°C"):
+                self.assertIn(attendu, texte)
+            self.assertEqual(texte.count("•"), 2)
+            fenetre.suivre_mesure("", 0, None)  # rien de reconnu : rien d'inventé
+            self.assertNotIn("•", fenetre.statut.text())
+
 
 class JournalDErreurs(unittest.TestCase):
     """« À propos » → « Journal d'erreurs » : « Effacer » ne supprime rien sans un Oui."""
@@ -1086,6 +1102,183 @@ class JournalDErreurs(unittest.TestCase):
         zone.setFocus()
         QTest.keyClick(zone, Qt.Key_Return)
         self.assertFalse(dialogue.isVisible())
+
+
+class HistoriqueDesPerformances(unittest.TestCase):
+    """« Mesure des performances » : courbes, courbe agrandie et liste."""
+    COULEURS = {"texte": "#eeeeee", "discret": "#999999", "bord": "#444444", "zone": "#2b2b2b",
+                "info": "#64b5f6", "alerte": "#ffb74d", "ok": "#81c784"}
+    MATERIEL = {"cpu": "Processeur A", "ram": 32, "disque": "Disque A"}
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.dossier = dossier.name
+        for objet, nom, valeur in (
+                (historique, "FICHIER", os.path.join(self.dossier, "k1", "historique.json")),
+                (historique.performances, "dossier", lambda: self.dossier)):
+            remplacement = mock.patch.object(objet, nom, valeur)
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+        self.addCleanup(main.orienter, "fr")
+
+    def ajouter(self, jour, **valeurs):
+        debits = {"cpu": 1400, "ram": 41000, "seq": 5000, "alea": 1800}
+        details = {c: v for c, v in valeurs.items() if c not in debits}
+        debits.update({c: v for c, v in valeurs.items() if c in debits})
+        date = datetime(2026, 6, 1, 12).timestamp() + jour * 86400
+        historique.ajouter(os.path.join(self.dossier, f"{jour}.xml"),
+                           historique.mesure(date, debits, self.MATERIEL, "app", **details))
+
+    def remplir(self):
+        for jour in (0, 40, 80):
+            self.ajouter(jour)
+        for jour in (120, 160):
+            self.ajouter(jour, seq=3600, libre=7, temp=52, limite=84, usure=3, mode="normal")
+
+    def ouvrir(self, langue="fr"):
+        main.orienter(langue)
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        dialogue = courbes.FenetreHistorique(parent, langue, self.COULEURS)
+        dialogue.setAttribute(Qt.WA_DontShowOnScreen)
+        dialogue.show()
+        application.processEvents()
+        return dialogue
+
+    def visibles(self, dialogue):
+        return [c for c, b in dialogue.boutons.items() if b.isVisible()]
+
+    def test_entree_ferme_sans_rien_lancer(self):
+        for remplie in (False, True):
+            if remplie:
+                self.remplir()
+            for touche in (Qt.Key_Return, Qt.Key_Enter):
+                dialogue = self.ouvrir()
+                self.assertEqual([b.text() for b in dialogue.findChildren(QPushButton)
+                                  if b.isDefault()], ["Fermer"])
+                QTest.keyClick(dialogue.focusWidget() or dialogue, touche)
+                self.assertEqual((dialogue.isVisible(), dialogue.result()),
+                                 (False, QDialog.Rejected))
+
+    def test_nouvelle_mesure(self):
+        dialogue = self.ouvrir()
+        self.assertEqual(self.visibles(dialogue), ["nouvelle", "fermer"])  # rien à lister
+        dialogue.boutons["nouvelle"].click()
+        self.assertEqual(dialogue.result(), QDialog.Accepted)
+
+    def test_courbe_agrandie_au_clic_et_au_clavier(self):
+        self.remplir()
+        dialogue = self.ouvrir()
+        cartes = [c for c in dialogue.findChildren(courbes.Carte) if c.cliquable]
+        self.assertEqual(len(cartes), 4)
+        QTest.keyClick(cartes[2], Qt.Key_Space)
+        self.assertEqual((dialogue.pages.currentIndex(), dialogue.cle), (1, "seq"))
+        self.assertEqual(self.visibles(dialogue), ["voir_courbes", "fermer"])
+        self.assertEqual(dialogue.titre_mesure.text(), "Mesure du 08/11/2026")
+        self.assertEqual(dialogue.champs["ecart"][1].text(), "−28\u00a0%")
+        self.assertEqual(dialogue.champs["temp"][1].text(), "52\u00a0°C")
+        self.assertFalse(dialogue.navigation[1].isEnabled())
+        for _ in range(4):
+            dialogue.navigation[0].click()
+        self.assertFalse(dialogue.navigation[0].isEnabled())
+        self.assertEqual(dialogue.titre_mesure.text(), "Mesure du 01/06/2026")
+        self.assertEqual(dialogue.champs["temp"][1].text(), "—")
+        # la température ne concerne que le disque
+        dialogue.boutons["voir_courbes"].click()
+        QTest.mouseClick(cartes[0], Qt.LeftButton)
+        self.assertEqual(dialogue.cle, "cpu")
+        self.assertFalse(dialogue.champs["temp"][1].isVisible())
+
+    def test_memes_dates_l_une_sous_l_autre(self):
+        self.remplir()
+        dialogue = self.ouvrir()
+        dialogue.agrandir("seq")
+        application.processEvents()
+        places = {tuple(round(c.x(p.date)) for p in c.points) for c in
+                  (dialogue.grande, *(b for _, b in dialogue.bandes.values()))}
+        self.assertEqual(len(places), 1)
+
+    def test_sens_de_lecture_en_arabe(self):
+        self.remplir()
+        for langue, croissant in (("fr", True), ("ar", False)):
+            courbe = self.ouvrir(langue).cartes["seq"][2]
+            x = [courbe.x(p.date) for p in courbe.points]
+            self.assertEqual(x, sorted(x, reverse=not croissant))
+
+    def test_liste_complete_et_lignes_assez_hautes(self):
+        self.remplir()
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        main.appliquer_theme("cx")
+        dialogue = self.ouvrir()
+        dialogue.boutons["voir_liste"].click()
+        application.processEvents()
+        self.assertEqual(self.visibles(dialogue),
+                         ["voir_courbes", "enregistrer", "effacer", "fermer"])
+        liste = dialogue.liste
+        self.assertEqual(liste.topLevelItemCount(), 5)
+        self.assertEqual(liste.topLevelItem(4).text(5), "—")
+        self.assertGreater(liste.visualItemRect(liste.topLevelItem(0)).height(),
+                           liste.fontMetrics().height() + 8)
+
+    def test_enregistrer_la_liste(self):
+        self.remplir()
+        chemin = os.path.join(self.dossier, "liste.csv")
+        dialogue = self.ouvrir()
+        with mock.patch.object(courbes.QFileDialog, "getSaveFileName", return_value=(chemin, "")), \
+                mock.patch.object(courbes.QMessageBox, "information"):
+            dialogue.enregistrer()
+        with open(chemin, encoding="utf-8-sig") as f:
+            lignes = f.read().splitlines()
+        self.assertEqual(len(lignes), 6)
+        self.assertNotIn(os.path.basename(os.path.expanduser("~")), "".join(lignes))
+
+    def test_effacer_demande_d_abord(self):
+        self.remplir()
+        for reponse, reste in ((False, 5), (True, 0)):
+            dialogue = self.ouvrir()
+            dialogue.aller(2)
+            with mock.patch.object(courbes, "oui_non", return_value=reponse) as question:
+                dialogue.boutons["effacer"].click()
+            self.assertEqual(question.call_count, 1)
+            self.assertFalse(question.call_args.kwargs.get("defaut_oui"))  # « Non » par défaut
+            self.assertEqual(len(historique.charger()), reste)
+
+    def test_textes_entiers_dans_les_12_langues(self):
+        self.remplir()
+        for langue in main.LANGUES:
+            dialogue = self.ouvrir(langue)
+            for page in range(3):
+                if page == 1:
+                    dialogue.agrandir("seq")
+                else:
+                    dialogue.aller(page)
+                application.processEvents()
+                for b in dialogue.findChildren(QPushButton):
+                    if b.isVisible():
+                        self.assertGreaterEqual(b.width(), b.sizeHint().width(), (langue, b.text()))
+                        zone = b.rect().translated(b.mapTo(dialogue, b.rect().topLeft()))
+                        self.assertTrue(dialogue.rect().contains(zone), (langue, b.text()))
+                for texte in dialogue.findChildren(QLabel):
+                    if texte.isVisible() and texte.text() and not texte.wordWrap():
+                        self.assertGreaterEqual(texte.width(), texte.sizeHint().width(),
+                                                (langue, texte.text()))
+
+    def test_bouton_de_la_fenetre_principale(self):
+        class Principale:
+            langue = "fr"
+
+            def lancer(self, cles):
+                self.lancees.append(cles)
+
+        for reponse, attendu in ((QDialog.Rejected, []), (QDialog.Accepted, [["perf"]])):
+            principale = Principale()
+            principale.lancees = []
+            with mock.patch.object(main, "FenetreHistorique") as fenetre:
+                fenetre.return_value.exec_.return_value = reponse
+                main.MainWindow.ouvrir_historique(principale)
+            self.assertEqual(principale.lancees, attendu)
 
 
 if __name__ == "__main__":

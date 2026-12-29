@@ -221,6 +221,16 @@ def nombre(langue, valeur, decimales=1):
     return texte.replace(".", ",") if langue in VIRGULE else texte
 
 
+# séparateur des milliers ; ailleurs, une virgule
+MILLIERS = {"fr": "\u00a0", "ru": "\u00a0", "pl": "\u00a0",
+            "de": ".", "es": ".", "pt": ".", "it": "."}
+
+
+def entier(langue, valeur):
+    """Grand nombre sans décimale : « 41 500 » en français, « 41,500 » en anglais."""
+    return f"{valeur:,.0f}".replace(",", MILLIERS.get(langue, ","))
+
+
 def t(langue, cle, **valeurs):
     if langue in AUTRES:  # repli sur l'anglais si la phrase n'est pas traduite
         texte = AUTRES[langue].get(cle, TEXTES[cle][1])

@@ -124,6 +124,26 @@ DEMARRAGE = [
 
 DECOCHE = "Steam"  # le programme que l'on décoche dans les images des README
 
+MATERIEL = {"cpu": "AMD Ryzen 7 7800X3D 8-Core Processor", "ram": 32,
+            "disque": "WD_BLACK SN850X 1TB"}
+VITESSES = (  # jours écoulés, cpu, ram, gros fichiers, petits fichiers, espace libre, température
+    (318, 1398, 41200, 5210, 1790), (282, 1421, 41650, 5160, 1822), (240, 1405, 41480, 5245, 1801),
+    (192, 1377, 40900, 4980, 1765, 48, 49), (149, 1412, 41700, 4790, 1742, 39, 53),
+    (102, 1390, 41350, 4520, 1690, 30, 51), (65, 1418, 41800, 4260, 1655, 21, 54),
+    (38, 1409, 41250, 3980, 1580, 12, 56), (0, 1402, 41500, 3690, 1540, 7, 61))
+
+
+def mesures(mesure):
+    """Un disque qui se remplit et ralentit ; les trois premières viennent de Windows."""
+    liste = []
+    for jours, cpu, ram, seq, alea, *suite in VITESSES:
+        date = (MAINTENANT - timedelta(days=jours, minutes=-(jours * 7 % 600))).timestamp()
+        details = dict(zip(("libre", "temp"), suite), limite=84, usure=3, mode="normal")
+        liste.append(mesure(date, {"cpu": cpu, "ram": ram, "seq": seq, "alea": alea}, MATERIEL,
+                            *(["app"] if suite else []), **(details if suite else {})))
+    return liste
+
+
 FICHIER_ERREURS = DOSSIER + r"\AppData\Local\k1rOuX\erreurs.log"
 JOURNAL_ERREURS = f"""[{HIER:%Y-%m-%d} 21:15:08] v{VERSION}
 space :

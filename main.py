@@ -44,9 +44,11 @@ import tableau
 import suivi_maj
 import tailles
 from barre_segmentee import BarreSegments
+from courbes import FenetreHistorique
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
+from performances import PARTS
 from version import VERSION
 from langues import ARABE, ligne_arabe, lisible, nombre, t
 from questions import oui_non
@@ -253,6 +255,7 @@ LECTURES = {"info", "disks", "net", "events", "drivers", "battery"}  # sans modi
 FERMABLES = LECTURES | {"space", "preview", "updates", "dnstool"}  # la fenêtre peut se fermer pendant
 LONGUES = {"dism", "sfc", "upgrade", "winsxs", "memory"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
+ARRET_IMMEDIAT = (["space"], ["preview"], ["memory"], ["perf"])  # sans attendre la fin
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
 SANS_VEILLE = CRITIQUES | {"upgrade", "memory", "perf"}  # la mise en veille couperait l'opération
 METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "delete": "delete_files",
@@ -444,6 +447,11 @@ def appliquer_theme(theme):
         "QLabel#icone { font-size:12pt; }"
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
         "QLabel#bandeau { padding:0 14px; }"
+        # une courbe et ses chiffres, dans l'historique des performances
+        f"QFrame#carte {{ background:{zone}; border:1px solid {bord}; border-radius:6px; }}"
+        f"QFrame#carte[survol=true] {{ border-color:{accent}; }}"
+        "QFrame#carte QWidget { background:transparent; }"
+        f"QFrame#carte QPushButton {{ background:{fond}; }}"
         f"QTextEdit, QProgressBar, QMenu, QTreeWidget, QListWidget, QHeaderView::section, QToolTip"
         f" {{ background:{zone}; color:{texte}; border:1px solid {bord}; }}"
         "QProgressBar { text-align:center; }"
@@ -583,6 +591,7 @@ class Worker(QThread):
     pastille = pyqtSignal(str, object)
     maj_etat = pyqtSignal(object)
     sans_point = pyqtSignal(list)
+    suivi_mesure = pyqtSignal(str, int, object)
 
     def __init__(self, cles, langue, selection=None):
         super().__init__()
@@ -716,6 +725,7 @@ class Worker(QThread):
         core.selection = self.selection
         core.activer_protection = self.activer_protection
         core.suivi = self.maj_etat.emit
+        core.suivi_mesure = self.suivi_mesure.emit
         for rang, cle in enumerate(self.cles, 1):
             if self.isInterruptionRequested():
                 break
@@ -848,6 +858,8 @@ class MainWindow(QMainWindow):
                 elif cle == "orphans":
                     tuile.clicked.connect(
                         lambda: FenetreOrphelins(self, self.langue).exec_())
+                elif cle == "perf":
+                    tuile.clicked.connect(self.ouvrir_historique)
                 else:
                     tuile.clicked.connect(lambda _, c=cle: self.lancer(
                         ["preview" if c == "clean" else c]))
@@ -953,7 +965,7 @@ class MainWindow(QMainWindow):
         self.segments = BarreSegments()  # à la place de la barre pendant les mises à jour
         self.segments.hide()
         suivi.addWidget(self.segments)
-        self.etat_maj = None
+        self.etat_maj, self.mesure = None, ()
         self.progression.hide()
         principal.addWidget(self.progression)
 
@@ -1507,14 +1519,16 @@ class MainWindow(QMainWindow):
         self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(
             lambda cle, *valeurs: self.resultats.__setitem__(cle, valeurs))
-        self.annuler.setText(t(self.langue, "annuler_analyse" if cles in (["space"], ["preview"], ["memory"]) else "arret"))
+        self.annuler.setText(t(self.langue, "perf_arreter" if cles == ["perf"]
+                               else "annuler_analyse" if cles in ARRET_IMMEDIAT else "arret"))
         self.worker.critique.connect(self.proteger)
         self.worker.rapport.connect(self.rapports.append)
         self.worker.etape.connect(self.ajouter_titre)
         self.worker.progress.connect(self.avancement)
         self.worker.maj_etat.connect(self.suivre_maj)
         self.worker.sans_point.connect(self.demander_sans_point)
-        self.etat_maj = None
+        self.worker.suivi_mesure.connect(self.suivre_mesure)
+        self.etat_maj, self.mesure = None, ()
         self.segments.hide()
         self.barre.show()
         self.worker.etape.connect(self.demarrer_chrono)
@@ -1524,7 +1538,7 @@ class MainWindow(QMainWindow):
         self.activer(False)
         # des lectures lancées ensemble ne peuvent pas être arrêtées entre deux
         self.annuler.setVisible(not (len(cles) > 1 and LECTURES.issuperset(cles)
-                                     or cles[0] in ("perf", "dnstool", "dnschange", "dnsrestore")))
+                                     or cles[0] in ("dnstool", "dnschange", "dnsrestore")))
         self.worker.start()
 
     def confirmer(self, cle, *avis):
@@ -1930,7 +1944,29 @@ class MainWindow(QMainWindow):
             texte = self.etat_maj.texte(self.langue, taille_lisible)
         else:
             texte = t(self.langue, "en_cours", nom=self.etape_nom)
-        self.statut.setText(f"{texte}  ({minutes:02d}:{secondes:02d})")
+        texte = f"{texte}  ({minutes:02d}:{secondes:02d})"
+        # sur deux lignes si la place manque, mais jamais coupé au milieu d'une information
+        self.statut.setText("  ".join([texte, *("•\u00a0\u00a0" + m.replace(" ", "\u00a0")
+                                               for m in self.mesure)]))
+
+    def suivre_mesure(self, etape, rang, degres):
+        """Élément mesuré par WinSAT et température du disque, à droite de la durée."""
+        self.mesure = [t(self.langue, "perf_e_" + etape)] if etape else []
+        if rang:
+            self.mesure = [t(self.langue, "perf_etape", n=rang, total=len(PARTS),
+                             nom=self.mesure[0])]
+        if degres is not None:
+            self.mesure.append("🌡️ " + t(self.langue, "perf_degres", temp=lisible(
+                self.langue, f"{degres}\u00a0°C")))
+        self.actualiser_statut()
+
+    def ouvrir_historique(self):
+        """« Nouvelle mesure » ferme la fenêtre : le résultat s'affiche dans le journal."""
+        theme = preferences().value("theme", "clair")
+        couleurs = {**dict(zip(perso.INTERFACE, THEMES.get(theme, THEMES["clair"]))),
+                    **palette_journal(theme)}
+        if FenetreHistorique(self, self.langue, couleurs).exec_() == QDialog.Accepted:
+            self.lancer(["perf"])
 
     def suivre_maj(self, evenement):
         if evenement[0] == "debut":
@@ -2013,7 +2049,7 @@ class MainWindow(QMainWindow):
     def demander_arret(self):
         self.worker.requestInterruption()
         self.annuler.setEnabled(False)
-        if self.worker.cles not in (["space"], ["preview"], ["memory"]):
+        if self.worker.cles not in ARRET_IMMEDIAT:
             self.ajouter_log(t(self.langue, "arret_demande"))
 
     def afficher_bilan(self, resultats):

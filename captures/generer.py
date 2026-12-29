@@ -112,6 +112,7 @@ def charger_application(reglages, rythme):
     import diagnostic
     import donnees
     import erreurs
+    import historique
     import main
     import serveurs_dns
     import smart
@@ -144,6 +145,7 @@ def charger_application(reglages, rythme):
     core.time = SimpleNamespace(**{**vars(time), "monotonic": rythme.ecoulees})
     affichage.place = place
     demarrage.detecter = lambda: (donnees.DEMARRAGE, [])
+    historique.charger = lambda: donnees.mesures(historique.mesure)
     smart.lire = lambda numero, *_: donnees.SANTE[numero]
     tailles.chercher = lambda identifiant, _: donnees.TAILLES[identifiant]
     suivi_maj.Surveillance = SansSurveillance
@@ -402,6 +404,18 @@ def erreurs(atelier, chemin, langue, theme):
         chemin, optimize=True)
 
 
+def historique(atelier, chemin, langue, theme, page=0):
+    """Historique des performances : les quatre courbes, l'une d'elles agrandie, ou la liste."""
+    fenetre = atelier.ouvrir(langue, theme)
+
+    def prendre(dialogue):
+        dialogue.aller(page)
+        attendre(lambda: True)
+        return atelier.cadre(dialogue)
+
+    atelier.dialogue(fenetre.ouvrir_historique, prendre).save(chemin, optimize=True)
+
+
 def langue_entiere(atelier, chemin, langue):
     """Tous les groupes ouverts, dans une fenêtre assez haute pour les montrer."""
     fenetre = atelier.ouvrir(langue, "sombre", [g for g, _ in atelier.main.GROUPES], [ANALYSE])
@@ -530,6 +544,7 @@ def liste_des_images():
         images[f"readme/changer_dns{fin}.png"] = 1, changer_dns, langue
         images[f"readme/nettoyage{fin}.png"] = 1, apres_le_choix, langue, choix_du_nettoyage
         images[f"readme/demarrage{fin}.png"] = 1, apres_le_choix, langue, choix_du_demarrage
+        images[f"readme/performances{fin}.png"] = 1, historique, langue, "sombre"
     for echelle in (1, 1.5, 2, 2.5):
         for theme in ("sombre", "clair"):
             images[f"controle/principale_{echelle * 100:g}_{theme}.png"] = (
@@ -538,8 +553,13 @@ def liste_des_images():
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
             images[f"controle/{prendre.__name__}_{echelle * 100:g}_{theme}.png"] = (
                 echelle, prendre, "fr", theme)
+    for page, vue in enumerate(("courbes", "detail", "liste")):
+        for echelle, theme in ((1, "sombre"), (2.5, "clair")):
+            images[f"controle/historique_{vue}_{echelle * 100:g}_{theme}.png"] = (
+                echelle, historique, "fr", theme, page)
     for langue in ("de", "ru", "ar", "ja", "zh", "ko"):
         images[f"controle/langue_{langue}.png"] = 1, langue_entiere, langue
+        images[f"controle/historique_{langue}.png"] = 1, historique, langue, "sombre", 1
     return images
 
 

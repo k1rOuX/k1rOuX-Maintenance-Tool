@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from string import Formatter
 from types import SimpleNamespace
 from unittest import mock
@@ -30,6 +31,7 @@ import diagnostic
 import erreurs
 import gravite
 import extras
+import historique
 import langues
 import maj
 import orphelins
@@ -1291,19 +1293,38 @@ class Batterie(unittest.TestCase):
         self.assertIn("erreur powercfg", texte)
 
 
-class Performances(unittest.TestCase):
+class MesureSimulee(unittest.TestCase):
+    """Résultats de WinSAT écrits dans un dossier temporaire."""
     XML = ('<?xml version="1.0" encoding="UTF-16"?><WinSAT><WinSPR><MemoryScore>9.3</MemoryScore>'
            '<CpuScore>9.1</CpuScore><GraphicsScore>9.9</GraphicsScore><DiskScore>8.7</DiskScore>'
            '</WinSPR><Metrics><CPUMetrics><CompressionMetric units="MB/s">{cpu}</CompressionMetric>'
            '</CPUMetrics><MemoryMetrics><Bandwidth units="MB/s">{ram}</Bandwidth></MemoryMetrics>'
            '<DiskMetrics><AvgThroughput kind="Sequential Read">{seq}</AvgThroughput>'
-           '<AvgThroughput kind="Random Read">{alea}</AvgThroughput></DiskMetrics></Metrics></WinSAT>')
-    REFERENCE = {"cpu": 1000, "ram": 40000, "seq": 5000, "alea": 1000}
+           '<AvgThroughput kind="Random Read">{alea}</AvgThroughput></DiskMetrics></Metrics>'
+           '<SystemConfig><Processor><Instance id="0"><ProcessorName>{nom_cpu}</ProcessorName>'
+           '</Instance></Processor><Memory><TotalPhysical><Size>32GB</Size><Bytes>34270449664'
+           '</Bytes></TotalPhysical></Memory><Disk><Disk id="0"><Model>Autre</Model></Disk>'
+           '<SystemDisk id="1"><Model>{nom_disque}</Model></SystemDisk></Disk></SystemConfig></WinSAT>')
+    REFERENCE = {"cpu": 1000, "ram": 40000, "seq": 5000, "alea": 1000,
+                 "nom_cpu": "Processeur A", "nom_disque": "Disque  A "}
+    MATERIEL = {"cpu": "Processeur A", "ram": 32, "disque": "Disque A"}
+    JOUR = 86400
 
     def setUp(self):
         self.temporaire = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporaire.cleanup)
         self.dossier = self.temporaire.name
+        self.mode, self.alimentation = "normal", False
+        for objet, nom, valeur in (
+                (historique, "FICHIER", os.path.join(self.dossier, "k1", "historique.json")),
+                (core.performances, "dossier", lambda: self.dossier),
+                (core.performances, "mode_alimentation", lambda: self.mode),
+                (core, "sur_batterie", lambda: self.alimentation),
+                (core, "espace_libre", lambda: 44),
+                (core.smart, "disque_de", lambda _: None)):
+            remplacement = mock.patch.object(objet, nom, valeur)
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
 
     def ecrire(self, nom, age=0, **debits):
         chemin = os.path.join(self.dossier, f"{nom} Formal.Assessment (Recent).WinSAT.xml")
@@ -1321,15 +1342,17 @@ class Performances(unittest.TestCase):
             return code, "ligne de WinSAT"
 
         coeur._executer = winsat
-        with mock.patch.object(core.performances, "dossier", return_value=self.dossier), \
-                mock.patch.object(core, "sur_batterie", return_value=False):
-            return coeur, coeur.performance_test()
+        return coeur, coeur.performance_test()
 
+
+class Performances(MesureSimulee):
     def test_premiere_mesure(self):
         coeur, (succes, texte) = self.mesurer()
         self.assertTrue(succes)
-        for attendu in ("9,1", "9,3", "8,7", "maximum 9,9", "1000 Mo/s", "40000 Mo/s", "Première mesure"):
+        for attendu in ("9,1", "9,3", "8,7", "maximum 9,9", "1\u00a0000 Mo/s", "40\u00a0000 Mo/s",
+                        "Première mesure"):
             self.assertIn(attendu, texte)
+        self.assertEqual([m["source"] for m in historique.charger()], ["app"])
         self.assertNotIn("9,9   ", texte)  # pas de note graphique
 
     def test_ecart_habituel_non_signale(self):
@@ -1343,8 +1366,45 @@ class Performances(unittest.TestCase):
         coeur, (succes, texte) = self.mesurer(alea=500)
         self.assertFalse(succes)
         self.assertTrue(coeur.partiel)
-        self.assertIn("Lecture aléatoire du disque : −50 %", texte)
-        self.assertNotIn("Lecture du disque :", texte)
+        self.assertEqual(coeur.etat, (gravite.INFO, 1))  # une seule mesure basse : à refaire
+        self.assertIn("Lecture aléatoire du disque −50\u00a0%", texte)
+        self.assertNotIn("Lecture du disque", texte)
+        self.assertIn("relancez la mesure", texte)
+
+    def test_baisse_confirmee_a_la_deuxieme(self):
+        for jour in (30, 20, 10):
+            self.ecrire(f"jour{jour}", age=jour * self.JOUR)
+        coeur, (_, texte) = self.mesurer(seq=3000)
+        self.assertEqual(coeur.etat, (gravite.INFO, 1))
+        self.assertNotIn("🟠", texte)
+        self.ecrire("nouvelle", age=self.JOUR, seq=3000)  # la même, faite la veille
+        os.remove(historique.FICHIER)
+        os.remove(originaux.versions(historique.FICHIER)[1])
+        os.rename(os.path.join(self.dossier, "nouvelle Formal.Assessment (Recent).WinSAT.xml"),
+                  os.path.join(self.dossier, "hier Formal.Assessment (Recent).WinSAT.xml"))
+        coeur, (succes, texte) = self.mesurer(seq=3000)
+        self.assertFalse(succes)
+        self.assertEqual(coeur.etat, (gravite.SURVEILLER, 1))
+        self.assertIn("🟠 En baisse par rapport à la référence : Lecture du disque −40\u00a0%", texte)
+        # la dernière mesure était déjà basse : rien de nouveau depuis
+        self.assertIn("✅ Aucune baisse notable depuis la mesure", texte)
+        self.assertIn("« Santé des disques »", texte)
+
+    def test_mesure_gardee_avec_ses_informations(self):
+        self.mesurer()
+        mesure, = historique.charger()
+        self.assertEqual(mesure["materiel"], self.MATERIEL)
+        self.assertEqual((mesure["libre"], mesure["mode"]), (44, "normal"))
+        self.assertNotIn("temp", mesure)  # inconnue : jamais inventée
+
+    def test_historique_impossible_a_enregistrer(self):
+        lignes = []
+        with mock.patch.object(historique.originaux, "ecrire", side_effect=OSError("plein")), \
+                mock.patch.object(core, "noter"), mock.patch.object(erreurs, "noter"), \
+                mock.patch.object(core.CoreMaintenance, "log", lignes.append, create=True):
+            coeur, (succes, texte) = self.mesurer()
+        self.assertTrue(succes)  # la mesure est affichée quand même
+        self.assertIn("1\u00a0000 Mo/s", texte)
 
     def test_ancien_resultat_jamais_presente_comme_neuf(self):
         self.ecrire("ancienne", age=3600)
@@ -1357,16 +1417,274 @@ class Performances(unittest.TestCase):
     def test_fichier_incomplet_ignore(self):
         self.ecrire("ancienne", age=3600)
         self.ecrire("abimee", age=60, ram=0)
-        date, _, debits = core.performances.derniere(self.dossier)
-        self.assertEqual(debits, {c: float(v) for c, v in self.REFERENCE.items()})
+        _, _, _, debits, materiel = core.performances.derniere(self.dossier)
+        self.assertEqual(debits, {c: float(self.REFERENCE[c]) for c in historique.SERIES})
+        self.assertEqual(materiel, self.MATERIEL)
 
     def test_sur_batterie(self):
         coeur = core.CoreMaintenance(langue="fr")
         coeur._executer = lambda *a, **k: self.fail("WinSAT ne doit pas être lancé")
-        with mock.patch.object(core, "sur_batterie", return_value=True):
-            succes, texte = coeur.performance_test()
+        self.alimentation = True
+        succes, texte = coeur.performance_test()
         self.assertFalse(succes)
         self.assertIn("secteur", texte)
+        self.assertEqual(historique.charger(), [])
+
+    # ---------- résultats de Windows, effacement, fichier abîmé ----------
+
+    def test_mesures_de_windows_reprises_une_seule_fois(self):
+        self.ecrire("a", age=3 * self.JOUR)
+        self.ecrire("b", age=2 * self.JOUR, ram=0)  # incomplète
+        self.assertEqual([m["source"] for m in historique.charger()], ["windows"])
+        self.mesurer()
+        self.assertEqual([m["source"] for m in historique.charger()], ["windows", "app"])
+        for fichier in os.listdir(self.dossier):  # Windows efface les siennes
+            if fichier.endswith(".xml"):
+                os.remove(os.path.join(self.dossier, fichier))
+        self.assertEqual(len(historique.charger()), 2)
+
+    def test_effacer_ne_fait_pas_revenir_celles_de_windows(self):
+        self.ecrire("a", age=3600)
+        historique.charger()
+        historique.effacer()
+        self.assertEqual(historique.charger(), [])
+        self.assertTrue(any(f.endswith(".xml") for f in os.listdir(self.dossier)))
+        self.mesurer()
+        self.assertEqual([m["source"] for m in historique.charger()], ["app"])
+
+    def test_fichier_abime(self):
+        self.mesurer()
+        copie = originaux.versions(historique.FICHIER)[1]
+        for contenu in ("{", '{"a": {"date": "2026-01-01", "cpu": -1}}'):
+            with open(historique.FICHIER, "w") as f:
+                f.write(contenu)
+            self.assertEqual([m["source"] for m in historique.charger()], ["app"])
+        for chemin in (historique.FICHIER, copie):
+            with open(chemin, "w") as f:
+                f.write("{")
+        with mock.patch.object(erreurs, "noter"):  # celles de Windows, au moins
+            self.assertEqual([m["source"] for m in historique.charger()], ["windows"])
+
+
+class SuiviDeLaMesure(MesureSimulee):
+    """Étape en cours, température du disque et arrêt : WinSAT est remplacé par un programme."""
+    CHINOIS = ("> 正在运行: 功能枚举 ''\r\n> 运行时间 00:00:00.00\r\n"
+               "> 正在运行: WinSAT Direct3D 评估 '-aname DWM -time 10'\r\n"
+               "> 正在运行: CPU 评估 '-encryption -up'\r\n> 正在运行: 内存评估 ''\r\n"
+               "> 正在运行: 存储评估 '-seq -read -n 0'\r\n> 正在运行: 存储评估 '-ran -read -n 0'\r\n")
+    JOURNAL = ("5706125 (5480) - exe\\main.cpp:1852: > Run Assessment features\r\n"
+               "5706171 (5480) - exe\\main.cpp:1852: > Run Assessment dwm -aname DWM -time 10\r\n"
+               "5717734 (5480) - exe\\main.cpp:1852: > Run Assessment mfmedia -input C:\\a.wmv\r\n"
+               "5720218 (5480) - exe\\main.cpp:1852: > Run Assessment cpu -encryption -up\r\n"
+               "5720219 (5480) - exe\\main.cpp:1852: > Run Assessment mem\r\n"
+               "5720220 (5480) - exe\\main.cpp:1852: > Run Assessment disk -seq -read -n 0\r\n"
+               "5720221 (5480) - exe\\main.cpp:1852: > Run Assessment disk -ran -read -n 0\r\n")
+
+    def suivi(self, commande=None, temperatures=(None, None), arret=lambda: False):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        self.vus, self.barre = [], []
+        coeur.suivi_mesure = lambda *valeurs: self.vus.append(valeurs)
+        coeur.progress = self.barre.append
+        coeur.arret = arret
+        lectures = iter(temperatures) if isinstance(temperatures, list) else None
+        executer = coeur._executer
+        coeur._executer = lambda _, **options: executer(commande, encodage="utf-8", **options)
+        with mock.patch.object(core.smart, "disque_de", return_value=0), \
+                mock.patch.object(core.smart, "temperature",
+                                  lambda _: next(lectures, temperatures[-1]) if lectures else temperatures), \
+                mock.patch.object(core.smart, "lire", return_value={"usure": 9}), \
+                mock.patch.object(core.SuiviMesure, "PAUSE", 0.05):
+            return coeur, coeur.performance_test()
+
+    def test_etapes_dans_toutes_les_langues(self):
+        etapes = [e for e, _ in core.performances.etapes(self.CHINOIS)]
+        self.assertEqual(etapes, ["", "graphique", "cpu", "ram", "seq", "alea"])
+        etapes = [e for e, _ in core.performances.etapes(self.JOURNAL)]
+        self.assertEqual(etapes, ["", "graphique", "video", "cpu", "ram", "seq", "alea"])
+        francais = "> Exécution : évaluation de l'UC '-compression2'\r\n"
+        self.assertEqual(core.performances.etapes(francais), [("cpu", "-compression2")])
+        self.assertEqual(core.performances.etapes("> 运行时间 00:00:01.00\r\nl'UC\r\n"), [])
+
+    def test_meme_etape_a_l_ecran_et_dans_le_journal(self):
+        coeur = core.CoreMaintenance(langue="fr")
+        vus, barre = [], []
+        coeur.suivi_mesure = lambda *valeurs: vus.append(valeurs)
+        coeur.progress = barre.append
+        suivi = core.SuiviMesure(coeur)
+        for texte in (self.JOURNAL, self.CHINOIS, self.JOURNAL):
+            suivi.reconnaitre(texte)
+        self.assertEqual([(etape, rang) for etape, rang, _ in vus if rang],
+                         [("cpu", 1), ("ram", 2), ("seq", 3), ("alea", 4)])
+        self.assertEqual(barre, sorted(barre))
+        self.assertLess(barre[-1], 100)
+
+    def test_journal_de_winsat_sans_les_mesures_precedentes(self):
+        chemin = os.path.join(self.dossier, "winsat.log")
+        with mock.patch.object(core.performances, "journal", return_value=chemin):
+            with open(chemin, "w", encoding="utf-16-le", newline="") as f:
+                f.write(self.JOURNAL)
+            suivi = core.SuiviMesure(core.CoreMaintenance(langue="fr"))
+            suivi.lire_journal()
+            self.assertEqual(suivi.etape, "")
+            with open(chemin, "a", encoding="utf-16-le", newline="") as f:
+                f.write(self.JOURNAL[:self.JOURNAL.index("5720219")])
+            suivi.lire_journal()
+            self.assertEqual(suivi.etape, "cpu")
+
+    def test_arret_demande(self):
+        debut = time.monotonic()
+        coeur, (succes, texte) = self.suivi(
+            [sys.executable, "-c", "import time; time.sleep(30)"], (47, None),
+            arret=lambda: time.monotonic() - debut > 0.5)
+        self.assertLess(time.monotonic() - debut, 15)
+        self.assertFalse(succes)
+        self.assertTrue(coeur.partiel)
+        self.assertIn("Mesure arrêtée avant la fin.", texte)
+        self.assertEqual(historique.charger(), [])
+
+    def test_arret_a_la_limite_du_disque(self):
+        debut = time.monotonic()
+        _, (succes, texte) = self.suivi([sys.executable, "-c", "import time; time.sleep(30)"],
+                                        [(47, 84), (70, 84), (84, 84)])
+        self.assertLess(time.monotonic() - debut, 15)
+        self.assertFalse(succes)
+        self.assertIn("le disque a atteint 84\u00a0°C, la limite indiquée par son fabricant", texte)
+        self.assertIn("47\u00a0°C au début, 84\u00a0°C au plus haut", texte)
+        self.assertEqual(self.vus[0][2], 47)
+
+    def test_disque_deja_trop_chaud(self):
+        with mock.patch.object(core.CoreMaintenance, "_executer", side_effect=AssertionError):
+            _, (_, texte) = self.suivi(temperatures=(86, 84))
+        self.assertIn("86\u00a0°C", texte)
+
+    def test_aucune_limite_inventee(self):
+        self.ecrire("nouvelle", age=-60)
+        _, (succes, texte) = self.suivi([sys.executable, "-c", "pass"], (99, None))
+        self.assertTrue(succes, texte)
+        mesure, = historique.charger()
+        self.assertEqual((mesure["temp"], mesure["usure"]), (99, 9))
+        self.assertNotIn("limite", mesure)
+
+    def test_temperature_du_disque(self):
+        def reponse(temp, limite, nombre=1):
+            return (struct.pack("<IIhhH10x", 24, 40, limite, 80, nombre)
+                    + struct.pack("<Hhhh8x", 0, temp, 0, 0))
+
+        for brut, attendu in ((reponse(47, 84), (47, 84)), (reponse(-32768, -32768), (None, None)),
+                              (reponse(47, 0), (47, None)), (reponse(47, 84, 0), (None, 84)),
+                              (b"", (None, None))):
+            self.assertEqual(smart.decoder_temperature(brut), attendu)
+
+
+class ComparaisonDesMesures(unittest.TestCase):
+    DISQUE = {"cpu": "A", "ram": 32, "disque": "A"}
+
+    def mesure(self, jour, heure=12, materiel=None, mode=None, libre=None, **debits):
+        date = datetime(2026, 1, 1, heure).timestamp() + jour * 86400
+        return historique.mesure(date, {"cpu": 1000, "ram": 40000, "seq": 5000, "alea": 1000, **debits},
+                                 {**self.DISQUE, **(materiel or {})}, "app", mode=mode, libre=libre)
+
+    def conclure(self, *mesures):
+        self.analyse = historique.Analyse(list(mesures))
+        role, titre, suite = historique.conclusion("fr", self.analyse)
+        return role, " ".join([titre] + suite)
+
+    def test_sans_mesure(self):
+        self.assertIn("Aucune mesure", self.conclure()[1])
+
+    def test_reference_apres_trois_jours_differents(self):
+        role, texte = self.conclure(self.mesure(0))
+        self.assertIn("Première mesure", texte)
+        # trois mesures le même jour ne font qu'un jour
+        role, texte = self.conclure(*(self.mesure(0, h) for h in (9, 12, 15)))
+        self.assertIn("1 jour(s) de mesure sur 3", texte)
+        role, texte = self.conclure(*(self.mesure(j, seq=v) for j, v in
+                                      enumerate((5000, 9000, 5100))))
+        self.assertEqual(role, "ok")
+        self.assertEqual(self.analyse.series["seq"].reference, 5100)  # valeur du milieu
+
+    def test_une_valeur_par_jour(self):
+        self.conclure(self.mesure(0, 9, seq=1000), self.mesure(0, 10), self.mesure(0, 11, seq=5200),
+                      self.mesure(1))
+        self.assertEqual([p.valeurs["seq"] for p in self.analyse.points], [5000, 5000])
+        self.assertEqual(len(self.analyse.mesures), 4)
+
+    def test_alerte_a_la_deuxieme_mesure_basse(self):
+        normales = [self.mesure(j) for j in range(3)]
+        role, texte = self.conclure(*normales, self.mesure(4, seq=3500))
+        self.assertEqual(role, "info")
+        self.assertIn("relancez la mesure", texte)
+        role, texte = self.conclure(*normales, self.mesure(4, seq=3500), self.mesure(5, seq=3550))
+        self.assertEqual(role, "alerte")
+        self.assertIn("gros fichiers 29\u00a0% moins vite", texte)
+        # la même journée suffit : c'est la mesure que l'application a demandé de refaire
+        self.assertEqual(self.conclure(*normales, self.mesure(4, 9, seq=3500),
+                                       self.mesure(4, 10, seq=3550))[0], "alerte")
+        # redevenue normale
+        self.assertEqual(self.conclure(*normales, self.mesure(4, seq=3500), self.mesure(5))[0], "ok")
+
+    def test_ecart_habituel(self):
+        role, _ = self.conclure(*(self.mesure(j) for j in range(3)),
+                                *(self.mesure(j, alea=810) for j in (4, 5)))
+        self.assertEqual(role, "ok")
+
+    def test_conseil_selon_l_espace_libre(self):
+        for libre, attendu in ((7, "Il ne reste que 7\u00a0%"), (50, "Santé des disques"),
+                               (None, "Santé des disques")):
+            _, texte = self.conclure(*(self.mesure(j) for j in range(3)),
+                                     *(self.mesure(j, libre=libre, alea=500) for j in (4, 5)))
+            self.assertIn(attendu, texte)
+            self.assertEqual("Il ne reste que" in texte, libre == 7)
+
+    def test_nouveau_disque_nouvelle_reference(self):
+        avant = [self.mesure(j, seq=500, alea=200) for j in range(4)]
+        neuf = [self.mesure(j, materiel={"disque": "B"}) for j in range(5, 8)]
+        role, texte = self.conclure(*avant, neuf[0])
+        self.assertEqual((role, self.analyse.series["seq"].reference), ("ok", None))
+        self.assertIn("Matériel changé le 06/01/2026 : Disque système", texte)
+        self.assertEqual(self.analyse.series["cpu"].reference, 1000)
+        self.conclure(*avant, *neuf)
+        self.assertEqual(self.analyse.series["seq"].reference, 5000)
+        self.assertEqual(self.analyse.precedente()[1], ["cpu", "ram", "seq", "alea"])
+        self.conclure(*avant, neuf[0])
+        self.assertEqual(self.analyse.precedente()[1], ["cpu", "ram"])
+
+    def test_materiel_inconnu_n_est_pas_un_changement(self):
+        inconnu = {"cpu": None, "ram": None, "disque": None}
+        self.conclure(self.mesure(0, materiel=inconnu), self.mesure(1), self.mesure(2, materiel=inconnu),
+                      self.mesure(3))
+        self.assertFalse(any(p.changes for p in self.analyse.points))
+
+    def test_economie_d_energie_a_part(self):
+        normales = [self.mesure(j) for j in range(3)]
+        eco = [self.mesure(j, mode="economie", cpu=500) for j in (4, 5)]
+        role, texte = self.conclure(*normales, *eco)
+        self.assertEqual(role, "info")
+        self.assertIn("économie d'énergie", texte)
+        self.assertEqual(self.conclure(*normales, *eco, self.mesure(6))[0], "ok")
+        # toujours mesuré ainsi : les mesures se comparent entre elles
+        self.assertEqual(self.conclure(*(self.mesure(j, mode="economie") for j in range(3)))[0], "ok")
+
+    def test_toutes_les_conclusions_dans_toutes_les_langues(self):
+        normales = [self.mesure(j) for j in range(3)]
+        cas = [[], normales[:1], normales[:2], normales, [*normales, self.mesure(4, mode="economie")],
+               [*normales, self.mesure(4, cpu=1)],
+               [*normales, self.mesure(4, materiel={"disque": "B", "ram": 64})],
+               *([*normales, *(self.mesure(j, libre=7, **{c: 100}) for j in (4, 5))]
+                 for c in historique.SERIES)]
+        for langue in ("fr", "en", *langues.AUTRES):
+            for mesures in cas:
+                analyse = historique.Analyse(mesures)
+                _, titre, suite = historique.conclusion(langue, analyse)
+                lignes = [titre] + suite
+                if mesures:
+                    lignes += historique.comparaison(langue, analyse)[1]
+                for ligne in lignes:
+                    self.assertNotRegex(ligne, r"[{}]|None", langue)
+
+    def test_milliers(self):
+        self.assertEqual([langues.entier(l, 41500.4) for l in ("fr", "en", "de", "ar")],
+                         ["41\u00a0500", "41,500", "41.500", "41,500"])
 
 
 class CartesDeconnectees(unittest.TestCase):
@@ -2487,7 +2805,8 @@ Au caractère Ligne:1 : 155
             with mock.patch.object(core.shutil, "disk_usage", return_value=disque), \
                     mock.patch.object(core, "lire_depuis", return_value=("", False)), \
                     mock.patch.object(core, "sur_batterie", return_value=False), \
-                    mock.patch.object(core.performances, "derniere", return_value=None):
+                    mock.patch.object(core.performances, "derniere", return_value=None), \
+                    mock.patch.object(core.performances, "mode_alimentation", return_value=None):
                 succes, message = getattr(coeur, methode)()
             self.assertFalse(succes, methode)
             for technique in ("FullyQualifiedErrorId", "~~~", "Au caractère"):
