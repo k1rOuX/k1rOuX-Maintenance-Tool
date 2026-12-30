@@ -54,8 +54,8 @@ from langues import ARABE, ligne_arabe, lisible, nombre, t
 from questions import oui_non
 
 THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
-    "clair": ("#f3f4f6", "#ffffff", "#1f2328", "#6b7280", "#d0d4da", "#1976D2", "#2e7d32"),
-    "sombre": ("#1e1e1e", "#2b2b2b", "#e6e6e6", "#9a9a9a", "#444444", "#1976D2", "#2e7d32"),
+    "clair": ("#f3f4f6", "#ffffff", "#1f2328", "#68707d", "#d0d4da", "#1976D2", "#43a047"),
+    "sombre": ("#1e1e1e", "#2b2b2b", "#e6e6e6", "#9a9a9a", "#444444", "#1976D2", "#2a732e"),
     "laiton": ("#1f1912", "#2c231a", "#eadfc8", "#b3a284", "#6b5434", "#8a5a1e", "#7a5a24"),
     "phosphore": ("#07100a", "#0d1a11", "#c8f7d4", "#7fb891", "#1f4a2c", "#1b7f3b", "#1b6e35"),
     "ocean": ("#0f1c2b", "#16283c", "#dceaf7", "#93acc4", "#2c4a68", "#0b7285", "#0b6374"),
@@ -317,6 +317,7 @@ def chemin_ressource(nom):
 
 TOUTES = {**OPERATIONS, **OUTILS}
 LECTURES = {"info", "disks", "net", "events", "drivers", "battery"}  # sans modification : lancées ensemble
+VALIDITE = 3600  # secondes : au-delà, la maintenance relit les disques, erreurs et pilotes
 FERMABLES = LECTURES | {"space", "preview", "updates", "dnstool"}  # la fenêtre peut se fermer pendant
 LONGUES = {"dism", "sfc", "upgrade", "winsxs", "memory"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
@@ -761,7 +762,7 @@ class Worker(QThread):
             preferences().setValue("maintenance", datetime.now().isoformat())
 
     def titre(self, cle):
-        if cle in ("upgrade", "dnstool"):
+        if cle in ("upgrade", "dnstool", "delete"):
             return t(self.langue, "titre_" + cle)
         return t(self.langue, "op_" + cle)
 
@@ -864,14 +865,19 @@ class VerifPlanification(QThread):
     resultat = pyqtSignal(bool)
 
     def run(self):
-        self.resultat.emit(extras.planifie())
+        active = extras.planifie()
+        self.resultat.emit(active)
+        # tâche créée par une version précédente : elle ne démarrait pas sur batterie
+        reglages = preferences()
+        if active and reglages.value("mensuelle/reglee", "") != "1" and extras.regler_tache():
+            reglages.setValue("mensuelle/reglee", "1")
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.worker = None
-        self.resultats = {}
+        self.resultats, self.lu_a = {}, {}  # résultats de cette session, et leur heure
         self.rapport_demande = False
         self.en_reparation = False
         self.lignes = []
@@ -1591,10 +1597,18 @@ class MainWindow(QMainWindow):
             # espaces insécables : le retrait reste visible dans le journal
             self.ecrire("\u00a0" * 6 + ligne, role)
 
+    def noter_resultat(self, cle, *valeurs):
+        self.resultats[cle], self.lu_a[cle] = valeurs, time.time()
+
+    def deja_lu(self, cle):
+        """Une lecture en échec, ou de plus d'une heure, est refaite par la maintenance."""
+        return (cle in LECTURES and cle in self.resultats and self.resultats[cle][1] != "❌"
+                and 0 <= time.time() - self.lu_a.get(cle, 0) < VALIDITE)
+
     def maintenance_complete(self):
         cochees = [c for c, a in self.actions_etapes.items() if a.isChecked()]
-        # déjà lus depuis l'ouverture ; sans autre étape cochée, ils sont relus à la demande
-        cles = [c for c in cochees if c not in LECTURES or c not in self.resultats] or cochees
+        # sans autre étape cochée, les lectures récentes sont refaites à la demande
+        cles = [c for c in cochees if not self.deja_lu(c)] or cochees
         self.lancer(cles, sans_point=not self.actions_etapes["restore"].isChecked(),
                     lus=[c for c in cochees if c not in cles])
 
@@ -1633,7 +1647,9 @@ class MainWindow(QMainWindow):
                 return
         if "delete" in cles:
             selection = self.choisir_fichiers()
-            if not selection:
+            if not selection:  # dit clairement : « Non » pourrait faire croire à une suppression
+                self.ajouter_titre(t(self.langue, "titre_delete"))
+                self.ajouter_log("🔵 " + t(self.langue, "suppr_aucun"))
                 return
         if "purge" in cles:
             selection = self.choisir_nettoyage()
@@ -1665,8 +1681,7 @@ class MainWindow(QMainWindow):
         self.worker.log.connect(self.ajouter_log)
         self.worker.avancee.connect(self.ajouter_avancee)
         self.worker.pastille.connect(self.noter_etat)
-        self.worker.detail.connect(
-            lambda cle, *valeurs: self.resultats.__setitem__(cle, valeurs))
+        self.worker.detail.connect(self.noter_resultat)
         self.annuler.setText(t(self.langue, "perf_arreter" if cles == ["perf"]
                                else "annuler_analyse" if cles in ARRET_IMMEDIAT else "arret"))
         self.worker.critique.connect(self.proteger)
@@ -1964,7 +1979,7 @@ class MainWindow(QMainWindow):
     def choisir_fichiers(self):
         """Retourne (chemins, corbeille, proposés), ou None sans confirmation."""
         dialogue = QDialog(self)
-        dialogue.setWindowTitle(t(self.langue, "op_delete"))
+        dialogue.setWindowTitle(t(self.langue, "titre_delete"))
         affichage.dimensionner(dialogue, 950, 600)
         disposition = QVBoxLayout(dialogue)
         avis = QLabel(t(self.langue, "avis_suppr"))
@@ -2014,7 +2029,8 @@ class MainWindow(QMainWindow):
         question = t(self.langue, "confirmer_corbeille" if corbeille.isChecked()
                      else "confirmer_suppr", n=len(chemins), taille=taille())
         if not oui_non(self, self.windowTitle(), question + "\n\n" + noms,
-                       self.langue, icone=QMessageBox.Warning):
+                       self.langue, icone=QMessageBox.Warning, non="annuler",
+                       oui="bouton_corbeille" if corbeille.isChecked() else "bouton_definitif"):
             return None
         return chemins, corbeille.isChecked(), self.fichiers
 
@@ -2183,11 +2199,21 @@ class MainWindow(QMainWindow):
         self.action_planif.setChecked(active)
         self.action_planif.setEnabled(True)
 
+    def montrer_mensuelle(self):
+        """Dernière maintenance mensuelle, une seule fois et seulement s'il faut la regarder."""
+        bilan = preferences().value("mensuelle/bilan", "")
+        if bilan:
+            preferences().remove("mensuelle/bilan")
+            self.ajouter_titre(t(self.langue, "planif"))
+            self.ajouter_log(bilan)
+
     def basculer_planification(self, actif):
         if actif and not extras.emplacement_protege():
             QMessageBox.information(self, self.windowTitle(), t(self.langue, "planif_refus"))
         elif not actif or self.confirmer("planif_info"):
-            if not extras.planifier(actif):
+            if extras.planifier(actif):
+                preferences().setValue("mensuelle/reglee", "1")
+            else:
                 QMessageBox.warning(self, self.windowTitle(), t(self.langue, "planif_erreur"))
         self.action_planif.setChecked(extras.planifie())  # état réel de Windows
 
@@ -2338,10 +2364,30 @@ def noter_date(cle, succes):
     preferences().setValue(f"dernier/{cle}", f"{date} {tableau.icone(succes, None)}")
 
 
+def prevenir_mensuelle(langue, texte):
+    """Maintenance mensuelle à regarder : gardée pour la prochaine ouverture, et annoncée tout
+    de suite par Windows, si les notifications ne sont pas désactivées."""
+    reglages = preferences()
+    reglages.setValue("mensuelle/bilan", texte)
+    reglages.sync()
+    if reglages.value("notifications", "oui") != "oui":
+        return
+    app = QApplication(sys.argv[:1])
+    icone = QSystemTrayIcon(QIcon(chemin_ressource("icone.ico")))
+    icone.show()  # Windows exige l'icône pour afficher la notification
+    icone.showMessage("k1rOuX Maintenance Tool",
+                      texte.split("\n")[0] + "\n" + t(langue, "mens_notif"))
+    QTimer.singleShot(15000, app.quit)
+    app.exec_()
+    icone.hide()
+
+
 def quitter(code, travail):
     """Une lecture que Windows ne rend pas, même arrêtée, ne retient pas la fermeture."""
-    if travail and not travail.wait(3000):
-        os._exit(code)
+    limite = time.monotonic() + 3
+    for fil in filter(None, [travail, *affichage.FILS]):
+        if not fil.wait(max(0, int(1000 * (limite - time.monotonic())))):
+            os._exit(code)
     sys.exit(code)
 
 
@@ -2349,7 +2395,8 @@ def main():
     erreurs.installer()
     systeme.fiabiliser_environnement()  # avant Qt et avant tout outil de Windows
     if "--auto" in sys.argv:  # tâche planifiée : ni fenêtre ni demande d'élévation
-        extras.maintenance_auto(preferences().value("langue", "en"), noter_date)
+        extras.maintenance_auto(preferences().value("langue", "en"), noter_date,
+                                prevenir_mensuelle)
         return
     if sys.platform == "win32" and not est_admin() and relancer_en_admin():
         return
@@ -2371,7 +2418,7 @@ def main():
                              t(langue, "droits"))
         return
     noyau = ctypes.WinDLL("kernel32", use_last_error=True)
-    verrou = noyau.CreateMutexW(None, False, "Global\\k1rOuX.MaintenanceTool")
+    verrou = noyau.CreateMutexW(None, False, extras.VERROU)
     # 183 : le verrou existe déjà ; sans verrou (accès refusé), même conclusion
     if not verrou or ctypes.get_last_error() == 183:
         QMessageBox.information(None, "k1rOuX Maintenance Tool", t(langue, "deja"))
@@ -2382,6 +2429,7 @@ def main():
     fenetre.show()
     if not fenetre.taille_retrouvee:  # première ouverture : taille réaffirmée
         fenetre.resize(*fenetre.taille_depart)
+    fenetre.montrer_mensuelle()
     QTimer.singleShot(1200, fenetre.demander_maj)
     if fenetre.action_demarrage.isChecked():
         # après le premier affichage, pour ne pas retarder la fenêtre

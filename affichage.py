@@ -238,6 +238,16 @@ class LigneChemin(LigneACocher):
         return QSize(0, super().sizeHint(option, index).height())  # la largeur de la liste
 
 
+FILS = set()  # lectures encore en cours dont la fenêtre est déjà fermée
+
+
+def laisser_finir(*fils):
+    """La fenêtre se ferme sans attendre ses lectures : elles se terminent seules. Elles sont
+    gardées jusque-là, car Qt plante si un fil actif est détruit."""
+    FILS.difference_update([fil for fil in FILS if fil.isFinished()])
+    FILS.update(fil for fil in fils if fil.isRunning())
+
+
 class ListeACocher(QListWidget):
     def __init__(self, chemins=False):
         super().__init__()

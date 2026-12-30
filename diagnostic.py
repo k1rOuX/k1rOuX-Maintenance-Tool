@@ -187,7 +187,8 @@ class Diagnostic:
 
     def windows_errors(self):
         # regroupées par Windows : même des milliers d'erreurs tiennent en quelques lignes
-        script = r"""$g=[ordered]@{}
+        # calendrier fixe : l'Arabie saoudite ou la Thaïlande compteraient 1448 ou 2569
+        script = r"""$g=[ordered]@{}; $i=[Globalization.CultureInfo]::InvariantCulture
 try {
 Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddDays(-7); Id=1,7,11,17,18,19,41,47,51,55,153,154,1001,4101} -ErrorAction Stop |
 ForEach-Object { $e=$_; $c=''
@@ -200,7 +201,7 @@ elseif ($e.ProviderName -match 'Ntfs') {
   if ("$p $($e.Message)" -match '(?<![A-Za-z])([A-Za-z]:)(?![\w\\])') { $c=$Matches[1] } }
 $k="$($e.ProviderName)|$($e.Id)|$c"
 if ($g.Contains($k)) { $g[$k].n++ }
-else { $g[$k]=@{ n=1; l='{0}|{1}|{2:yyyy-MM-dd HH:mm}|{3}' -f $e.ProviderName,$e.Id,$e.TimeCreated,$c } } }
+else { $g[$k]=@{ n=1; l='{0}|{1}|{2}|{3}' -f $e.ProviderName,$e.Id,$e.TimeCreated.ToString('yyyy-MM-dd HH:mm',$i),$c } } }
 } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $_; exit 1 } }
 if ($d) { try { Get-CimInstance Win32_DiskDrive -ErrorAction Stop |
 ForEach-Object { 'D|{0}|{1}' -f $_.Index,$_.Model }; 'DISQUES' } catch {} }
@@ -330,7 +331,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
     def _processus(self):
         """Liste des processus en cours, ou None si elle n'a pas pu être lue."""
         code, sortie = self._executer(["tasklist", "/FO", "CSV", "/NH"],
-                                       limite=1_000_000)
+                                       limite=1_000_000, avancee=False)
         return sortie.lower() if code == 0 else None
 
     def _blocage(self, cle, processus=None):

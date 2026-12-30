@@ -711,19 +711,60 @@ La vérification des fichiers est terminée.
         coeur = self.chkdsk(0, self.bilan("ru", 8))[3]
         coeur.partiel = False
         coeur.clean_temp = lambda: (True, "propre")
-        dates = {}
+        dates, avis = {}, []
         with tempfile.TemporaryDirectory() as dossier, \
                 mock.patch.object(extras, "est_admin", return_value=True), \
+                mock.patch.object(extras, "fenetre_ouverte", return_value=False), \
                 mock.patch.object(extras, "CoreMaintenance", return_value=coeur), \
                 mock.patch.object(extras.erreurs, "DOSSIER", dossier), \
                 mock.patch.object(core.shutil, "disk_usage",
                                   return_value=mock.Mock(free=1, total=2)):
-            extras.maintenance_auto("fr", dates.__setitem__)
+            extras.maintenance_auto("fr", dates.__setitem__,
+                                    lambda langue, texte: avis.append(texte))
             with open(os.path.join(dossier, "maintenance_auto.log"), encoding="utf-8") as f:
                 journal = f.read()
         self.assertEqual(dates, {"clean": True, "chkdsk": None})
         self.assertIn("✅ propre", journal)
         self.assertIn("⚠️ Secteurs défectueux : 8 Ko", journal)
+        # annoncé à l'utilisateur, avec la seule étape à regarder
+        self.assertEqual(len(avis), 1)
+        self.assertTrue(avis[0].startswith("⚠️ Maintenance mensuelle du "), avis)
+        self.assertIn("⚠️ " + langues.t("fr", "op_chkdsk"), avis[0])
+        self.assertIn("8 Ko", avis[0])
+        self.assertNotIn("propre", avis[0])
+
+    def mensuelle(self, ouverte):
+        coeur, avis = mock.Mock(partiel=False, rapport=""), []
+        coeur.clean_temp.return_value = coeur.run_chkdsk.return_value = (True, "bien")
+        with tempfile.TemporaryDirectory() as dossier, \
+                mock.patch.object(extras, "est_admin", return_value=True), \
+                mock.patch.object(extras, "fenetre_ouverte", return_value=ouverte), \
+                mock.patch.object(extras, "CoreMaintenance", return_value=coeur), \
+                mock.patch.object(extras.erreurs, "DOSSIER", dossier):
+            extras.maintenance_auto("fr", lambda *_: None,
+                                    lambda langue, texte: avis.append(texte))
+        return coeur, avis
+
+    def test_mensuelle_sans_probleme_reste_discrete(self):
+        coeur, avis = self.mensuelle(False)
+        coeur.run_chkdsk.assert_called_once()
+        self.assertEqual(avis, [])
+
+    def test_mensuelle_jamais_pendant_que_la_fenetre_est_ouverte(self):
+        coeur, avis = self.mensuelle(True)
+        self.assertEqual(coeur.method_calls, [])
+        self.assertIn("l'application était ouverte", avis[0])
+
+    @unittest.skipUnless(sys.platform == "win32", "verrou de Windows")
+    def test_fenetre_ouverte_reconnue(self):
+        noyau = ctypes.WinDLL("kernel32")
+        noyau.CreateMutexW.restype = ctypes.c_void_p
+        with mock.patch.object(extras, "VERROU", "k1rOuX.essai"):
+            self.assertFalse(extras.fenetre_ouverte())
+            verrou = noyau.CreateMutexW(None, False, "k1rOuX.essai")
+            self.assertTrue(extras.fenetre_ouverte())
+            noyau.CloseHandle(ctypes.c_void_p(verrou))
+            self.assertFalse(extras.fenetre_ouverte())
 
     def test_suppression_arretee(self):
         with tempfile.TemporaryDirectory() as dossier:
@@ -802,6 +843,17 @@ class SecondAvis(unittest.TestCase):
         with mock.patch.object(extras.subprocess, "run",
                                side_effect=extras.subprocess.TimeoutExpired("schtasks", 4)):
             self.assertFalse(extras.schtasks("/Query", delai=4))
+
+    def test_tache_mensuelle_sur_batterie(self):
+        """Une tâche qui ne ferait pas ce qui est annoncé n'est pas gardée."""
+        for reponse, reussi in ((["False|False|True\r\n"], True), (["True|False|True"], False),
+                                (OSError("refus"), False)):
+            with mock.patch.object(extras, "schtasks", return_value=True) as appel, \
+                    mock.patch.object(extras.erreurs, "noter"), \
+                    mock.patch.object(extras, "powershell", side_effect=reponse) as script:
+                self.assertEqual(extras.planifier(True), reussi)
+            self.assertEqual(script.call_args[1], {"TACHE": extras.TACHE})
+            self.assertEqual(appel.call_args[0][0], "/Create" if reussi else "/Delete")
 
     def test_interrogation_du_planificateur_bornee(self):
         with mock.patch.object(extras.sys, "platform", "win32"), \
@@ -1704,7 +1756,47 @@ class ComparaisonDesMesures(unittest.TestCase):
                          ["41\u00a0500", "41,500", "41.500", "41,500"])
 
 
+class PourcentageDansUnNom(unittest.TestCase):
+    """Les barres de progression sont retirées, jamais un logiciel ou un périphérique."""
+    def lancer(self, commande, texte, **options):
+        coeur = core.CoreMaintenance(langue="fr")
+        avancees = []
+        coeur.progress = avancees.append
+        with mock.patch.object(core.systeme, "commande", lambda c: [
+                sys.executable, "-c", f"import sys; sys.stdout.buffer.write({texte.encode()!r})"]):
+            return coeur._executer(commande, "utf-8", **options)[1], avancees
+
+    def test_listes_completes(self):
+        ligne = "Remise 50 % Pro|28"
+        self.assertEqual(self.lancer(["powershell", "x"], ligne), (ligne, []))
+        self.assertEqual(self.lancer(["winget", "upgrade"], ligne, avancee=False), (ligne, []))
+
+    def test_barre_toujours_retiree(self):
+        self.assertEqual(self.lancer(["sfc"], "Vérification 50 % terminée\nFini"), ("Fini", [50]))
+
+
+class CalendrierDuPays(unittest.TestCase):
+    def test_dates_toujours_en_annees_courantes(self):
+        """En Arabie saoudite ou en Thaïlande, Windows écrirait 1448 ou 2569."""
+        for operation, nombre in (("system_info", 2), ("windows_errors", 1)):
+            scripts, coeur = [], core.CoreMaintenance(langue="fr")
+            coeur._executer = lambda commande, *a, **k: scripts.append(commande[-1]) or (1, "")
+            getattr(coeur, operation)()
+            script = "\n".join(scripts)
+            self.assertIn("[Globalization.CultureInfo]::InvariantCulture", script)
+            dates = re.findall(r"ToString\('[^']*[yM][^)]*\)", script)
+            self.assertGreaterEqual(len(dates), nombre, operation)
+            for date in dates:
+                self.assertRegex(date, r", ?\$i\)$")
+            self.assertNotRegex(script, r"\{\d:[^}]*(yy|MM)")
+
+
 class CartesDeconnectees(unittest.TestCase):
+    def test_carte_utilisee_en_premier(self):
+        """Deux cartes : la première est celle que Windows utilise (métrique la plus basse)."""
+        self.assertRegex(serveurs_dns.CARTES,
+                         r"Sort-Object .*RouteMetric \+ \$_\.InterfaceMetric")
+
     def test_ecartees_partout(self):
         scripts = [serveurs_dns.SCRIPT_CONFIG]
         for operation in ("system_info", "network_test"):

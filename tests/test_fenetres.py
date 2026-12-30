@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -11,13 +12,14 @@ if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt5.QtCore import QPoint, QSettings, Qt
+from PyQt5.QtCore import QObject, QPoint, QSettings, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
     QPushButton, QRadioButton, QTextEdit, QWidget)
 
+import affichage
 import courbes
 import demarrage
 import erreurs
@@ -28,6 +30,7 @@ import langues
 import main
 import originaux
 import orphelins
+import perso
 import serveurs_dns
 
 application = QApplication.instance() or QApplication([])
@@ -624,6 +627,8 @@ class EchecsExpliques(unittest.TestCase):
         self.addCleanup(self.parent.deleteLater)
         for remplacement in (
                 mock.patch.object(demarrage.Analyse, "start"),
+                # le changement se fait aussitôt, sans fil séparé
+                mock.patch.object(demarrage.Modification, "start", demarrage.Modification.run),
                 mock.patch.object(orphelins.Analyse, "start"),
                 mock.patch.object(orphelins, "prochaine_sauvegarde", return_value=("s", [])),
                 mock.patch.object(erreurs, "noter"),
@@ -747,6 +752,131 @@ class EchecsExpliques(unittest.TestCase):
         self.assertNotIn("KeyError", dialogue.etat.text())
 
 
+class ModificationEnCours(unittest.TestCase):
+    """« Programmes au démarrage » ne se fige pas, et ne se ferme pas au milieu d'un changement."""
+    def ouvrir(self):
+        self.parent = FenetreEtJournal()
+        self.addCleanup(self.parent.deleteLater)
+        depart = mock.patch.object(demarrage.Analyse, "start")
+        depart.start()
+        self.addCleanup(depart.stop)
+        dialogue = demarrage.FenetreDemarrage(self.parent, "fr")
+        self.addCleanup(dialogue.deleteLater)
+        dialogue.setAttribute(Qt.WA_DontShowOnScreen)
+        dialogue.remplir([{"id": "A", "type": "tache", "nom": "A", "editeur": "", "fichier": "",
+                           "actif": True, "microsoft": False}], [])
+        dialogue.show()
+        return dialogue
+
+    def attendre(self, condition):
+        limite = time.monotonic() + 15
+        while not condition() and time.monotonic() < limite:
+            application.processEvents()
+            time.sleep(0.005)
+        self.assertTrue(condition())
+
+    def test_fenetre_ouverte_jusqu_a_la_fin(self):
+        dialogue, feu = self.ouvrir(), threading.Event()
+        self.addCleanup(feu.set)
+        with mock.patch.object(QMessageBox, "information") as annonce:
+            dialogue.terminer(lambda: feu.wait(15) and (1, []))
+            self.assertIn("En cours", dialogue.info.text())
+            self.assertFalse(any(b.isEnabled() for b in dialogue.boutons))
+            self.assertFalse(dialogue.arbre.isEnabled())
+            dialogue.close()
+            dialogue.reject()  # Échap
+            self.assertTrue(dialogue.isVisible())
+            annonce.assert_not_called()
+            feu.set()
+            self.attendre(lambda: annonce.called)
+        self.assertTrue(dialogue.arbre.isEnabled())
+        dialogue.close()
+        self.assertFalse(dialogue.isVisible())
+
+    def test_fermeture_sans_attendre_une_lecture(self):
+        dialogue, feu = self.ouvrir(), threading.Event()
+        self.addCleanup(feu.set)
+        lecture = demarrage.Modification(lambda: feu.wait(15), ())
+        dialogue.lectures.append(lecture)
+        lecture.start()
+        debut = time.monotonic()
+        dialogue.close()
+        self.assertLess(time.monotonic() - debut, 5)
+        self.assertFalse(dialogue.isVisible())
+        self.assertIn(lecture, affichage.FILS)  # gardée : Qt planterait si elle était détruite
+        feu.set()
+        self.assertTrue(lecture.wait(15000))
+        affichage.laisser_finir()
+        self.assertNotIn(lecture, affichage.FILS)
+
+
+class SuppressionDeFichiers(unittest.TestCase):
+    def test_annulation_dite_dans_le_journal(self):
+        fenetre = mock.Mock(langue="fr", worker=None)
+        fenetre.choisir_fichiers.return_value = None
+        with mock.patch.object(main, "Worker") as travail:
+            main.MainWindow.lancer(fenetre, ["delete"])
+        travail.assert_not_called()
+        fenetre.ajouter_titre.assert_called_once_with("Suppression de fichiers")
+        fenetre.ajouter_log.assert_called_once_with("🔵 Aucun fichier supprimé.")
+
+    def test_meme_titre_partout(self):
+        self.assertEqual(main.Worker(["delete"], "fr").titre("delete"), "Suppression de fichiers")
+
+    def test_boutons_qui_disent_ce_qu_ils_font(self):
+        vus = []
+
+        def repondre(boite):
+            vus.append({b.text(): b is boite.defaultButton() for b in boite.buttons()})
+            return QMessageBox.No
+
+        def choisir(dialogue):
+            dialogue.show()
+            dialogue.findChild(QListWidget).item(0).setCheckState(Qt.Checked)
+            for case in dialogue.findChildren(QCheckBox):
+                case.setChecked(corbeille)
+            return QDialog.Accepted
+
+        parent = Fenetre()
+        self.addCleanup(parent.deleteLater)
+        parent.fichiers = [(7, os.path.join(tempfile.gettempdir(), "a.iso"))]
+        for corbeille in (True, False):
+            with mock.patch.object(main.QDialog, "exec_", choisir), \
+                    mock.patch.object(QMessageBox, "exec_", repondre):
+                self.assertIsNone(main.MainWindow.choisir_fichiers(parent))
+        self.assertEqual(vus, [{"Envoyer à la corbeille": False, "Annuler": True},
+                               {"Supprimer définitivement": False, "Annuler": True}])
+
+
+class AProposRefermee(unittest.TestCase):
+    def test_reponse_tardive_ignoree(self):
+        """La recherche de mise à jour finit après la fermeture : aucune fenêtre ne surgit."""
+        class Verification(QObject):
+            resultat = pyqtSignal(str)
+
+            def __init__(self, parent):
+                super().__init__(parent)
+                recherches.append(self)
+
+        recherches, parent = [], QWidget()
+        self.addCleanup(parent.deleteLater)
+        for ouverte in (True, False):
+            with mock.patch.object(extras.maj, "Verification", Verification), \
+                    mock.patch.object(extras.QDialog, "exec_", lambda d: d.setVisible(ouverte)), \
+                    mock.patch.object(QMessageBox, "warning") as avis:
+                extras.a_propos(parent, "fr", main.chemin_ressource)
+                recherches[-1].resultat.emit("")
+            self.assertEqual(avis.called, ouverte)
+
+
+class LisibiliteDesThemes(unittest.TestCase):
+    def test_textes_lisibles(self):
+        """4,5 : contraste conseillé pour un texte de taille ordinaire."""
+        for nom, (fond, zone, texte, discret, _, _, barre) in main.THEMES.items():
+            for a, b in ((texte, barre), (texte, zone), (discret, fond), (discret, zone)):
+                self.assertGreaterEqual(perso.contraste(a, b), 4.5, (nom, a, b))
+
+
 class DateDeMaintenance(unittest.TestCase):
     def test_le_cache_dns_seul_ne_compte_pas(self):
         for cle, succes, attendu in (("dns", True, False), ("clean", True, True), ("bin", True, True),
@@ -852,13 +982,18 @@ class PointDecoche(unittest.TestCase):
     """Le réglage est retenu d'une fois sur l'autre : un rappel, sans nouvelle question."""
     RAPPEL = "Point de restauration désactivé dans les options"
 
-    def lancer(self, decochees=(), cles=main.OPERATIONS, refus=(), attente=False, lus=()):
+    def lancer(self, decochees=(), cles=main.OPERATIONS, refus=(), attente=False, lus=(),
+               age=60, icone="✅"):
         """Rend les questions posées et le journal écrit avant la première étape."""
         questions, journal = [], []
-        fenetre = mock.Mock(langue="fr", worker=None, resultats=dict.fromkeys(lus), actions_etapes={
+        maintenant = time.time()
+        fenetre = mock.Mock(langue="fr", worker=None, actions_etapes={
             c: mock.Mock(**{"isChecked.return_value": c in cles and c not in decochees})
             for c in main.OPERATIONS})
         fenetre.windowTitle.return_value = ""
+        fenetre.resultats = {c: ("", icone) for c in lus}
+        fenetre.lu_a = {c: maintenant - age for c in lus}
+        fenetre.deja_lu = lambda cle: main.MainWindow.deja_lu(fenetre, cle)
         fenetre.ajouter_titre, fenetre.ajouter_log = journal.append, journal.append
         fenetre.confirmer = lambda *a: main.MainWindow.confirmer(fenetre, *a)
         fenetre.lancer = lambda *a, **k: main.MainWindow.lancer(fenetre, *a, **k)
@@ -916,6 +1051,14 @@ class PointDecoche(unittest.TestCase):
         self.assertEqual(self.etapes, ["clean"])
         self.lancer(cles=["disks"], lus=["disks"])  # seule étape cochée : relue
         self.assertEqual(self.etapes, ["disks"])
+
+    def test_lecture_en_echec_ou_ancienne_refaite(self):
+        """Sautée, elle laisserait croire que tout a été vérifié."""
+        for options, relue in (({"age": 3500}, False), ({"age": 3700}, True),
+                               ({"age": -500}, True),  # horloge reculée entre-temps
+                               ({"icone": "⚠️"}, False), ({"icone": "❌"}, True)):
+            self.lancer(cles=["disks", "clean"], lus=["disks"], **options)
+            self.assertEqual("disks" in self.etapes, relue, options)
 
     def test_erreurs_et_pilotes_deja_lus(self):
         """Sautés comme les disques, mais pas une étape qui modifie le PC, même déjà faite."""
@@ -1138,7 +1281,8 @@ class FinDeMaintenance(VraieFenetre):
         for cle, action in fenetre.actions_etapes.items():
             action.setChecked(cle in choix)
         fenetre.action_notif.setChecked(alerte)
-        fenetre.resultats.update(lus)
+        for cle, valeurs in dict(lus).items():
+            fenetre.noter_resultat(cle, *valeurs)
         coeur, self.statuts = Coeur("restore" not in echecs), []
         coeur.__dict__.update({main.METHODES[c]: lambda: (False, "Raté") for c in echecs
                                if c != "restore"})

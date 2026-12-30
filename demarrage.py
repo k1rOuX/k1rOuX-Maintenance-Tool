@@ -556,12 +556,30 @@ class Analyse(QThread):
             self.fini.emit([], ["tout"])
 
 
+class Modification(QThread):
+    """Applique ou annule des changements ; une erreur est gardée pour la fenêtre."""
+    fini = pyqtSignal()
+
+    def __init__(self, fonction, arguments):
+        super().__init__()
+        self.fonction, self.arguments = fonction, arguments
+        self.resultat = self.erreur = None
+
+    def run(self):
+        try:
+            self.resultat = self.fonction(*self.arguments)
+        except Exception as e:
+            self.erreur = e
+        self.fini.emit()
+
+
 class FenetreDemarrage(QDialog):
     def __init__(self, parent, langue):
         super().__init__(parent)
         self.langue, self.elements, self.lignes = langue, [], []
         # détails déjà lus (jusqu'à « Actualiser ») et toutes les lectures lancées
         self.details_lus, self.lectures = {}, []
+        self.modification = None  # changement en cours
         self.setWindowTitle(t(langue, "op_startup"))
         affichage.dimensionner(self, 1000, 600)
         layout = QVBoxLayout(self)
@@ -659,7 +677,7 @@ class FenetreDemarrage(QDialog):
         lecture = self.details_lus.get(e["id"])
         nouvelle = lecture is None
         if nouvelle:
-            lecture = self.details_lus[e["id"]] = Lecture(e, self)
+            lecture = self.details_lus[e["id"]] = Lecture(e)
             self.lectures.append(lecture)
         fenetre = FenetreDetails(self, self.langue, e, lecture)
         if nouvelle:
@@ -687,8 +705,26 @@ class FenetreDemarrage(QDialog):
             self.terminer(annuler)
 
     def terminer(self, fonction, *arguments):
+        """Modifie hors du fil graphique ; la fenêtre reste ouverte jusqu'à la fin."""
+        self.info.setText(t(self.langue, "en_cours", nom=self.windowTitle()))
+        self.occuper(True)
+        self.modification = Modification(fonction, arguments)
+        self.modification.fini.connect(self.conclure)
+        self.modification.start()
+
+    def occuper(self, actif):
+        for element in (*self.boutons, self.arbre, self.masquer):
+            element.setEnabled(not actif)
+        self.bouton_details.setEnabled(not actif and self.element_selectionne() is not None)
+
+    def conclure(self):
+        travail, self.modification = self.modification, None
+        travail.wait()  # terminé : il ne lui reste qu'à rendre la main
+        self.occuper(False)
         try:
-            total, echecs = fonction(*arguments)
+            if travail.erreur:
+                raise travail.erreur
+            total, echecs = travail.resultat
         except originaux.Abimes:
             self.annoncer(["❌ " + t(self.langue, "demarrage_abime")])
         except (OSError, erreurs.SauvegardeImpossible) as e:
@@ -715,6 +751,7 @@ class FenetreDemarrage(QDialog):
         QMessageBox.information(self, self.windowTitle(), "\n".join(resume or lignes))
 
     def done(self, resultat):
-        for fil in [self.analyse] + self.lectures:
-            fil.wait()  # ne pas détruire un thread actif
+        if self.modification:  # une modification n'est jamais abandonnée en route
+            return
+        affichage.laisser_finir(self.analyse, *self.lectures)
         super().done(resultat)

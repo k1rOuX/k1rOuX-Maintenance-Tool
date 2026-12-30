@@ -483,5 +483,5 @@ class FenetreOrphelins(QDialog):
         self.analyser()
 
     def done(self, resultat):
-        self.analyse.wait()  # ne pas détruire un thread actif
+        affichage.laisser_finir(self.analyse)
         super().done(resultat)

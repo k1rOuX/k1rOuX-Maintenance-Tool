@@ -171,8 +171,11 @@ def tester(serveurs):
 
 # cartes reliées à une box : une carte déconnectée peut garder une passerelle
 # (Status vide, connexion PPP par exemple : la carte est conservée)
+# avec Ethernet et Wi-Fi ensemble, celle dont Windows se sert en premier : la priorité la plus basse
 CARTES = ("Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and "
-          "$_.NetAdapter.Status -notin 'Disconnected','Disabled','Not Present' }")
+          "$_.NetAdapter.Status -notin 'Disconnected','Disabled','Not Present' } | "
+          "Sort-Object { ($_.IPv4DefaultGateway | ForEach-Object { "
+          "$_.RouteMetric + $_.InterfaceMetric } | Measure-Object -Minimum).Minimum }")
 
 SCRIPT_CONFIG = r"""$c = CARTES | Select-Object -First 1
 if ($c) {

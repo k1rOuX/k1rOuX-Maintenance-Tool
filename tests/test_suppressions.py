@@ -2,6 +2,7 @@
 import contextlib
 import hashlib
 import os
+import struct
 import sys
 import tempfile
 import time
@@ -13,9 +14,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import core
 import diagnostic
+import langues
 import orphelins
 import suppression
 import systeme
+import tableau
 
 ANCIEN = time.time() - 3 * 86400
 
@@ -66,7 +69,7 @@ class GrosFichiers(Base):
     def test_corbeille_sans_suppression_definitive(self):
         fichier = creer(self.dossier, "a.bin")
         self.coeur.selection = ([fichier], True, [(7, fichier)])
-        with mock.patch.object(core, "vers_corbeille") as corbeille, \
+        with mock.patch.object(core, "vers_corbeille", return_value="corbeille") as corbeille, \
                 mock.patch.object(suppression, "effacer") as effacer:
             self.coeur.delete_files()
         corbeille.assert_called_once_with(fichier)
@@ -78,6 +81,125 @@ class GrosFichiers(Base):
         with mock.patch.object(core, "supprimable", return_value=False):
             self.assertFalse(self.coeur.delete_files()[0])
         self.assertTrue(os.path.exists(fichier))
+
+
+def fiche(chemin, taille, version=2):
+    """« $I… » : ce que Windows note pour chaque élément de la corbeille."""
+    longueur = struct.pack("<i", len(chemin) + 1) if version == 2 else b""
+    return struct.pack("<3q", version, taille, 0) + longueur + (chemin + "\0").encode("utf-16-le")
+
+
+class IssueDeLaCorbeille(Base):
+    """Un fichier trop gros n'y va pas : Windows propose de le supprimer définitivement."""
+    def supprimer(self, issues, langue="fr"):
+        """Rend l'icône du journal, les lignes par fichier et le résumé."""
+        fichiers = {creer(self.dossier, f"{n}.bin"): i for n, i in enumerate(issues)}
+        lignes = []
+        self.coeur.log, self.coeur.langue = lignes.append, langue
+        self.coeur.partiel, self.coeur.etat = False, None
+        self.coeur.selection = (list(fichiers), True, [(7, f) for f in fichiers])
+
+        def vers_corbeille(chemin):
+            if fichiers[chemin] == "echec":
+                raise OSError("corbeille")
+            return fichiers[chemin]
+
+        with mock.patch.object(core, "vers_corbeille", vers_corbeille):
+            succes, resume = self.coeur.delete_files()
+        self.restants = len(self.coeur.gros_fichiers)
+        icone = tableau.icone(None if self.coeur.partiel else succes, self.coeur.etat)
+        return icone, "\n".join(lignes), resume
+
+    def test_journal_fidele(self):
+        icone, journal, resume = self.supprimer(["corbeille"])
+        self.assertEqual((icone, self.restants), ("✅", 0))
+        self.assertIn("1 fichier(s) envoyé(s) à la corbeille", resume)
+        self.assertNotIn("définitivement", journal + resume)
+
+        icone, journal, resume = self.supprimer(["direct"])
+        self.assertEqual((icone, self.restants), ("✅", 0))
+        self.assertIn("définitivement", journal)
+        self.assertIn("définitivement", resume)
+        self.assertNotIn("envoyé(s) à la corbeille", resume)
+
+        icone, journal, resume = self.supprimer(["garde"])  # « Non » à la question de Windows
+        self.assertEqual((icone, self.restants), ("🔵", 1))
+        self.assertIn("🔵 ", journal)
+        self.assertNotIn("échec", resume)
+
+        icone, _, resume = self.supprimer(["corbeille", "direct", "garde", "inconnu", "echec"])
+        self.assertEqual((icone, self.restants), ("⚠️", 2))
+        self.assertEqual(len(resume.splitlines()), 4)
+        self.assertIn("1 échec(s)", resume)
+        self.assertEqual(self.supprimer(["echec"])[0], "❌")
+
+    def test_textes_dans_chaque_langue(self):
+        for langue in ("fr", "en", *langues.AUTRES):
+            resume = self.supprimer(["corbeille", "direct", "garde", "inconnu"], langue)[2]
+            self.assertEqual(len(resume.splitlines()), 4, langue)
+
+    def test_fiche_de_windows(self):
+        chemin = "C:\\Users\\Zoé\\gros fichier.iso"
+        for version in (1, 2):
+            donnees = fiche(chemin, 8 * 1024 ** 3, version)
+            if version == 1:  # avant Windows 10 : toujours 520 octets pour le chemin
+                donnees = donnees.ljust(24 + 520, b"\0")
+            self.assertEqual(core.lire_fiche(donnees), (8 * 1024 ** 3, chemin))
+        for donnees in (b"", b"x" * 100, donnees[:20]):
+            self.assertIsNone(core.lire_fiche(donnees))
+
+    def test_presence_dans_la_corbeille(self):
+        fichier = os.path.join(self.dossier, "sous", "a.iso")
+        ecran = mock.patch.object(core.os.path, "ismount", lambda d: d == self.dossier)
+        ecran.start()
+        self.addCleanup(ecran.stop)
+        self.assertIsNone(core.fiches_corbeille(fichier))
+        self.assertIsNone(core.dans_corbeille(fichier, 7, None))  # illisible : rien d'affirmé
+        sid = os.path.join(self.dossier, "$Recycle.Bin", "S-1-5-21-1")
+        os.makedirs(sid)
+
+        def ecrire(nom, contenu):
+            with open(os.path.join(sid, nom), "wb") as f:
+                f.write(contenu)
+
+        # un double déjà supprimé, de même taille, ne trompe pas
+        ecrire("$IANCIEN.iso", fiche(fichier, 7))
+        avant = core.fiches_corbeille(fichier)
+        self.assertEqual(len(avant), 1)
+        self.assertIs(core.dans_corbeille(fichier, 7, avant), False)
+        ecrire("$RNOUVEAU.iso", fiche(fichier, 7))  # le contenu, pas une fiche
+        self.assertIs(core.dans_corbeille(fichier, 7, avant), False)
+        ecrire("$IABIME.iso", b"abc")
+        self.assertIsNone(core.dans_corbeille(fichier, 7, avant))
+        for contenu in (fiche(fichier.upper(), 1), fiche("C:\\autre~1.iso", 7)):
+            ecrire("$INOUVEAU.iso", contenu)
+            self.assertIs(core.dans_corbeille(fichier, 7, avant), True)
+
+    def test_reponse_a_la_question_de_windows(self):
+        """Chaque issue est lue dans ce que Windows a fait du fichier, jamais dans un texte."""
+        def operation(code=0, abandon=0, efface=True):
+            def appel(reference):
+                if efface:
+                    os.remove(self.fichier)
+                reference._obj.fAnyOperationsAborted = abandon
+                return code
+            return appel
+
+        for options, trouve, attendu in (
+                ({}, True, "corbeille"), ({}, False, "direct"), ({}, None, "inconnu"),
+                ({"abandon": 1, "efface": False}, False, "garde"),
+                ({"code": 1223, "efface": False}, False, "garde"),
+                ({"code": 5, "efface": False}, False, None)):
+            self.fichier = creer(self.dossier, "a.iso")
+            windll = mock.Mock()
+            windll.shell32.SHFileOperationW = operation(**options)
+            with mock.patch.object(core.ctypes, "windll", windll, create=True), \
+                    mock.patch.object(core, "fiches_corbeille", return_value=set()), \
+                    mock.patch.object(core, "dans_corbeille", return_value=trouve):
+                if attendu:
+                    self.assertEqual(core.vers_corbeille(self.fichier), attendu)
+                else:
+                    self.assertRaises(OSError, core.vers_corbeille, self.fichier)
 
 
 class Nettoyage(Base):

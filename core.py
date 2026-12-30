@@ -6,12 +6,14 @@ Chaque opération retourne un tuple (succès: bool, message: str).
 import codecs
 import contextlib
 import ctypes
+import glob
 import heapq
 import itertools
 import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -362,14 +364,66 @@ class OperationFichier(ctypes.Structure):  # SHFILEOPSTRUCTW
                 ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_void_p)]
 
 
+def fiches_corbeille(chemin):
+    """Fiches de la corbeille du volume où se trouve ce fichier ; None si elle est illisible.
+    Windows écrit une fiche « $I… » pour chaque élément qu'il y met."""
+    racine = os.path.dirname(chemin)
+    while not os.path.ismount(racine) and os.path.dirname(racine) != racine:
+        racine = os.path.dirname(racine)  # un disque peut aussi être monté dans un dossier
+    fiches = None
+    for dossier in glob.glob(os.path.join(glob.escape(racine), "$Recycle.Bin", "S-*")):
+        with contextlib.suppress(OSError):  # corbeille d'un autre compte
+            noms = os.listdir(dossier)
+            fiches = (fiches or set()) | {os.path.join(dossier, n) for n in noms
+                                          if n.upper().startswith("$I")}
+    return fiches
+
+
+def dans_corbeille(chemin, taille, avant):
+    """Windows vient-il d'y mettre ce fichier ? None s'il est impossible de le savoir.
+    avant : les fiches présentes avant la suppression."""
+    apres = fiches_corbeille(chemin)
+    if apres is None:
+        return None
+    nouvelles = apres - (avant or set())
+    for nom in nouvelles:
+        with contextlib.suppress(OSError), open(nom, "rb") as f:
+            fiche = lire_fiche(f.read(70_000))
+            # la taille suffit, au cas où Windows aurait noté le chemin sous une autre forme
+            if fiche and (fiche[1].lower() == chemin.lower() or fiche[0] == taille):
+                return True
+    return None if nouvelles else False
+
+
+def lire_fiche(donnees):
+    """(taille, chemin d'origine), ou None. Version, taille, date, puis longueur du chemin (à
+    partir de Windows 10) et chemin."""
+    if len(donnees) < 28:
+        return None
+    version, taille = struct.unpack("<2q", donnees[:16])
+    if version not in (1, 2):
+        return None
+    chemin = donnees[28 if version == 2 else 24:].decode("utf-16-le", "replace").split("\0")[0]
+    return taille, chemin
+
+
 def vers_corbeille(chemin):
+    """Ce qui s'est vraiment passé : « corbeille », « direct » (trop gros, supprimé
+    définitivement après l'accord donné à Windows), « garde » (refusé à cette question) ou
+    « inconnu » (supprimé, corbeille illisible). OSError en cas d'échec."""
+    avant, taille = fiches_corbeille(chemin), os.path.getsize(chemin)
     source = ctypes.create_unicode_buffer(chemin + "\0")  # double zéro final exigé
     # 3 : supprimer ; corbeille, sans confirmation, mais Windows avertit
     # avant toute suppression définitive (fichier trop gros pour la corbeille)
     op = OperationFichier(wFunc=3, pFrom=ctypes.addressof(source),
                           fFlags=0x40 | 0x10 | 0x4000)
-    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) or op.fAnyOperationsAborted:
+    code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    if os.path.lexists(chemin):
+        if op.fAnyOperationsAborted or code in (0x75, 1223):  # réponse « Non », ou annulation
+            return "garde"
         raise OSError("corbeille")
+    return {True: "corbeille", False: "direct", None: "inconnu"}[
+        dans_corbeille(chemin, taille, avant)]
 
 
 def resume_reseau(box, internet, dns):
@@ -592,13 +646,16 @@ class CoreMaintenance(Diagnostic):
                 processus.kill()
 
     def _executer(self, commande, encodage="oem", entree=None, limite=2000, delai=None,
-                  lecture=None):
+                  lecture=None, avancee=True):
         """Lance une commande, suit sa progression, retourne (code, sortie).
+        avancee : la commande peut écrire sa progression (« 50 % »), à suivre et à retirer. Jamais
+        pour une liste : un nom peut contenir un pourcentage.
         lecture : reçoit la fin de la sortie, à chaque ajout.
         delai : secondes laissées à une lecture ; ensuite elle est arrêtée (SansReponse).
         Jamais pour une modification : interrompre DISM ou SFC en pleine réparation est risqué."""
         decodeur = codecs.getincrementaldecoder(encodage)(errors="replace")
         sortie, depasse = "", threading.Event()
+        avancee = avancee and commande[0] != "powershell"  # nos scripts n'en écrivent jamais
         with subprocess.Popen(
             systeme.commande(commande),
             stdin=subprocess.PIPE if entree else subprocess.DEVNULL,
@@ -616,7 +673,7 @@ class CoreMaintenance(Diagnostic):
                 sortie += decodeur.decode(bloc)
                 if lecture:
                     lecture(sortie[-2000:])
-                valeurs = None if lecture else POURCENT.findall(sortie[-200:])
+                valeurs = None if lecture or not avancee else POURCENT.findall(sortie[-200:])
                 if valeurs:
                     self.progress(min(int(valeurs[-1]), 100))
                 tailles = OCTETS.findall(sortie[-200:]) if self.suivi_octets else None
@@ -630,7 +687,7 @@ class CoreMaintenance(Diagnostic):
             raise SansReponse(delai // 60)
         # DISM peut écrire son verdict à la suite de sa barre : on n'enlève que la barre
         lignes = [BARRE_DISM.sub("", l).strip() for l in re.split(r"[\r\n]+", sortie)]
-        utiles = [l for l in lignes if l and not POURCENT.search(l)]
+        utiles = [l for l in lignes if l and not (avancee and POURCENT.search(l))]
         return processus.returncode, "\n".join(utiles)[-limite:]
 
     @contextlib.contextmanager
@@ -1022,16 +1079,17 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
     def system_info(self):
         # chaque donnée est isolée : une requête en échec n'efface pas les autres
         script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'
+$i = [Globalization.CultureInfo]::InvariantCulture  # calendrier fixe, quel que soit le pays
 function A($cle, $bloc) { try { & $bloc | ForEach-Object { "$cle|$_" } } catch {} }
 $o = Get-CimInstance Win32_OperatingSystem
 A os { $o.Caption }
 A version { $r = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; "$($r.DisplayVersion) (build $($r.CurrentBuild).$($r.UBR))" }
-A installe { $o.InstallDate.ToString('dd/MM/yyyy') }
+A installe { $o.InstallDate.ToString('dd/MM/yyyy', $i) }
 A allume { $u = (Get-Date) - $o.LastBootUpTime; "$($u.Days) j $($u.Hours) h $($u.Minutes) min" }
 A nom { $env:COMPUTERNAME }
 A cpu { Get-CimInstance Win32_Processor | ForEach-Object { "$($_.Name.Trim()) ($($_.NumberOfCores) C / $($_.NumberOfLogicalProcessors) T)" } }
 A carte { Get-CimInstance Win32_BaseBoard | ForEach-Object { "$($_.Manufacturer) $($_.Product)" } }
-A bios { Get-CimInstance Win32_BIOS | ForEach-Object { "$($_.SMBIOSBIOSVersion) ($($_.ReleaseDate.ToString('dd/MM/yyyy')))" } }
+A bios { Get-CimInstance Win32_BIOS | ForEach-Object { "$($_.SMBIOSBIOSVersion) ($($_.ReleaseDate.ToString('dd/MM/yyyy', $i)))" } }
 A memoire { "{0:F1} / {1:F1} GB" -f ($o.FreePhysicalMemory/1MB), ($o.TotalVisibleMemorySize/1MB) }
 A barrette { Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Capacity/1GB) GB, $($_.ConfiguredClockSpeed) MT/s, $($_.Manufacturer) $($_.PartNumber)".Trim() } }
 A gpu { Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" } }
@@ -1344,7 +1402,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
 
     def delete_files(self):
         chemins, corbeille, proposes = self.selection
-        faits, octets, erreurs = set(), 0, []
+        faits, erreurs = set(), []
+        bilan = {"corbeille": [], "direct": [], "garde": [], "inconnu": []}  # tailles
         for i, chemin in enumerate(chemins, 1):
             if self.arret():
                 break
@@ -1354,20 +1413,43 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                 if (not supprimable(chemin) or not stat.S_ISREG(infos.st_mode)
                         or getattr(infos, "st_file_attributes", 0) & REPARSE_POINT):
                     raise OSError("protégé")
-                vers_corbeille(chemin) if corbeille else suppression.effacer(chemin)
-                faits.add(chemin)
-                octets += infos.st_size
-                self.log(f"✅ {chemin}")
+                if corbeille:
+                    issue = vers_corbeille(chemin)
+                else:
+                    suppression.effacer(chemin)
+                    issue = "direct"
+                bilan[issue].append(infos.st_size)
+                if issue != "garde":
+                    faits.add(chemin)
+                # le détail seulement si ce n'est pas ce qui était demandé
+                detail = "" if issue == "corbeille" or not corbeille else (
+                    "\n" + t(self.langue, "suppr_" + issue))
+                self.log(("🔵 " if issue == "garde" else "✅ ") + chemin + detail)
             except OSError:
                 erreurs.append(chemin)
                 self.log(f"❌ {chemin}")
             self.progress(int(100 * i / len(chemins)))
         self.gros_fichiers = [f for f in proposes if f[1] not in faits]
-        restants = len(chemins) - len(faits) - len(erreurs)
+        gardes = len(bilan["garde"])
+        restants = len(chemins) - len(faits) - len(erreurs) - gardes
         # arrêt avant la fin : jamais présenté comme une réussite complète
         self.partiel = bool(restants or (faits and erreurs))
-        resume = t(self.langue, "corbeille_ok" if corbeille else "suppr_ok",
-                   n=len(faits), taille=taille_lisible(octets, self.langue), ko=len(erreurs))
+        if gardes == len(chemins):  # tout conservé : ni réussite ni échec
+            self.partiel, self.etat = True, (gravite.INFO, gardes)
+
+        def phrase(cle, tailles):
+            return t(self.langue, cle, n=len(tailles), ko=len(erreurs),
+                     taille=taille_lisible(sum(tailles), self.langue))
+
+        if corbeille:
+            autres = [phrase(cle, bilan[issue]) for issue, cle in (
+                ("direct", "suppr_directs"), ("inconnu", "suppr_inconnus"),
+                ("garde", "suppr_gardes")) if bilan[issue]]
+            principal = bilan["corbeille"] or erreurs or not autres
+            resume = "\n".join(([phrase("corbeille_ok", bilan["corbeille"])] if principal else [])
+                               + autres)
+        else:
+            resume = phrase("suppr_ok", bilan["direct"])
         if restants:
             resume += "\n" + t(self.langue, "suppr_arret", n=restants)
         return not erreurs and not restants, resume
@@ -1375,7 +1457,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
     def _winget(self, *options):
         code, sortie = self._executer(
             ["winget", "upgrade", *options, "--accept-source-agreements"],
-            "utf-8", limite=20000)
+            "utf-8", limite=20000, avancee=False)
         # retire les animations de progression de winget
         lignes = [l for l in sortie.splitlines()
                   if len(l) > 1 and "█" not in l and "▒" not in l]
