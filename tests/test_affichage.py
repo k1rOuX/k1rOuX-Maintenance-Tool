@@ -17,8 +17,9 @@ sys.path.insert(0, RACINE)
 
 import PyQt5
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
-from PyQt5.QtGui import QFont, QHelpEvent, QMouseEvent, QTextCursor, QTouchDevice
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, Qt
+from PyQt5.QtGui import (
+    QFont, QHelpEvent, QMouseEvent, QTextCursor, QTouchDevice, QWheelEvent)
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QDialog, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QScroller,
@@ -138,6 +139,97 @@ class FenetrePrincipale(unittest.TestCase):
             self.assertFalse(self.ouvrir().taille_retrouvee)
         with mock.patch.object(affichage, "echelle", return_value=1.0):
             self.assertTrue(self.ouvrir().taille_retrouvee)
+
+
+class TailleDuJournal(unittest.TestCase):
+    """A− et A+, dans un coin du journal : la même taille que Ctrl + molette."""
+    setUp, ouvrir = FenetrePrincipale.setUp, FenetrePrincipale.ouvrir
+
+    def montrer(self, langue="fr", lignes=200):
+        self.reglages.setValue("langue", langue)
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(main.orienter, "fr")
+        main.orienter(langue)
+        fenetre = self.ouvrir()
+        fenetre.setAttribute(Qt.WA_DontShowOnScreen)
+        fenetre.show()
+        fenetre.journal.setPlainText("\n".join(f"ligne {n}" for n in range(lignes)))
+        application.processEvents()
+        return fenetre
+
+    def taille(self, fenetre):
+        gardee = int(self.reglages.value("taille_journal", 10))
+        self.assertEqual(fenetre.journal.font().pointSize(), gardee)
+        return gardee
+
+    def test_taille_gardee_et_limites(self):
+        fenetre = self.montrer(lignes=1)
+        moins, plus = fenetre.zoom
+        self.assertEqual(self.taille(fenetre), 10)  # au premier lancement
+        plus.click()
+        self.assertEqual(self.taille(fenetre), 11)
+        self.assertEqual(self.taille(self.ouvrir()), 11)  # au lancement suivant
+        self.assertFalse(plus.focusPolicy() & Qt.ClickFocus)  # Ctrl+C marche encore après un clic
+        for bouton, autre, limite in ((plus, moins, 24), (moins, plus, 8)):
+            for _ in range(20):
+                bouton.click()
+            self.assertEqual(self.taille(fenetre), limite)
+            self.assertEqual((bouton.isEnabled(), autre.isEnabled()), (False, True))
+        self.reglages.setValue("taille_journal", 24)  # réglages importés
+        fenetre.appliquer_reglages()
+        self.assertEqual((moins.isEnabled(), plus.isEnabled()), (True, False))
+
+    def test_molette(self):
+        fenetre = self.montrer()
+        journal, barre = fenetre.journal, fenetre.journal.verticalScrollBar()
+
+        def tourner(zone, touche):
+            centre = zone.rect().center()
+            evenement = QWheelEvent(
+                QPointF(centre), QPointF(zone.mapToGlobal(centre)), QPoint(), QPoint(0, -120),
+                Qt.NoButton, touche, Qt.NoScrollPhase, False)
+            QApplication.sendEvent(zone, evenement)
+            return evenement.isAccepted()
+
+        # refusée par les boutons, la molette passe à la bande qui les porte
+        self.assertFalse(tourner(fenetre.zoom[0], Qt.NoModifier))
+        for zone in (journal.viewport(), journal.coin):
+            with self.subTest(zone.objectName()):
+                barre.setValue(0)
+                avant = self.taille(fenetre)
+                tourner(zone, Qt.NoModifier)
+                self.assertGreater(barre.value(), 0)
+                self.assertEqual(self.taille(fenetre), avant)
+                fenetre.zoom[1].click()
+                tourner(zone, Qt.ControlModifier)
+                self.assertEqual(self.taille(fenetre), avant)
+
+    def test_rien_n_est_cache(self):
+        for langue in ("fr", "ar"):
+            for lignes in (1, 200):  # sans, puis avec la barre de défilement
+                with self.subTest(langue, lignes=lignes):
+                    fenetre = self.montrer(langue, lignes)
+                    for taille in (fenetre.minimumSize(), fenetre.minimumSize() * 1.3):
+                        fenetre.resize(taille)
+                        application.processEvents()
+                        journal = fenetre.journal
+                        coin, texte = journal.coin.geometry(), journal.viewport().geometry()
+                        barre = journal.verticalScrollBar()
+                        self.assertEqual(barre.isVisible(), lignes == 200)
+                        self.assertFalse(coin.intersects(texte))
+                        if barre.isVisible():
+                            self.assertFalse(coin.intersects(QRect(
+                                barre.mapTo(journal, QPoint()), barre.size())))
+                        self.assertTrue(journal.rect().contains(coin))
+                        # en bas à droite ; à gauche en arabe, où le texte commence à droite
+                        self.assertEqual(coin.top(), texte.bottom() + 1)
+                        if langue == "ar":
+                            self.assertEqual(coin.left(), texte.left())
+                        else:
+                            self.assertEqual(coin.right(), texte.right())
+                    barre.setValue(barre.maximum())
+                    journal.moveCursor(QTextCursor.End)
+                    self.assertTrue(journal.viewport().rect().contains(journal.cursorRect()))
 
 
 class FenetresAColonnes(unittest.TestCase):
@@ -624,7 +716,8 @@ class DefilementAuDoigt(unittest.TestCase):
             self.souris(QEvent.MouseButtonRelease, points[-1])
 
     def glisser(self, ordre="apres"):
-        self.geste([QPoint(60, 300 - 12 * pas) for pas in range(16)], ordre)
+        depart = min(300, self.vue.height() - 10)
+        self.geste([QPoint(60, depart - 12 * pas) for pas in range(16)], ordre)
 
     def test_glisser_fait_defiler_sans_rien_cocher(self):
         for ordre in self.ORDRES:
@@ -707,6 +800,26 @@ class DefilementAuDoigt(unittest.TestCase):
                 self.glisser(ordre)
                 self.assertGreater(self.barre.value(), 50)
                 self.assertFalse(texte.textCursor().hasSelection())
+
+    def test_boutons_du_journal(self):
+        for ordre in self.ORDRES:
+            with self.subTest(ordre):
+                clics, texte, bouton = [], affichage.Journal(), QPushButton("A+")
+                bouton.setMinimumSize(40, 34)
+                bouton.clicked.connect(lambda: clics.append(1))
+                texte.garnir_coin([bouton])
+                texte.setPlainText("\n".join(f"ligne {n}" for n in range(200)))
+                self.ouvrir(texte)
+                self.glisser(ordre)  # dans le texte
+                self.assertGreater(self.barre.value(), 50)
+                self.assertEqual(clics, [])
+                self.vue = texte.coin
+                centre = bouton.geometry().center()
+                self.geste([centre], ordre)
+                self.assertEqual(clics, [1])
+                # parti du bouton, le doigt remonte dans le texte
+                self.geste([centre - QPoint(0, 12 * pas) for pas in range(16)], ordre)
+                self.assertEqual(clics, [1])
 
     def test_la_souris_ne_change_pas(self):
         liste = self.liste()

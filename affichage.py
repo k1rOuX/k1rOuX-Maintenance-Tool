@@ -7,8 +7,9 @@ from PyQt5.QtGui import (
     QFont, QFontDatabase, QGuiApplication, QIcon, QMouseEvent, QPainter, QPixmap, QTextCharFormat,
     QTextCursor, QTextDocument, QTextDocumentFragment, QTextFormat)
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QListWidget, QMenu, QScroller, QScrollerProperties, QStyle,
-    QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit, QToolTip)
+    QAbstractItemView, QApplication, QHBoxLayout, QListWidget, QMenu, QScroller,
+    QScrollerProperties, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit, QToolTip,
+    QWidget)
 
 
 def suivre_echelle():
@@ -278,10 +279,34 @@ class Journal(QTextEdit):
 
     def __init__(self):
         super().__init__()
+        self.coin, self.a_gauche = None, False
         defiler_au_doigt(self)
+
+    def garnir_coin(self, boutons):
+        """Boutons dans le coin du bas, sur une bande réservée : ils ne cachent aucun texte."""
+        self.coin = QWidget(self)
+        self.coin.setObjectName("bande")
+        ligne = QHBoxLayout(self.coin)
+        ligne.setContentsMargins(4, 4, 4, 4)
+        ligne.setSpacing(2)
+        for bouton in boutons:
+            ligne.addWidget(bouton)
+        self.placer_coin()
+
+    def placer_coin(self, a_gauche=None):
+        """À droite, ou à gauche en arabe, où le texte commence à droite."""
+        if self.coin is None:
+            return
+        self.a_gauche = self.a_gauche if a_gauche is None else a_gauche
+        self.coin.adjustSize()
+        self.setViewportMargins(0, 0, 0, self.coin.height())
+        zone = self.viewport().geometry()
+        x = zone.left() if self.a_gauche else zone.right() + 1 - self.coin.width()
+        self.coin.move(x, zone.bottom() + 1)
 
     def resizeEvent(self, evenement):
         super().resizeEvent(evenement)
+        self.placer_coin()
         if evenement.size().width() != evenement.oldSize().width():
             self.abreger_chemins()
 

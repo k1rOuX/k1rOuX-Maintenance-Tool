@@ -496,6 +496,7 @@ def couleur_annonce(theme, fond):
     return max(("#ffb300", "#c62828"), key=lambda couleur: perso.contraste(couleur, fond))
 
 
+TAILLES = 8, 24  # la plus petite et la plus grande taille du texte du journal
 TEINTE = 0.1  # fond des consignes : plus forte, elle gêne la lecture dans le thème « Sépia »
 
 
@@ -592,6 +593,8 @@ def appliquer_theme(theme):
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
         f"QPushButton#groupe:hover {{ color:{texte}; }}"
         "QPushButton#reglages { font-size:12pt; padding:0 12px; }"  # comme les autres icônes
+        "QWidget#bande { background:transparent; }"
+        "QPushButton#zoom { padding:0; min-width:38px; min-height:32px; font-size:10pt; }"
         "QPushButton#etapes { background:transparent; border:none; padding:0; }"
         "QListWidget::indicator, QTreeWidget::indicator, QCheckBox::indicator"
         f" {{ width:14px; height:14px; border:1px solid {discret};"
@@ -1010,6 +1013,12 @@ class MainWindow(QMainWindow):
         self.journal.setReadOnly(True)
         self.journal.setLayoutDirection(Qt.LeftToRight)  # chemins et commandes
         self.journal.setFont(QFont("Consolas", 11))
+        self.zoom = QPushButton("A−\u200e"), QPushButton("A+\u200e")  # même sens en arabe
+        for bouton, cran in zip(self.zoom, (-1, 1)):
+            bouton.setObjectName("zoom")
+            bouton.setFocusPolicy(Qt.TabFocus)  # un clic laisse le clavier au journal
+            bouton.clicked.connect(lambda _, c=cran: self.zoomer(c))
+        self.journal.garnir_coin(self.zoom)
         principal.addWidget(self.journal, 1)
 
         self.reparer, self.maj = QPushButton(), QPushButton()
@@ -1089,8 +1098,10 @@ class MainWindow(QMainWindow):
         self.taches = self.bouton_taches = None
         self.creer_menu()
         taille = int(preferences().value("taille_journal", 10))
-        self.journal.setFont(QFont("Consolas", max(8, min(taille, 24))))
-        self.journal.viewport().installEventFilter(self)  # Ctrl + molette
+        self.journal.setFont(QFont("Consolas", max(TAILLES[0], min(taille, TAILLES[1]))))
+        self.griser_zoom()
+        for zone in (self.journal.viewport(), self.journal.coin):
+            zone.installEventFilter(self)  # Ctrl + molette
         self.traduire()
 
     def signaler(self, titre, texte):
@@ -1223,8 +1234,9 @@ class MainWindow(QMainWindow):
             for cle in cles:
                 self.tuiles[cle].setVisible(lu(f"replie/{groupe}", "non") != "oui")
         police = self.journal.font()
-        police.setPointSize(max(8, min(int(lu("taille_journal", 10)), 24)))
+        police.setPointSize(max(TAILLES[0], min(int(lu("taille_journal", 10)), TAILLES[1])))
         self.journal.setFont(police)
+        self.griser_zoom()
         perso.charger(preferences(), THEMES, COULEURS_JOURNAL)
         theme = lu("theme", "clair")
         self.actions_theme[theme].setChecked(True)
@@ -1327,6 +1339,10 @@ class MainWindow(QMainWindow):
         self.compter_etapes()
         self.enregistrer.setText(t(self.langue, "enregistrer"))
         self.effacer.setText(t(self.langue, "effacer"))
+        self.journal.placer_coin(a_gauche=self.langue == "ar")
+        for bouton, cle in zip(self.zoom, ("journal_moins", "journal_plus")):
+            bouton.setToolTip(t(self.langue, cle))
+            bouton.setAccessibleName(t(self.langue, cle))
         self.actualiser_bandeau()
         self.bouton_rapport.setText(t(self.langue, "rapport_html"))
         self.action_demarrage.setText(t(self.langue, "analyse_demarrage"))
@@ -1353,16 +1369,14 @@ class MainWindow(QMainWindow):
         self.choix_etapes.definir(self.langue, cochees, len(self.actions_etapes))
 
     def eventFilter(self, objet, event):
+        if objet is self.journal.coin and event.type() == QEvent.Wheel:
+            # la molette agit aussi au-dessus de A− et A+
+            return QApplication.sendEvent(self.journal.viewport(), event)
         if (objet is self.journal.viewport() and event.type() == QEvent.Wheel
                 and event.modifiers() & Qt.ControlModifier):
             cran = event.angleDelta().y()
             if cran:
-                police = self.journal.font()
-                taille = max(8, min(police.pointSize() + (1 if cran > 0 else -1), 24))
-                police.setPointSize(taille)
-                self.journal.setFont(police)
-                self.realigner()
-                preferences().setValue("taille_journal", taille)
+                self.zoomer(1 if cran > 0 else -1)
             return True
         # coche la case sans laisser le clic refermer le menu
         if objet is self.menu_etapes and event.type() == QEvent.MouseButtonRelease:
@@ -1371,6 +1385,20 @@ class MainWindow(QMainWindow):
                 action.trigger()
                 return True
         return super().eventFilter(objet, event)
+
+    def zoomer(self, cran):
+        """Taille du texte du journal, gardée pour le prochain lancement."""
+        police = self.journal.font()
+        taille = max(TAILLES[0], min(police.pointSize() + cran, TAILLES[1]))
+        police.setPointSize(taille)
+        self.journal.setFont(police)
+        self.realigner()
+        preferences().setValue("taille_journal", taille)
+        self.griser_zoom()
+
+    def griser_zoom(self):
+        for bouton, limite in zip(self.zoom, TAILLES):
+            bouton.setEnabled(self.journal.font().pointSize() != limite)
 
     def actualiser_bandeau(self):
         """Pastilles, dernière maintenance et redémarrage en attente."""

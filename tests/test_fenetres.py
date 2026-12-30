@@ -11,7 +11,7 @@ if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt5.QtCore import QSettings, Qt
+from PyQt5.QtCore import QPoint, QSettings, Qt
 from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
@@ -1397,12 +1397,12 @@ class HistoriqueDesPerformances(unittest.TestCase):
             self.addCleanup(remplacement.stop)
         self.addCleanup(main.orienter, "fr")
 
-    def ajouter(self, jour, **valeurs):
+    def ajouter(self, jour, heure=12, **valeurs):
         debits = {"cpu": 1400, "ram": 41000, "seq": 5000, "alea": 1800}
         details = {c: v for c, v in valeurs.items() if c not in debits}
         debits.update({c: v for c, v in valeurs.items() if c in debits})
-        date = datetime(2026, 6, 1, 12).timestamp() + jour * 86400
-        historique.ajouter(os.path.join(self.dossier, f"{jour}.xml"),
+        date = datetime(2026, 6, 1, heure).timestamp() + jour * 86400
+        historique.ajouter(os.path.join(self.dossier, f"{jour}_{heure}.xml"),
                            historique.mesure(date, debits, self.MATERIEL, "app", **details))
 
     def remplir(self):
@@ -1489,6 +1489,145 @@ class HistoriqueDesPerformances(unittest.TestCase):
                              ["06/07", "05/07", "04/07", "01/06"])
         self.assertIn("5\u00a0000 Mo/s", dialogue.reference[1].text())
 
+    def plan(self, dialogue):
+        """(jours montrés, nombre de points, jour choisi) de la courbe agrandie."""
+        debut, fin = dialogue.plan
+        self.assertEqual(dialogue.grande.points, dialogue.vus[debut:fin])
+        self.assertEqual(dialogue.grande.selection, dialogue.rang - debut)
+        return dialogue.dates_du_plan.text(), fin - debut, dialogue.titre_mesure.text()
+
+    def test_periode_de_la_courbe_agrandie(self):
+        for jour in range(0, 90, 9):
+            self.ajouter(jour, libre=50, temp=40 + jour % 7, limite=84)
+        dialogue = self.ouvrir()
+        dialogue.agrandir("seq")
+        moins, plus = dialogue.zoom
+        self.assertEqual(self.plan(dialogue),
+                         ("01/06/2026 – 21/08/2026", 10, "Mesure du 21/08/2026"))
+        self.assertEqual((moins.isEnabled(), plus.isEnabled()), (False, True))
+        echelle = dialogue.grande.maximum
+        plus.click()  # les plus récentes : la dernière est choisie
+        self.assertEqual(self.plan(dialogue)[:2], ("16/07/2026 – 21/08/2026", 5))
+        for _ in range(5):  # la période suit la mesure choisie
+            dialogue.navigation[0].click()
+        self.assertEqual(self.plan(dialogue),
+                         ("07/07/2026 – 12/08/2026", 5, "Mesure du 07/07/2026"))
+        for _, bande in dialogue.bandes.values():
+            self.assertEqual(bande.points, dialogue.grande.points)
+        plus.click()
+        self.assertEqual(self.plan(dialogue),
+                         ("19/06/2026 – 16/07/2026", 4, "Mesure du 07/07/2026"))
+        self.assertEqual((moins.isEnabled(), plus.isEnabled()), (True, False))
+        self.assertEqual(dialogue.grande.maximum, echelle)
+        # un clic sur un point choisit bien celui-ci, pas son rang dans toute la durée
+        QTest.mouseClick(dialogue.grande, Qt.LeftButton, Qt.NoModifier, QPoint(
+            round(dialogue.grande.x(3)), 30))
+        self.assertEqual(self.plan(dialogue)[2], "Mesure du 16/07/2026")
+        moins.click()
+        moins.click()
+        self.assertEqual(self.plan(dialogue),
+                         ("01/06/2026 – 21/08/2026", 10, "Mesure du 16/07/2026"))
+        self.assertFalse(moins.isEnabled())
+
+    def test_fleches_du_clavier(self):
+        """Le bouton « Fermer », qui a le clavier à l'ouverture, prenait les flèches pour lui."""
+        self.remplir()
+        for langue, vers_le_passe in (("fr", Qt.Key_Left), ("ar", Qt.Key_Right)):
+            dialogue = self.ouvrir(langue)
+            dialogue.agrandir("seq")
+            for bouton in (dialogue.boutons["fermer"], dialogue.navigation[0], dialogue.zoom[1]):
+                dialogue.choisir(4)
+                QTest.keyClick(bouton, vers_le_passe)
+                self.assertEqual(dialogue.rang, 3)
+            QTest.mouseClick(dialogue.zoom[1], Qt.LeftButton)  # ne prend pas le clavier
+            self.assertIsNot(dialogue.focusWidget(), dialogue.zoom[1])
+
+    def test_peu_de_mesures_sans_reglage(self):
+        """− et + à partir de cinq points, et la case si un jour a plusieurs mesures."""
+        def reglages():
+            dialogue = self.ouvrir()
+            dialogue.agrandir("cpu")
+            return [e.isVisible() for e in (*dialogue.zoom, dialogue.dates_du_plan, dialogue.chaque)]
+
+        for jour in range(4):
+            self.ajouter(jour)
+        self.assertEqual(reglages(), [False, False, False, False])
+        self.ajouter(3, heure=15)
+        self.assertEqual(reglages(), [False, False, False, True])
+        self.ajouter(4)
+        self.assertEqual(reglages(), [True, True, True, True])
+
+    def test_chaque_mesure_sans_changer_la_conclusion(self):
+        for jour in range(3):
+            self.ajouter(jour)
+        self.ajouter(60, heure=9, seq=3000)  # une seule mesure basse, le jour reste bon
+        self.ajouter(60, heure=10, seq=4900)
+        self.ajouter(60, heure=11, seq=4950)
+        self.ajouter(90, heure=9, seq=5000, mode="economie")  # pas comparée
+        self.ajouter(90, heure=10, seq=3600)
+        self.ajouter(90, heure=11, seq=3700)
+        dialogue = self.ouvrir()
+
+        def textes():
+            return [dialogue.conclusion.itemAt(i).widget().text()
+                    for i in range(dialogue.conclusion.count())] + [dialogue.reference[1].text()]
+
+        dialogue.agrandir("seq")
+        self.assertFalse(dialogue.chaque.isChecked())  # médiane par défaut
+        self.assertEqual(len(dialogue.grande.points), 5)
+        self.assertEqual(dialogue.grande.basses, [False] * 4 + [True])
+        self.assertIn("🟠", textes()[0])
+        avant, reference = textes(), dialogue.grande.periodes[0][2]
+        dialogue.chaque.click()
+        self.assertEqual(textes(), avant)
+        self.assertEqual(dialogue.grande.valeurs,
+                         [5000] * 3 + [3000, 4900, 4950, 5000, 3600, 3700])
+        self.assertEqual(dialogue.grande.periodes, [(0, 9, reference)])
+        # en orange, les mêmes jours qu'avec la médiane
+        self.assertEqual(dialogue.grande.basses, [False] * 6 + [True] * 3)
+        self.assertEqual([p.a_part for p in dialogue.grande.points], [i == 6 for i in range(9)])
+        self.assertEqual(dialogue.titre_mesure.text(), "Mesure du 30/08/2026 11:00")
+        self.assertEqual(dialogue.champs["vitesse"][1].text(), "3\u00a0700 Mo/s")
+        self.assertEqual(dialogue.champs["ecart"][1].text(), "−26\u00a0%")
+        for _ in range(2):
+            dialogue.navigation[0].click()
+        self.assertEqual(dialogue.champs["ecart"][1].text(), "Non comparée")
+        for _ in range(3):
+            dialogue.navigation[0].click()
+        self.assertEqual(dialogue.titre_mesure.text(), "Mesure du 31/07/2026 09:00")
+        self.assertEqual(dialogue.champs["ecart"][1].text(), "−40\u00a0%")
+        dialogue.chaque.click()  # même jour choisi
+        self.assertEqual(dialogue.titre_mesure.text(), "Mesure du 31/07/2026")
+        self.assertEqual(textes(), avant)
+        self.assertFalse(self.ouvrir().chaque.isChecked())  # et de nouveau à l'ouverture
+
+    def test_meme_periode_en_montrant_chaque_mesure(self):
+        for jour in range(0, 100, 10):
+            for heure in (9, 10, 11):
+                self.ajouter(jour, heure=heure)
+        dialogue = self.ouvrir()
+        dialogue.agrandir("cpu")
+        dialogue.zoom[1].click()
+        self.assertEqual(self.plan(dialogue)[:2], ("21/07/2026 – 30/08/2026", 5))
+        dialogue.chaque.click()
+        self.assertEqual(self.plan(dialogue)[:2], ("21/07/2026 – 30/08/2026", 15))
+        self.assertEqual([texte for _, texte in reversed(dialogue.grande.reperes())],
+                         ["21/07", "31/07", "10/08", "20/08", "30/08"])  # une date par jour
+        for _ in range(2):
+            dialogue.zoom[1].click()
+        self.assertEqual(self.plan(dialogue)[:2], ("20/08/2026 – 30/08/2026", 4))
+        dialogue.chaque.click()  # deux jours seulement : la période s'élargit
+        self.assertEqual(self.plan(dialogue)[1], 4)
+        for heure in (12, 13, 14):  # toutes les mesures montrées datent du même jour
+            self.ajouter(90, heure=heure)
+        dialogue = self.ouvrir()
+        dialogue.agrandir("cpu")
+        dialogue.chaque.click()
+        for _ in range(4):
+            dialogue.zoom[1].click()
+        self.assertEqual(self.plan(dialogue)[:2], ("30/08/2026", 4))
+        self.assertEqual(dialogue.grande.reperes()[0][1], "14:00")
+
     def test_places_selon_le_temps(self):
         jour = 86400
         self.assertEqual(courbes.repartir([5], 300, 40), [150])
@@ -1561,11 +1700,13 @@ class HistoriqueDesPerformances(unittest.TestCase):
 
     def test_textes_entiers_dans_les_12_langues(self):
         self.remplir()
+        self.ajouter(160, heure=15)  # la case « Montrer chaque mesure » se voit
         for langue in main.LANGUES:
             dialogue = self.ouvrir(langue)
             for page in range(3):
                 if page == 1:
                     dialogue.agrandir("seq")
+                    dialogue.chaque.click()
                 else:
                     dialogue.aller(page)
                 application.processEvents()
@@ -1574,8 +1715,9 @@ class HistoriqueDesPerformances(unittest.TestCase):
                         self.assertGreaterEqual(b.width(), b.sizeHint().width(), (langue, b.text()))
                         zone = b.rect().translated(b.mapTo(dialogue, b.rect().topLeft()))
                         self.assertTrue(dialogue.rect().contains(zone), (langue, b.text()))
-                for texte in dialogue.findChildren(QLabel):
-                    if texte.isVisible() and texte.text() and not texte.wordWrap():
+                for texte in (*dialogue.findChildren(QLabel), dialogue.chaque):
+                    if texte.isVisible() and texte.text() and (
+                            texte is dialogue.chaque or not texte.wordWrap()):
                         self.assertGreaterEqual(texte.width(), texte.sizeHint().width(),
                                                 (langue, texte.text()))
 
