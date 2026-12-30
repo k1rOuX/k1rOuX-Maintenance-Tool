@@ -23,6 +23,7 @@ import unicodedata
 from xml.etree import ElementTree
 
 from diagnostic import DELAI_LECTURE, Diagnostic, dossiers_temp, est_ancien
+import erreurs as journal_erreurs
 from erreurs import SansReponse, noter, phrase_utile
 from langues import par_phrases, t, lisible, nombre
 import historique
@@ -1312,6 +1313,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
                    else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
             lignes = [par_phrases(t(self.langue, "dns_change_ok", nom=nom))]
+            if not self.dns_restaurable and not avis:  # sinon le bouton manque sans raison visible
+                lignes.append("🔵 " + t(self.langue, "dns_origine"))
             if config["fixe6"] and not config["v6"] and choix != "auto":
                 lignes.append(par_phrases(t(self.langue, "dns_v6_inactif")))
             return True, "\n".join(lignes + self._dns_en_place(resolu) + avis)
@@ -1444,8 +1447,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                 detail = "" if issue == "corbeille" or not corbeille else (
                     "\n" + t(self.langue, "suppr_" + issue))
                 self.log(("🔵 " if issue == "garde" else "✅ ") + chemin + detail)
-            except OSError:
-                erreurs.append(chemin)
+            except OSError as erreur:
+                erreurs.append((chemin, erreur))
                 self.log(f"❌ {chemin}")
             self.progress(int(100 * i / len(chemins)))
         self.gros_fichiers = [f for f in proposes if f[1] not in faits]
@@ -1457,21 +1460,38 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             self.partiel, self.etat = True, (gravite.INFO, gardes)
 
         def phrase(cle, tailles):
-            return t(self.langue, cle, n=len(tailles), ko=len(erreurs),
+            return t(self.langue, cle, n=len(tailles),
                      taille=taille_lisible(sum(tailles), self.langue))
 
         if corbeille:
             autres = [phrase(cle, bilan[issue]) for issue, cle in (
                 ("direct", "suppr_directs"), ("inconnu", "suppr_inconnus"),
                 ("garde", "suppr_gardes")) if bilan[issue]]
-            principal = bilan["corbeille"] or erreurs or not autres
-            resume = "\n".join(([phrase("corbeille_ok", bilan["corbeille"])] if principal else [])
-                               + autres)
+            lignes = ([phrase("corbeille_ok", bilan["corbeille"])] if bilan["corbeille"] else []
+                      ) + autres
         else:
-            resume = phrase("suppr_ok", bilan["direct"])
+            lignes = [phrase("suppr_ok", bilan["direct"])] if faits else []
+        lignes = lignes or [t(self.langue, "suppr_aucun")]
+        lignes += self._echecs_fichiers(erreurs)
         if restants:
-            resume += "\n" + t(self.langue, "suppr_arret", n=restants)
-        return not erreurs and not restants, resume
+            lignes.append(t(self.langue, "suppr_arret", n=restants))
+        return not erreurs and not restants, "\n".join(lignes)
+
+    def _echecs_fichiers(self, echecs):
+        """Fichiers non supprimés : cause reconnue à son code, une ligne de Windows au plus,
+        un conseil. Leurs noms sont déjà dans le journal."""
+        if not echecs:
+            return []
+        refus = [e for _, e in echecs if journal_erreurs.cause(e) == "refus"]
+        autres = [e for _, e in echecs if e not in refus]
+        lignes = [f"❌ {t(self.langue, cle, n=len(liste))}" for cle, liste in (
+            ("echec_refus", refus), ("echec_autre", autres)) if liste]
+        # sans code, le texte vient de l'application, pas de Windows
+        message = next((e.strerror for e in autres if e.errno and e.strerror), "")
+        if message:
+            lignes.append(t(self.langue, "message_windows", texte=phrase_utile(message)))
+        self.rapport = journal_erreurs.rapport(t(self.langue, "titre_delete"), echecs)
+        return lignes + ["💡 " + t(self.langue, "conseil_fichier"), t(self.langue, "rapport")]
 
     def _winget(self, *options):
         code, sortie = self._executer(

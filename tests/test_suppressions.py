@@ -63,7 +63,10 @@ class GrosFichiers(Base):
         choisi = creer(self.dossier, "choisi.bin")
         autre = creer(self.dossier, "autre.bin")
         self.coeur.selection = ([choisi], False, [(7, choisi), (7, autre)])
-        self.assertTrue(self.coeur.delete_files()[0])
+        succes, resume = self.coeur.delete_files()
+        self.assertTrue(succes)
+        # définitif : le journal le dit, et ne parle pas d'échecs quand il n'y en a pas
+        self.assertEqual(resume, "1 fichier(s) supprimé(s) définitivement, 0,0 Mo libérés.")
         self.assertFalse(os.path.exists(choisi))
         self.assertTrue(os.path.exists(autre))
 
@@ -80,8 +83,31 @@ class GrosFichiers(Base):
         fichier = creer(self.dossier, "a.bin")
         self.coeur.selection = ([fichier], False, [(7, fichier)])
         with mock.patch.object(core, "supprimable", return_value=False):
-            self.assertFalse(self.coeur.delete_files()[0])
+            succes, resume = self.coeur.delete_files()
+        self.assertFalse(succes)
+        self.assertEqual(resume.splitlines(), [
+            "Aucun fichier supprimé.", "❌ Non fait : 1", "💡 " + langues.t("fr", "conseil_fichier"),
+            langues.t("fr", "rapport")])  # refusé par l'application : pas de « message de Windows »
         self.assertTrue(os.path.exists(fichier))
+
+
+    def test_cause_de_l_echec_et_conseil(self):
+        """Court dans le journal ; le détail technique va dans le journal enregistré."""
+        occupe = OSError(32, "Le fichier est utilisé par un autre processus")
+        refus = PermissionError(13, "Accès refusé")
+        fichiers = [creer(self.dossier, n) for n in ("a.bin", "b.bin")]
+        for langue in ("fr", "en", *langues.AUTRES):
+            self.coeur.langue = langue
+            self.coeur.selection = (fichiers, False, [(7, f) for f in fichiers])
+            with mock.patch.object(suppression, "effacer", side_effect=[occupe, refus]):
+                lignes = self.coeur.delete_files()[1].splitlines()
+            self.assertEqual(lignes, [
+                langues.t(langue, "suppr_aucun"), "❌ " + langues.t(langue, "echec_refus", n=1),
+                "❌ " + langues.t(langue, "echec_autre", n=1),
+                langues.t(langue, "message_windows", texte=occupe.strerror),
+                "💡 " + langues.t(langue, "conseil_fichier"), langues.t(langue, "rapport")])
+            for attendu in (*fichiers, "Accès refusé"):
+                self.assertIn(attendu, self.coeur.rapport)
 
 
 def fiche(chemin, taille, version=2):
@@ -116,6 +142,7 @@ class IssueDeLaCorbeille(Base):
         self.assertEqual((icone, self.restants), ("✅", 0))
         self.assertIn("1 fichier(s) envoyé(s) à la corbeille", resume)
         self.assertNotIn("définitivement", journal + resume)
+        self.assertNotIn("❌", resume)
 
         icone, journal, resume = self.supprimer(["direct"])
         self.assertEqual((icone, self.restants), ("✅", 0))
@@ -126,13 +153,14 @@ class IssueDeLaCorbeille(Base):
         icone, journal, resume = self.supprimer(["garde"])  # « Non » à la question de Windows
         self.assertEqual((icone, self.restants), ("🔵", 1))
         self.assertIn("🔵 ", journal)
-        self.assertNotIn("échec", resume)
+        self.assertNotIn("❌", resume)
 
         icone, _, resume = self.supprimer(["corbeille", "direct", "garde", "inconnu", "echec"])
         self.assertEqual((icone, self.restants), ("⚠️", 2))
-        self.assertEqual(len(resume.splitlines()), 4)
-        self.assertIn("1 échec(s)", resume)
-        self.assertEqual(self.supprimer(["echec"])[0], "❌")
+        self.assertEqual(len(resume.splitlines()), 7)
+        self.assertIn("❌ Non fait : 1", resume.splitlines())
+        icone, _, resume = self.supprimer(["echec"])
+        self.assertEqual((icone, resume.splitlines()[0]), ("❌", "Aucun fichier supprimé."))
 
     def test_textes_dans_chaque_langue(self):
         for langue in ("fr", "en", *langues.AUTRES):

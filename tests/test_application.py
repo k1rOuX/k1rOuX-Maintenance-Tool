@@ -2413,6 +2413,21 @@ class ChangementDNS(unittest.TestCase):
             lecture()
             self.assertFalse(self.coeur.dns_restaurable)
 
+    def test_retour_a_l_original_explique(self):
+        """Sans bouton « Restaurer mes DNS », le journal dit pourquoi, dans chaque langue."""
+        for langue in ("fr", "en", *langues.AUTRES):
+            self.coeur.langue = langue
+            texte = "🔵 " + core.t(langue, "dns_origine")
+            self.config = {"fixe4": "1.1.1.1,1.0.0.1"}  # réglage d'origine
+            for choix, restaurable in (("google", True), ("cloudflare", False)):
+                self.coeur.selection = {"id": choix, "ipv6": False}
+                succes, message = self.coeur.dns_apply()
+                self.assertTrue(succes)
+                self.assertEqual(self.coeur.dns_restaurable, restaurable)
+                self.assertEqual(texte in message.splitlines(), not restaurable, message)
+                self.config = {"fixe4": "8.8.8.8,8.8.4.4"}
+            self.assertEqual(serveurs_dns.sauvegardes(), {})
+
     def abimer(self):
         dossier = os.path.dirname(serveurs_dns.chemin_sauvegarde())
         os.makedirs(dossier, exist_ok=True)
