@@ -224,6 +224,57 @@ class ToucheEntree(unittest.TestCase):
                     main.MainWindow.choisir_mises_a_jour(self.fenetre)
         self.assertEqual(etats, [True, False, True, False, False])  # rien de coché à l'ouverture
 
+    def test_navigateur_ouvert_signale_avant_le_nettoyage(self):
+        """Sa ligne est grisée : la fenêtre dit d'emblée quoi faire, dans toutes les langues."""
+        categories = [("temp", 5, ""), ("edge", 5, "bloque_navigateur"),
+                      ("chrome", 5, "bloque_navigateur"), ("firefox", 0, "bloque_navigateur"),
+                      ("wu", 5, "bloque_reboot")]  # Firefox : ouvert, mais rien à vider
+        self.touche = Qt.Key_Return
+        for langue in ["fr", "en", *langues.AUTRES]:
+            with self.subTest(langue), mock.patch.object(self.fenetre, "langue", langue), \
+                    mock.patch.object(self.fenetre, "categories", categories):
+                textes = []
+                self.preparer = lambda d: textes.extend(e.text() for e in d.findChildren(QLabel))
+                main.MainWindow.choisir_nettoyage(self.fenetre)
+                consignes = [texte for texte in textes if texte.startswith("⚠️")]
+                noms = "Microsoft Edge", "Google Chrome"
+                self.assertEqual(consignes, ["\n".join(
+                    "⚠️ " + langues.t(langue, "fermer_navigateur", nom=nom) for nom in noms)])
+                for nom, ligne in zip(noms, consignes[0].split("\n")):
+                    self.assertIn(nom, ligne)
+        with mock.patch.object(self.fenetre, "categories", [("chrome", 5, "")]):
+            textes = []
+            main.MainWindow.choisir_nettoyage(self.fenetre)
+            self.assertFalse(any(texte.startswith("⚠️") for texte in textes))
+
+    def test_avertissements_mis_en_valeur(self):
+        self.touche = Qt.Key_Return
+        for ouvrir, reglage in ((main.MainWindow.choisir_nettoyage,
+                                 {"categories": [("chrome", 5, "bloque_navigateur")]}),
+                                (main.MainWindow.choisir_dns,
+                                 {"dns": {**self.fenetre.dns, "abime": True}}),
+                                (main.MainWindow.choisir_composants, {"langue": "fr"})):
+            noms = []
+            self.preparer = lambda d: noms.extend(e.objectName() for e in d.findChildren(QLabel)
+                                                  if e.text().startswith("⚠️"))
+            with self.subTest(ouvrir.__name__), \
+                    mock.patch.multiple(self.fenetre, create=True, **reglage):
+                ouvrir(self.fenetre)
+                self.assertEqual(noms, ["consigne"])
+
+    def test_consigne_lisible_dans_tous_les_themes(self):
+        def clarte(couleur):
+            r, v, b = (c / 3294.6 if c <= 10 else ((c / 255 + 0.055) / 1.055) ** 2.4
+                       for c in main.QColor(couleur).getRgb()[:3])
+            return 0.2126 * r + 0.7152 * v + 0.0722 * b
+
+        for theme, (fond, *_) in main.THEMES.items():
+            alerte = main.COULEURS_JOURNAL[theme]["alerte"]
+            clair, sombre = sorted((clarte(alerte), clarte(main.melange(alerte, fond, main.TEINTE))),
+                                   reverse=True)
+            with self.subTest(theme):
+                self.assertGreaterEqual((clair + 0.05) / (sombre + 0.05), 4.5)
+
     def test_dns_d_origine_abimes_signales(self):
         for abime in (False, True):
             with mock.patch.dict(self.fenetre.dns, abime=abime):

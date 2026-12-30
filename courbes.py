@@ -473,6 +473,7 @@ class FenetreHistorique(QDialog):
         disposition.setContentsMargins(0, 0, 0, 0)
         self.liste = QTreeWidget()
         self.liste.setRootIsDecorated(False)
+        affichage.defiler_au_doigt(self.liste)
         self.liste.setHeaderLabels(self.dire("colonnes").split("|"))
         for colonne in range(1, 8):
             self.liste.headerItem().setTextAlignment(colonne, Qt.AlignRight | Qt.AlignVCenter)

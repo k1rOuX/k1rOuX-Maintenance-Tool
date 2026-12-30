@@ -1,6 +1,9 @@
-"""Tests de l'affichage : échelle de Windows, petits écrans, listes à cocher au doigt."""
+"""Tests de l'affichage : échelle de Windows, petits écrans, listes à cocher, défilement au doigt."""
+import ctypes
+import glob
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,11 +15,14 @@ if sys.platform != "win32":
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
 
-from PyQt5.QtCore import QEvent, QPoint, QSettings, Qt
-from PyQt5.QtGui import QFont, QHelpEvent, QTextCursor
+import PyQt5
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PyQt5.QtGui import QFont, QHelpEvent, QMouseEvent, QTextCursor, QTouchDevice
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QListWidget, QListWidgetItem, QScrollArea, QStyleOptionViewItem, QWidget)
+    QApplication, QDialog, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QScroller,
+    QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 import affichage
 import core
@@ -539,6 +545,199 @@ class ListeACocher(unittest.TestCase):
                 impossible = image()
                 self.grisee.setFlags(actif)
                 self.assertNotEqual(impossible, image(), theme)
+
+
+def ecran_tactile():
+    """Écran tactile simulé, déclaré à Qt comme le fait Windows."""
+    ecran = QTouchDevice()
+    ecran.setType(QTouchDevice.TouchScreen)
+    # MouseEmulation : c'est Windows, et non Qt, qui ajoute les événements de souris
+    ecran.setCapabilities(QTouchDevice.Position | QTouchDevice.MouseEmulation)
+    if sys.platform == "win32":
+        gui = "Qt5Gui.dll"
+        nom = "?registerTouchDevice@QWindowSystemInterface@@SAXPEBVQTouchDevice@@@Z"
+    else:
+        dossier = os.path.dirname(PyQt5.__file__)
+        gui = glob.glob(os.path.join(dossier, "Qt*", "lib", "libQt5Gui.so.5"))[0]
+        nom = "_ZN22QWindowSystemInterface19registerTouchDeviceEPK12QTouchDevice"
+    getattr(ctypes.CDLL(gui), nom)(ctypes.c_void_p(sip.unwrapinstance(ecran)))
+    return ecran
+
+
+class DefilementAuDoigt(unittest.TestCase):
+    """Glisser le doigt fait défiler, et ne coche rien ni ne clique sur rien."""
+    # Windows envoie ses événements de souris avec ceux du doigt, avant, ou quand il s'est levé
+    ORDRES = "apres", "avant", "a_la_fin"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ecran = ecran_tactile()
+
+    def ouvrir(self, zone):
+        if getattr(self, "fenetre", None):
+            self.fenetre.close()
+        fenetre = QWidget()
+        self.addCleanup(fenetre.close)
+        disposition = QVBoxLayout(fenetre)
+        disposition.addWidget(zone)
+        fenetre.resize(400, 400)
+        fenetre.show()
+        QTest.qWaitForWindowExposed(fenetre)
+        QTest.qWait(20)
+        self.fenetre, self.vue, self.barre = fenetre, zone.viewport(), zone.verticalScrollBar()
+        return zone
+
+    def liste(self):
+        liste = affichage.ListeACocher()
+        for rang in range(60):
+            ligne = QListWidgetItem(f"fichier {rang}", liste)
+            ligne.setFlags(ligne.flags() | Qt.ItemIsUserCheckable)
+            ligne.setCheckState(Qt.Unchecked)
+        return self.ouvrir(liste)
+
+    def coches(self, liste):
+        return [rang for rang in range(liste.count()) if liste.item(rang).checkState()]
+
+    def souris(self, genre, point, origine=Qt.MouseEventSynthesizedBySystem):
+        ici, bouton = self.vue.mapTo(self.fenetre, point), Qt.LeftButton
+        QApplication.sendEvent(self.fenetre.windowHandle(), QMouseEvent(
+            genre, QPointF(ici), QPointF(ici), QPointF(self.vue.mapToGlobal(point)),
+            Qt.NoButton if genre == QEvent.MouseMove else bouton,
+            Qt.NoButton if genre == QEvent.MouseButtonRelease else bouton, Qt.NoModifier, origine))
+
+    def geste(self, points, ordre="apres"):
+        """Le doigt se pose, passe par ces points de la zone, puis se lève."""
+        genres = [QEvent.MouseButtonPress] + [QEvent.MouseMove] * (len(points) - 1)
+        etapes = list(zip(genres, points)) + [(QEvent.MouseButtonRelease, points[-1])]
+        for genre, point in etapes:
+            if ordre == "avant":
+                self.souris(genre, point)
+            doigt = QTest.touchEvent(self.fenetre, self.ecran)
+            {QEvent.MouseButtonPress: doigt.press, QEvent.MouseMove: doigt.move,
+             QEvent.MouseButtonRelease: doigt.release}[genre](0, point, self.vue)
+            doigt.commit()
+            if ordre == "apres":
+                self.souris(genre, point)
+            QTest.qWait(8)
+        if ordre == "a_la_fin":  # comme Windows après un appui court
+            self.souris(QEvent.MouseButtonPress, points[-1])
+            self.souris(QEvent.MouseButtonRelease, points[-1])
+
+    def glisser(self, ordre="apres"):
+        self.geste([QPoint(60, 300 - 12 * pas) for pas in range(16)], ordre)
+
+    def test_glisser_fait_defiler_sans_rien_cocher(self):
+        for ordre in self.ORDRES:
+            with self.subTest(ordre):
+                liste = self.liste()
+                self.glisser(ordre)
+                self.assertGreater(self.barre.value(), 50)
+                self.assertEqual((self.coches(liste), liste.selectedItems()), ([], []))
+
+    def test_un_appui_coche_une_seule_fois(self):
+        for ordre in self.ORDRES:
+            with self.subTest(ordre):
+                liste = self.liste()
+                self.glisser(ordre)
+                QScroller.scroller(self.vue).stop()
+                rang = liste.row(liste.itemAt(QPoint(60, 100)))
+                zone = liste.visualItemRect(liste.item(rang))
+                # le doigt bouge toujours un peu, ici jusqu'à la ligne du dessous
+                point = QPoint(60, zone.center().y() if ordre == "a_la_fin" else zone.bottom() - 1)
+                self.geste([point, point + QPoint(2, 3)], ordre)
+                self.assertEqual(self.coches(liste), [rang])
+
+    def test_arreter_le_defilement_ne_coche_rien(self):
+        for ordre in self.ORDRES:
+            with self.subTest(ordre):
+                liste = self.liste()
+                self.glisser(ordre)
+                self.assertEqual(QScroller.scroller(self.vue).state(), QScroller.Scrolling)
+                self.geste([QPoint(60, 100)], ordre)
+                self.assertEqual(self.coches(liste), [])
+
+    def test_glisser_sans_rien_a_faire_defiler(self):
+        for points in ([QPoint(60, 60 - 3 * pas) for pas in range(16)],  # vers le haut
+                       [QPoint(60 + 6 * pas, 20) for pas in range(16)]):  # de côté
+            liste = self.liste()
+            while liste.count() > 3:
+                liste.takeItem(3)
+            self.geste(points)
+            self.assertEqual((self.coches(liste), liste.selectedItems()), ([], []))
+            self.geste([QPoint(60, 10)])  # et la liste répond toujours
+            self.assertEqual(self.coches(liste), [0])
+
+    def test_fenetre_refermee_pendant_le_defilement(self):
+        self.liste()
+        self.glisser()
+        liste = self.liste()  # ferme la précédente
+        self.geste([QPoint(60, 10)])
+        self.assertEqual(self.coches(liste), [0])
+
+    def test_boutons_du_panneau(self):
+        for ordre in self.ORDRES:
+            with self.subTest(ordre):
+                clics, contenu, zone = [], QWidget(), QScrollArea()
+                colonne = QVBoxLayout(contenu)
+                for rang in range(20):
+                    bouton = QPushButton(str(rang))
+                    bouton.setMinimumHeight(40)
+                    bouton.clicked.connect(lambda _, r=rang: clics.append(r))
+                    colonne.addWidget(bouton)
+                zone.setWidgetResizable(True)
+                zone.setWidget(contenu)
+                affichage.defiler_au_doigt(zone)
+                self.ouvrir(zone)
+                self.glisser(ordre)
+                self.assertGreater(self.barre.value(), 50)
+                self.assertEqual(clics, [])
+                self.assertFalse(any(b.isDown() for b in contenu.findChildren(QPushButton)))
+                QScroller.scroller(self.vue).stop()
+                bouton = next(b for b in contenu.findChildren(QPushButton)
+                              if b.mapTo(self.vue, QPoint()).y() > 50)
+                self.geste([bouton.mapTo(self.vue, bouton.rect().center())], ordre)
+                self.assertEqual(clics, [int(bouton.text())])
+
+    def test_texte_defile_sans_se_selectionner(self):
+        for ordre in self.ORDRES:
+            with self.subTest(ordre):
+                texte = affichage.Journal()
+                texte.setPlainText("\n".join(f"ligne {n}" for n in range(200)))
+                self.ouvrir(texte)
+                self.glisser(ordre)
+                self.assertGreater(self.barre.value(), 50)
+                self.assertFalse(texte.textCursor().hasSelection())
+
+    def test_la_souris_ne_change_pas(self):
+        liste = self.liste()
+        vraie = Qt.MouseEventNotSynthesized
+        # l'appui est pris en compte tout de suite, et glisser ne fait pas défiler
+        self.souris(QEvent.MouseButtonPress, QPoint(60, 100), vraie)
+        self.assertEqual(len(liste.selectedItems()), 1)
+        self.souris(QEvent.MouseMove, QPoint(60, 60), vraie)
+        self.souris(QEvent.MouseButtonRelease, QPoint(60, 60), vraie)
+        self.assertEqual(self.barre.value(), 0)
+        texte = affichage.Journal()
+        texte.setPlainText("\n".join(f"ligne {n}" for n in range(200)))
+        self.ouvrir(texte)
+        self.souris(QEvent.MouseButtonPress, QPoint(5, 20), vraie)
+        self.souris(QEvent.MouseMove, QPoint(60, 100), vraie)
+        self.souris(QEvent.MouseButtonRelease, QPoint(60, 100), vraie)
+        self.assertTrue(texte.textCursor().hasSelection())
+
+    def test_toutes_les_zones_qui_defilent(self):
+        creation = re.compile(r"(\S+) = Q(?:ScrollArea|\w*TextEdit|TextBrowser"
+                              r"|(?:List|Tree|Table)(?:View|Widget))\(")
+        zones = 0
+        for chemin in glob.glob(os.path.join(RACINE, "*.py")):
+            with open(chemin, encoding="utf-8") as fichier:
+                code = fichier.read()
+            for nom in creation.findall(code):
+                zones += 1
+                with self.subTest(os.path.basename(chemin), zone=nom):
+                    self.assertGreaterEqual(code.count(f"defiler_au_doigt({nom})"),
+                                            code.count(f"{nom} = Q"))
+        self.assertEqual(zones, 7)  # sans les listes à cocher et le journal, déjà prévus
 
 
 class FenetreParLangue(unittest.TestCase):

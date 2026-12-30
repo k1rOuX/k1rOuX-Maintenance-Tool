@@ -505,6 +505,7 @@ class FenetreDetails(QDialog):
         disposition = QVBoxLayout(self)
         self.zone = QTextEdit()
         self.zone.setReadOnly(True)
+        affichage.defiler_au_doigt(self.zone)
         disposition.addWidget(self.zone)
         bas = QHBoxLayout()
         boutons = []
@@ -572,6 +573,7 @@ class FenetreDemarrage(QDialog):
         layout.addWidget(self.masquer)
         self.arbre = QTreeWidget()
         self.arbre.setRootIsDecorated(False)
+        affichage.defiler_au_doigt(self.arbre)
         self.arbre.setHeaderLabels(t(langue, "colonnes").split("|"))
         self.arbre.setSortingEnabled(True)
         self.arbre.itemDoubleClicked.connect(lambda *_: self.voir_details())

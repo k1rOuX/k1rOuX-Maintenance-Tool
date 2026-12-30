@@ -39,7 +39,7 @@ import reglages
 import perso
 import serveurs_dns
 import systeme
-from diagnostic import redemarrage_en_attente
+from diagnostic import NAVIGATEURS, redemarrage_en_attente
 import tableau
 import suivi_maj
 import tailles
@@ -496,9 +496,19 @@ def couleur_annonce(theme, fond):
     return max(("#ffb300", "#c62828"), key=lambda couleur: perso.contraste(couleur, fond))
 
 
+TEINTE = 0.1  # fond des consignes : plus forte, elle gêne la lecture dans le thème « Sépia »
+
+
+def melange(couleur, fond, part):
+    """Couleur posée sur le fond avec cette opacité : 0 pour le fond seul, 1 pour elle seule."""
+    paires = zip(QColor(couleur).getRgb()[:3], QColor(fond).getRgb()[:3])
+    return QColor(*(round(c * part + f * (1 - part)) for c, f in paires)).name()
+
+
 def appliquer_theme(theme):
     fond, zone, texte, discret, bord, accent, barre = THEMES.get(theme, THEMES["clair"])
     annonce = couleur_annonce(theme, fond)
+    alerte = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])["alerte"]
     # liens des textes (README) : lisibles sur le fond de chaque thème
     palette = QApplication.instance().palette()
     palette.setColor(QPalette.Link, QColor(
@@ -514,6 +524,9 @@ def appliquer_theme(theme):
         "QLabel#icone { font-size:12pt; }"
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
         "QLabel#bandeau { padding:0 14px; }"
+        # ce qu'il faut faire avant de continuer : couleur des alertes du thème, sur fond teinté
+        f"QLabel#consigne {{ color:{alerte}; background:{melange(alerte, fond, TEINTE)};"
+        f" border:1px solid {melange(alerte, fond, 0.45)}; border-radius:6px; padding:6px 8px; }}"
         # une courbe et ses chiffres, dans l'historique des performances
         f"QFrame#carte {{ background:{zone}; border:1px solid {bord}; border-radius:6px; }}"
         f"QFrame#carte[survol=true] {{ border-color:{accent}; }}"
@@ -960,6 +973,7 @@ class MainWindow(QMainWindow):
         defilement.setFrameShape(QScrollArea.NoFrame)
         defilement.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         defilement.setWidget(contenu)
+        affichage.defiler_au_doigt(defilement)
         colonne.addWidget(defilement)
         racine.addWidget(panneau)
 
@@ -1773,9 +1787,11 @@ class MainWindow(QMainWindow):
         # moins haute sur un petit écran : le reste de la fenêtre prend environ 260
         defilement.setMinimumHeight(min(320, affichage.place(self)[1] - 260))
         defilement.setWidget(pages)
+        affichage.defiler_au_doigt(defilement)
         disposition.addWidget(defilement)
         if donnees["abime"]:
             alerte = QLabel("⚠️ " + t(self.langue, "dns_abime"))
+            alerte.setObjectName("consigne")
             alerte.setWordWrap(True)
             disposition.addWidget(alerte)
         notes = ["dns_v6_inactif"] if donnees["inactif6"] else []
@@ -1820,6 +1836,7 @@ class MainWindow(QMainWindow):
         case = QCheckBox(t(self.langue, "resetbase"))  # décochée par défaut
         disposition.addWidget(case)
         alerte = QLabel("⚠️ " + t(self.langue, "avis_resetbase"))
+        alerte.setObjectName("consigne")
         alerte.setWordWrap(True)
         disposition.addWidget(alerte)
         boutons = QDialogButtonBox()
@@ -1979,9 +1996,18 @@ class MainWindow(QMainWindow):
         dialogue.setWindowTitle(t(self.langue, "op_purge"))
         affichage.dimensionner(dialogue, 700, 420)
         disposition = QVBoxLayout(dialogue)
+        # une ligne grisée ne réagit pas : dire d'emblée quoi faire
+        consignes = ["⚠️ " + t(self.langue, "fermer_navigateur", nom=NAVIGATEURS[cle][1])
+                     for cle, octets, blocage in self.categories
+                     if octets and blocage == "bloque_navigateur"]
         avis = QLabel(t(self.langue, "avis_nettoyage"))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
+        if consignes:
+            consigne = QLabel("\n".join(consignes))
+            consigne.setObjectName("consigne")
+            consigne.setWordWrap(True)
+            disposition.addWidget(consigne)
         liste = affichage.ListeACocher()
         for cle, octets, blocage in self.categories:
             texte = f"{t(self.langue, 'cat_' + cle)}    {taille_lisible(octets, self.langue)}"

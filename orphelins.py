@@ -338,6 +338,7 @@ class FenetreOrphelins(QDialog):
         layout.addWidget(self.etat)
         self.arbre = QTreeWidget()
         self.arbre.setRootIsDecorated(False)
+        affichage.defiler_au_doigt(self.arbre)
         self.arbre.setHeaderLabels(t(langue, "orph_colonnes").split("|"))
         self.arbre.itemChanged.connect(self.actualiser_boutons)
         layout.addWidget(self.arbre)

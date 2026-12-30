@@ -353,7 +353,7 @@ def choix_du_nettoyage(atelier, langue):
         fenetre.lancer(["preview"])
         attendre(lambda: vues)
 
-    atelier.dialogue(mesurer, prendre, taille=(560, 280))
+    atelier.dialogue(mesurer, prendre, taille=(560, 316))
     dessous = atelier.cadre(fenetre, active=False)
     return [cadre.superposer(dessous, vue, (415, 306)) for vue in vues]
 

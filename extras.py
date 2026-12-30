@@ -76,6 +76,7 @@ def fenetre_texte(parent, langue, titre, texte="", markdown=False, actions=()):
     affichage.dimensionner(dialogue, 800, 600)
     disposition = QVBoxLayout(dialogue)
     zone = QTextBrowser()
+    affichage.defiler_au_doigt(zone)
     zone.setOpenLinks(False)  # sinon Qt cherche la page dans la fenêtre
     zone.anchorClicked.connect(suivre_lien)
     if markdown and hasattr(zone, "setMarkdown"):  # Qt 5.14 ou plus

@@ -1,13 +1,14 @@
 """Affichage : échelle de Windows, taille des fenêtres, listes à cocher, menus et journal."""
 import re
 
-from PyQt5.QtCore import QEvent, QMimeData, QRect, QSize, Qt
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QMimeData, QObject, QRect, QSize, Qt
 from PyQt5.QtGui import (
-    QFont, QFontDatabase, QGuiApplication, QIcon, QPainter, QPixmap, QTextCharFormat, QTextCursor,
-    QTextDocument, QTextDocumentFragment, QTextFormat)
+    QFont, QFontDatabase, QGuiApplication, QIcon, QMouseEvent, QPainter, QPixmap, QTextCharFormat,
+    QTextCursor, QTextDocument, QTextDocumentFragment, QTextFormat)
 from PyQt5.QtWidgets import (
-    QApplication, QListWidget, QMenu, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit,
-    QToolTip)
+    QAbstractItemView, QApplication, QListWidget, QMenu, QScroller, QScrollerProperties, QStyle,
+    QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit, QToolTip)
 
 
 def suivre_echelle():
@@ -87,6 +88,95 @@ def dimensionner(fenetre, largeur, hauteur):
     fenetre.resize(min(largeur, disponible[0]), min(hauteur, disponible[1]))
 
 
+class Doigt(QObject):
+    """Écran tactile : glisser le doigt fait défiler et ne clique sur rien.
+
+    Windows double chaque geste du doigt par des événements de souris. Dans une zone qui défile,
+    l'appui est donc retenu jusqu'à ce que le doigt se lève : il n'est transmis que si le doigt
+    n'a ni bougé, ni fait défiler, ni arrêté un défilement en cours. La vraie souris n'est pas
+    concernée."""
+    APPUIS = QEvent.MouseButtonPress, QEvent.MouseButtonDblClick
+    SOURIS = APPUIS + (QEvent.MouseMove, QEvent.MouseButtonRelease)
+    DU_DOIGT = Qt.MouseEventSynthesizedBySystem, Qt.MouseEventSynthesizedByQt
+    ECART = 10  # pixels, à l'échelle de Windows : au-delà, le doigt a glissé
+    DEPART = 0.003  # mètres parcourus avant que le contenu suive le doigt
+
+    def __init__(self, application):
+        super().__init__(application)
+        self.glisse = False
+        self.appui = None  # l'élément touché et l'événement retenu
+        application.installEventFilter(self)
+
+    def suivre(self, zone):
+        vue = zone.viewport()
+        if isinstance(zone, QAbstractItemView):  # sinon la liste saute de ligne en ligne
+            zone.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+            zone.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        QScroller.grabGesture(vue, QScroller.TouchGesture)
+        moteur = QScroller.scroller(vue)
+        reglages = moteur.scrollerProperties()
+        for sens in (QScrollerProperties.VerticalOvershootPolicy,
+                     QScrollerProperties.HorizontalOvershootPolicy):
+            reglages.setScrollMetric(sens, QScrollerProperties.OvershootAlwaysOff)
+        reglages.setScrollMetric(QScrollerProperties.DragStartDistance, self.DEPART)
+        moteur.setScrollerProperties(reglages)
+        moteur.stateChanged.connect(self.changer)
+        vue.setProperty("au_doigt", True)
+
+    def changer(self, etat):
+        if etat in (QScroller.Dragging, QScroller.Scrolling):
+            self.glisse = True
+
+    def eventFilter(self, objet, evenement):
+        genre = evenement.type()
+        if genre == QEvent.TouchBegin and not objet.isWidgetType():  # la fenêtre, avant la zone
+            # un doigt posé pendant le défilement ne fait que l'arrêter
+            self.glisse = bool(QScroller.activeScrollers())
+        elif genre == QEvent.Hide and objet.property("au_doigt"):  # fenêtre refermée
+            QScroller.scroller(objet).stop()
+        if (genre not in self.SOURIS or evenement.source() not in self.DU_DOIGT
+                or not self.dans_une_zone(objet)):
+            return False
+        if genre in self.APPUIS:
+            self.appui = objet, self.copie(evenement)
+            return True
+        if self.appui is None:
+            return False
+        cible, appui = self.appui
+        if (evenement.globalPos() - appui.globalPos()).manhattanLength() > self.ECART:
+            self.glisse = True
+        if genre == QEvent.MouseButtonRelease:
+            self.appui = None
+            if not self.glisse:
+                # levé là où il s'est posé : entre deux lignes, un léger écart n'annule pas l'appui
+                for etape in (appui, self.copie(appui, evenement)):
+                    if not sip.isdeleted(cible):
+                        QApplication.sendEvent(cible, etape)
+        return True
+
+    @staticmethod
+    def dans_une_zone(objet):
+        while objet is not None and objet.isWidgetType():
+            if objet.property("au_doigt"):
+                return True
+            objet = objet.parent()
+        return False
+
+    @staticmethod
+    def copie(place, e=None):
+        """Même événement, d'une autre origine : il ne sera pas retenu une seconde fois."""
+        e = e or place
+        return QMouseEvent(e.type(), place.localPos(), place.windowPos(), place.screenPos(),
+                           e.button(), e.buttons(), e.modifiers(),
+                           Qt.MouseEventSynthesizedByApplication)
+
+
+def defiler_au_doigt(zone):
+    """À appeler pour chaque zone qui défile : liste, texte ou panneau."""
+    application = QApplication.instance()
+    (application.findChild(Doigt) or Doigt(application)).suivre(zone)
+
+
 class LigneACocher(QStyledItemDelegate):
     """Un appui n'importe où sur la ligne coche ou décoche, pas seulement sur la case."""
 
@@ -151,6 +241,7 @@ class ListeACocher(QListWidget):
     def __init__(self, chemins=False):
         super().__init__()
         self.setItemDelegate((LigneChemin if chemins else LigneACocher)(self))
+        defiler_au_doigt(self)
 
 
 def cale():
@@ -184,6 +275,10 @@ class Journal(QTextEdit):
     """Les chemins des listes y tiennent sur une ligne, abrégés selon la largeur.
     Le chemin entier reste dans l'info-bulle, la copie et le journal enregistré."""
     OMIS = QTextFormat.UserProperty + 1  # sur le « … » : la partie du chemin qu'il remplace
+
+    def __init__(self):
+        super().__init__()
+        defiler_au_doigt(self)
 
     def resizeEvent(self, evenement):
         super().resizeEvent(evenement)
