@@ -33,6 +33,7 @@ import systeme
 import smart
 import gravite
 import suivi_maj
+import suppression
 
 POURCENT = re.compile(r"(\d{1,3})(?:[.,]\d+)?\s*%")
 # téléchargement winget : « 9.00 MB / 83.2 MB », sans pourcentage
@@ -689,9 +690,9 @@ class CoreMaintenance(Diagnostic):
                         continue
                     self._vider(entree.path, limite, compte)
                     if est_ancien(infos, limite) and not os.listdir(entree.path):
-                        os.rmdir(entree.path)
+                        suppression.effacer(entree.path, dossier=True)
                 elif est_ancien(infos, limite):
-                    os.remove(entree.path)
+                    suppression.effacer(entree.path)
                     compte["supprimes"] += 1
                     compte["octets"] += infos.st_size
             except OSError:
@@ -1353,7 +1354,7 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                 if (not supprimable(chemin) or not stat.S_ISREG(infos.st_mode)
                         or getattr(infos, "st_file_attributes", 0) & REPARSE_POINT):
                     raise OSError("protégé")
-                vers_corbeille(chemin) if corbeille else os.remove(chemin)
+                vers_corbeille(chemin) if corbeille else suppression.effacer(chemin)
                 faits.add(chemin)
                 octets += infos.st_size
                 self.log(f"✅ {chemin}")

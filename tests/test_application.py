@@ -727,7 +727,7 @@ La vérification des fichiers est terminée.
 
     def test_suppression_arretee(self):
         with tempfile.TemporaryDirectory() as dossier:
-            chemins = [os.path.join(dossier, n) for n in "ab"]
+            chemins = [os.path.join(os.path.realpath(dossier), n) for n in "ab"]
             for chemin in chemins:
                 open(chemin, "w").close()
             coeur = self.coeur()
@@ -790,12 +790,13 @@ class SecondAvis(unittest.TestCase):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None,
                                      langue="fr")
         with tempfile.TemporaryDirectory(prefix="MiXte") as dossier, \
-                mock.patch.dict(os.environ, {"LOCALAPPDATA": dossier}, clear=True), \
+                mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(systeme, "dossier_local", return_value=dossier), \
                 mock.patch.object(os.path, "normcase", str.lower), \
                 mock.patch.object(coeur, "_vider") as vider:
             os.mkdir(os.path.join(dossier, "Temp"))
             coeur.clean_temp()
-        self.assertEqual(vider.call_args[0][0], os.path.join(dossier, "Temp"))
+        self.assertEqual(vider.call_args[0][0], os.path.join(os.path.realpath(dossier), "Temp"))
 
     def test_schtasks_trop_lent(self):
         with mock.patch.object(extras.subprocess, "run",
@@ -2446,19 +2447,119 @@ class ProgrammesDeWindows(unittest.TestCase):
                                              "powershell.exe"))):
             self.assertEqual(self.outil(nom), os.path.join(*attendu), nom)
 
-    def test_winget_jamais_pris_a_cote_de_l_application(self):
+    VRAI = ("Microsoft.DesktopAppInstaller_1.29.250.0_x64__8wekyb3d8bbwe", "winget.exe")
+
+    def winget(self, dossier, cibles):
+        """Programme retenu ; cibles : {raccourci du Store: ce qu'il désigne}."""
+        local, programmes, ailleurs = (os.path.join(dossier, d)
+                                       for d in ("local", "Program Files", "outils"))
+        chemin = os.pathsep.join([".", ailleurs, os.path.join(programmes, "winget")])
+        with mock.patch.dict(os.environ, {"PATH": chemin}, clear=True), \
+                mock.patch.object(systeme, "dossier_local", return_value=local), \
+                mock.patch.object(systeme, "dossiers_programmes", return_value=[programmes]), \
+                mock.patch.object(systeme, "_cible_alias", lambda c: cibles.get(c, "")):
+            return self.outil("winget")
+
+    def test_winget_seulement_d_un_endroit_protege(self):
         with tempfile.TemporaryDirectory() as dossier:
-            appli, ailleurs = os.path.join(dossier, "appli"), os.path.join(dossier, "outils")
-            for d in (appli, ailleurs):
-                os.mkdir(d)
-                open(os.path.join(d, "winget.exe"), "w").close()
-            chemin = os.pathsep.join([appli, ".", ailleurs])
-            with mock.patch.dict(os.environ, {"PATH": chemin}, clear=True), \
-                    mock.patch.object(systeme.sys, "executable", os.path.join(appli, "a.exe")):
-                self.assertEqual(self.outil("winget"), os.path.join(ailleurs, "winget.exe"))
-                os.remove(os.path.join(ailleurs, "winget.exe"))
-                # introuvable : un chemin, jamais le nom seul
-                self.assertEqual(self.outil("winget"), os.path.join("SYS", "winget.exe"))
+            dossier = os.path.realpath(dossier)
+            alias = os.path.join(dossier, "local", "Microsoft", "WindowsApps", "winget.exe")
+            ailleurs = os.path.join(dossier, "outils", "winget.exe")
+            protege = os.path.join(dossier, "Program Files", "winget", "winget.exe")
+            for fichier in (alias, ailleurs, protege):
+                os.makedirs(os.path.dirname(fichier))
+                open(fichier, "w").close()
+            store = os.path.join(dossier, "Program Files", "WindowsApps")
+            self.assertEqual(self.winget(dossier, {alias: os.path.join(store, *self.VRAI)}), alias)
+            # un faux winget.exe, ou un raccourci vers un autre programme
+            for cible in ("", ailleurs, os.path.join(store, "Autre_1.0_x64__abc", "winget.exe"),
+                          os.path.join(store, self.VRAI[0], "..", "..", "..", "outils", "winget.exe"),
+                          os.path.join(store, self.VRAI[0], "autre.exe"),
+                          os.path.join(dossier, "WindowsApps", *self.VRAI)):
+                self.assertEqual(self.winget(dossier, {alias: cible}), protege, cible)
+            os.remove(protege)
+            # introuvable : un chemin, jamais le nom seul
+            self.assertEqual(self.winget(dossier, {}), os.path.join("SYS", "winget.exe"))
+
+    def test_lecture_d_un_raccourci_du_store(self):
+        cible = "C:\\Program Files\\WindowsApps\\" + "\\".join(self.VRAI)
+        textes = "\0".join(["Paquet", "Paquet!winget", cible, "0", ""]).encode("utf-16-le")
+        entete = (0x8000001B).to_bytes(4, "little") + len(textes).to_bytes(4, "little")
+        version = (3).to_bytes(4, "little")
+        self.assertEqual(systeme.lire_alias(entete + version + textes), cible)
+        jonction = (0xA0000003).to_bytes(4, "little") + entete[4:]
+        for donnees in (b"", entete, jonction + version + textes, entete + version + b"a\0"):
+            self.assertEqual(systeme.lire_alias(donnees), "", donnees)
+
+    def test_powershell_n_utilise_que_les_modules_de_windows(self):
+        for appel in (["powershell", "-NoProfile", "-Command", "Get-PhysicalDisk"],):
+            programme, *_, script = systeme.commande(appel)
+            self.assertTrue(script.startswith("$env:PSModulePath = $PSHOME + '\\Modules'; "), script)
+            self.assertTrue(script.endswith("Get-PhysicalDisk"))
+        self.assertEqual(appel[-1], "Get-PhysicalDisk")
+        # aucun appel direct, qui oublierait cette protection
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for fichier in os.listdir(racine):
+            if fichier.endswith(".py") and fichier != "systeme.py":
+                with open(os.path.join(racine, fichier), encoding="utf-8") as f:
+                    self.assertNotIn('outil("powershell")', f.read(), fichier)
+
+    def test_variables_du_compte_remises_en_ordre(self):
+        faux = {"SystemRoot": "D:\\faux", "ProgramFiles": "D:\\faux", "ComSpec": "D:\\faux.exe",
+                "COR_ENABLE_PROFILING": "1", "Cor_Profiler_Path": "D:\\faux.dll",
+                "QT_QPA_PLATFORM_PLUGIN_PATH": "D:\\faux", "QT_SCALE_FACTOR": "1.5", "Corail": "x"}
+        connus = {systeme.PROGRAMMES: "C:\\Program Files", systeme.PROGRAMMES_32: "",
+                  systeme.DONNEES_COMMUNES: "C:\\ProgramData"}
+        with mock.patch.dict(os.environ, faux, clear=True), \
+                mock.patch.object(systeme.sys, "platform", "win32"), \
+                mock.patch.object(systeme, "dossier_systeme", return_value="SYS"), \
+                mock.patch.object(systeme, "dossier_windows", return_value="C:\\Windows"), \
+                mock.patch.object(systeme, "_connu", connus.get):
+            systeme.fiabiliser_environnement()
+            obtenu = {nom.lower(): valeur for nom, valeur in os.environ.items()}
+        self.assertEqual(obtenu, {
+            "systemroot": "C:\\Windows", "windir": "C:\\Windows", "systemdrive": "C:",
+            "comspec": os.path.join("SYS", "cmd.exe"), "programfiles": "C:\\Program Files",
+            "programw6432": "C:\\Program Files", "programdata": "C:\\ProgramData",
+            "qt_scale_factor": "1.5", "corail": "x"})
+
+    def test_compilation_verrouillee(self):
+        """Actions et paquets désignés par leur empreinte ; droit d'écrire réservé à « publier »."""
+        racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+        def lire(*parties):
+            with open(os.path.join(racine, *parties), encoding="utf-8") as f:
+                return f.read()
+
+        for fichier in ("build.yml", "captures.yml"):
+            texte = lire(".github", "workflows", fichier)
+            actions = re.findall(r"uses: (\S+)", texte)
+            self.assertTrue(actions)
+            for action in actions:
+                self.assertRegex(action, r"^actions/[\w-]+@[0-9a-f]{40}$")
+            self.assertIn("--require-hashes", texte)
+            compiler, _, publier = texte.partition("\n  publier:")
+            self.assertNotIn(": write", compiler)
+            self.assertNotIn("checkout", publier)
+        for parties in (("requirements.txt",), ("captures", "requirements.txt")):
+            texte = re.sub(r"\\\n\s*", "", lire(*parties))
+            for ligne in texte.splitlines():
+                if not ligne.startswith("#"):
+                    self.assertRegex(ligne, r"^[\w-]+==[\w.]+ --hash=sha256:[0-9a-f]{64}$")
+
+    @unittest.skipUnless(sys.platform == "win32", "réponses de Windows")
+    def test_emplacements_donnes_par_windows(self):
+        self.assertTrue(os.path.isdir(systeme.dossier_local()), systeme.dossier_local())
+        self.assertTrue(all(map(os.path.isdir, systeme.dossiers_programmes())))
+        self.assertTrue(systeme.dossiers_programmes())
+        with mock.patch.dict(os.environ, {"SystemRoot": "D:\\faux", "LOCALAPPDATA": "D:\\faux"}):
+            systeme.fiabiliser_environnement()
+            self.assertTrue(os.path.samefile(os.environ["SystemRoot"], systeme.dossier_windows()))
+            self.assertNotIn("faux", systeme.dossier_local())
+        alias = os.path.join(systeme.dossier_local(), "Microsoft", "WindowsApps", "winget.exe")
+        cible = systeme._cible_alias(alias)
+        if cible:  # winget installé sur ce PC : il doit être reconnu
+            self.assertTrue(systeme._est_winget(alias), cible)
 
     def test_aucun_lancement_sans_chemin_complet(self):
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -2615,6 +2716,7 @@ class FichiersEpargnes(unittest.TestCase):
     def test_dossier_de_l_application(self):
         coeur = core.CoreMaintenance(log=lambda *_: None, progress=lambda *_: None, langue="fr")
         with tempfile.TemporaryDirectory() as temp:
+            temp = os.path.realpath(temp)  # sans nom court (« RUNNER~1 »)
             chemins = [os.path.join(temp, d, "fichier") for d in ("_MEI123", "autre")]
             for chemin in chemins:
                 os.mkdir(os.path.dirname(chemin))

@@ -1,4 +1,5 @@
 """Tests des suppressions, sur des dossiers temporaires et un registre simulé."""
+import contextlib
 import hashlib
 import os
 import sys
@@ -13,6 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import core
 import diagnostic
 import orphelins
+import suppression
+import systeme
 
 ANCIEN = time.time() - 3 * 86400
 
@@ -64,10 +67,10 @@ class GrosFichiers(Base):
         fichier = creer(self.dossier, "a.bin")
         self.coeur.selection = ([fichier], True, [(7, fichier)])
         with mock.patch.object(core, "vers_corbeille") as corbeille, \
-                mock.patch.object(core.os, "remove") as suppression:
+                mock.patch.object(suppression, "effacer") as effacer:
             self.coeur.delete_files()
         corbeille.assert_called_once_with(fichier)
-        suppression.assert_not_called()
+        effacer.assert_not_called()
 
     def test_fichier_protege_conserve(self):
         fichier = creer(self.dossier, "a.bin")
@@ -119,6 +122,99 @@ class Nettoyage(Base):
             self.coeur.purge_caches()
         self.assertFalse(os.path.exists(coche))
         self.assertTrue(os.path.exists(non_coche))
+
+
+class DossierRemplacePendantLeNettoyage(Base):
+    """Un programme sans droits administrateur échange un dossier contre un lien, entre le
+    contrôle et l'effacement : rien ne doit être supprimé hors du dossier nettoyé."""
+    def setUp(self):
+        super().setUp()
+        self.creation_comme_modification()
+        self.temp = os.path.join(self.dossier, "temp")
+        self.dehors = os.path.join(self.dossier, "documents")
+        self.piege = os.path.join(self.temp, "piege")
+        self.compte = {"supprimes": 0, "ignores": 0, "octets": 0}
+
+    def echanger(self):
+        os.rename(self.piege, self.piege + "_avant")
+        lier(self.dehors, self.piege)
+
+    def vider(self, au_moment):
+        """Nettoie ; l'échange a lieu au dernier contrôle de l'élément nommé au_moment."""
+        effacer = suppression.effacer
+
+        def echanger_puis_effacer(chemin, **options):
+            if os.path.basename(chemin) == au_moment:
+                self.echanger()
+            effacer(chemin, **options)
+
+        with mock.patch.object(suppression, "effacer", echanger_puis_effacer):
+            self.coeur._vider(self.temp, time.time() - 86400, self.compte)
+
+    def test_fichier_hors_du_dossier_conserve(self):
+        creer(self.piege, "a.txt", ancien=True)
+        important = creer(self.dehors, "a.txt", ancien=True)
+        self.vider("a.txt")
+        self.assertTrue(os.path.exists(important))
+        self.assertEqual((self.compte["supprimes"], self.compte["ignores"]), (0, 1))
+
+    def test_dossier_hors_du_dossier_conserve(self):
+        for parent in (self.piege, self.dehors):
+            os.makedirs(os.path.join(parent, "vide"))
+        os.utime(os.path.join(self.piege, "vide"), (ANCIEN, ANCIEN))
+        self.vider("vide")
+        self.assertTrue(os.path.isdir(os.path.join(self.dehors, "vide")))
+
+    def test_dossier_principal_remplace(self):
+        important = creer(self.dehors, "a.txt", ancien=True)
+        lier(self.dehors, self.temp)
+        self.coeur._vider(self.temp, time.time() - 86400, self.compte)
+        self.assertTrue(os.path.exists(important))
+        self.assertEqual(self.compte["supprimes"], 0)
+
+
+class SuppressionSure(Base):
+    def test_fichier_et_dossier_vide(self):
+        fichier = creer(self.dossier, "Été", "a b.txt")
+        with self.assertRaises(OSError):  # dossier non vide
+            suppression.effacer(os.path.dirname(fichier), dossier=True)
+        suppression.effacer(fichier)
+        self.assertFalse(os.path.exists(fichier))
+        suppression.effacer(os.path.dirname(fichier), dossier=True)
+        self.assertEqual(os.listdir(self.dossier), [])
+
+    def test_forme_longue_des_chemins(self):
+        self.assertEqual(suppression._long("C:\\Temp\\a.txt"), "\\\\?\\C:\\Temp\\a.txt")
+        self.assertEqual(suppression._long("\\\\serveur\\partage\\a.txt"),
+                         "\\\\?\\UNC\\serveur\\partage\\a.txt")
+
+    def test_nature_inattendue_refusee(self):
+        fichier = creer(self.dossier, "sous", "a.txt")
+        with self.assertRaises(OSError):
+            suppression.effacer(os.path.dirname(fichier))
+        with self.assertRaises(OSError):
+            suppression.effacer(fichier, dossier=True)
+        with self.assertRaises(FileNotFoundError):
+            suppression.effacer(fichier + "x")
+        self.assertTrue(os.path.exists(fichier))
+
+    def test_lien_jamais_suivi(self):
+        fichier = creer(self.dossier, "cible", "a.txt")
+        lien = os.path.join(self.dossier, "lien")
+        lier(os.path.dirname(fichier), lien)
+        for chemin, options in ((os.path.join(lien, "a.txt"), {}), (lien, {"dossier": True})):
+            with self.assertRaises(suppression.Deplace):
+                suppression.effacer(chemin, **options)
+        self.assertTrue(os.path.exists(fichier))
+
+    def test_fichier_ouvert_ailleurs(self):
+        fichier = creer(self.dossier, "a.txt")
+        if sys.platform != "win32":
+            self.skipTest("Windows seul refuse d'effacer un fichier ouvert")
+        with open(fichier):
+            with self.assertRaises(PermissionError):
+                suppression.effacer(fichier)
+        self.assertTrue(os.path.exists(fichier))
 
 
 class Services(Base):
@@ -222,7 +318,8 @@ class DossierTempRedirige(Base):
         dehors = creer(self.dossier, "documents", "important.txt", ancien=True)
         temp = os.path.join(self.dossier, "temp")
         lier(os.path.dirname(dehors), temp)
-        with mock.patch.dict(os.environ, {"TEMP": temp + os.sep}, clear=True):
+        with mock.patch.dict(os.environ, {"TEMP": temp + os.sep}, clear=True), \
+                mock.patch.object(systeme, "dossier_local", return_value=""):
             succes, message = self.coeur.clean_temp()
         self.assertFalse(succes)
         self.assertTrue(self.coeur.partiel)
@@ -238,9 +335,12 @@ class DossierTempInhabituel(Base):
         self.document = creer(self.dossier, "Documents", "photos", "a.jpg", ancien=True)
         self.documents = os.path.join(self.dossier, "Documents")
 
+    @contextlib.contextmanager
     def environnement(self, temp):
-        return mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.dossier, "local"),
-                                            "TEMP": temp}, clear=True)
+        with mock.patch.dict(os.environ, {"TEMP": temp}, clear=True), \
+                mock.patch.object(systeme, "dossier_local",
+                                  return_value=os.path.join(self.dossier, "local")):
+            yield
 
     def test_documents_intacts_et_signales(self):
         with self.environnement(self.documents):

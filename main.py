@@ -2347,6 +2347,7 @@ def quitter(code, travail):
 
 def main():
     erreurs.installer()
+    systeme.fiabiliser_environnement()  # avant Qt et avant tout outil de Windows
     if "--auto" in sys.argv:  # tâche planifiée : ni fenêtre ni demande d'élévation
         extras.maintenance_auto(preferences().value("langue", "en"), noter_date)
         return

@@ -110,9 +110,10 @@ def code_powershell(reponse):
 def powershell(script, delai=60, **variables):
     try:
         r = subprocess.run(
-            [systeme.outil("powershell"), "-NoProfile", "-NonInteractive", "-Command",
-             "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-             + script],
+            systeme.commande(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+                 + script]),
             capture_output=True, env={**os.environ, **variables}, timeout=delai,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:  # traité comme les autres échecs de lecture

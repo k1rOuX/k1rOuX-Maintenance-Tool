@@ -5,6 +5,7 @@ import sys
 import time
 import codes_arret
 import gravite
+import systeme
 from erreurs import phrase_utile
 from concurrent.futures import ThreadPoolExecutor
 
@@ -26,7 +27,7 @@ def dossiers_temp():
     Une jonction à la place d'un dossier Temp, ou une variable TEMP réglée sur un disque
     ou sur Documents, ferait effacer, avec les droits administrateur, tout autre chose que
     des fichiers temporaires : seuls les deux emplacements de Windows sont nettoyés."""
-    local = os.environ.get("LOCALAPPDATA", "")
+    local = systeme.dossier_local()
     racine = os.environ.get("SystemRoot", "")
     candidats = ((os.path.join(local, "Temp") if local else "", True),
                  (os.path.join(racine, "Temp") if racine else "", True),
@@ -45,7 +46,9 @@ def dossiers_temp():
         if lien:
             refuses[cle] = ("temp_redirige", d)
         elif habituel:
-            surs[reel] = d
+            # l'emplacement attendu, et non celui d'un lien posé juste après le contrôle
+            parent, nom = os.path.split(os.path.normpath(d))
+            surs[reel] = os.path.join(os.path.realpath(parent), nom)
         # TEMP désigne d'ordinaire l'un des deux, ou un de ses sous-dossiers (Bureau à distance)
         elif not any(reel == s or reel.startswith(s + os.sep) for s in surs):
             refuses[cle] = ("temp_inhabituel", d)
@@ -133,14 +136,14 @@ def est_lien(infos):
 
 
 def sous_dossiers(base, *parties):
-    """Dossier sous base, refusé si un lien ou une jonction le redirige ailleurs."""
+    """Emplacement réel d'un dossier sous base, refusé si un lien le redirige ailleurs."""
     if not base:
         return []
     chemin = os.path.join(base, *parties)
     attendu = os.path.join(os.path.realpath(base), *parties)
     if (os.path.isdir(chemin)
             and os.path.normcase(os.path.realpath(chemin)) == os.path.normcase(attendu)):
-        return [chemin]
+        return [attendu]
     return []
 
 
@@ -309,7 +312,7 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
 
     def _dossiers_nettoyage(self):
         """{catégorie: (dossiers, âge minimal en heures)}"""
-        local = os.environ.get("LOCALAPPDATA", "")
+        local = systeme.dossier_local()
         racine = os.environ.get("SystemRoot", "")
         dossiers = {"temp": (dossiers_temp()[0], 24),
                     "wu": (sous_dossiers(racine, "SoftwareDistribution", "Download"), 0)}

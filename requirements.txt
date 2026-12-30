@@ -1,6 +1,23 @@
-# versions identiques à celles du PC où la compilation fonctionne
-PyQt5==5.15.6
-PyQt5-Qt5==5.15.2
-PyQt5_sip==12.20.2
-pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.11
+# versions identiques à celles du PC où la compilation fonctionne, pour Python 3.15 en 64 bits
+# (Windows). L'empreinte de chaque fichier est vérifiée : pip refuse un paquet modifié.
+PyQt5==5.15.6 \
+    --hash=sha256:f411ecda52e488e1d3c5cce7563e1b2ca9cf0b7531e3c25b03d9a7e56e07e7fc
+PyQt5-Qt5==5.15.2 \
+    --hash=sha256:750b78e4dba6bdf1607febedc08738e318ea09e9b10aea9ff0d73073f11f6962
+PyQt5_sip==12.20.2 \
+    --hash=sha256:d511dcaf501fcb25e2a88c3e04801c8c9a74071699bd918d568515933cd37da3
+pyinstaller==6.22.3 \
+    --hash=sha256:500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b
+pyinstaller-hooks-contrib==2026.11 \
+    --hash=sha256:20709535dc4e30d19b1767097ce622f40e12c3112b88d084a1289d01f1183f1b
+# utilisés par pyinstaller
+altgraph==0.17.5 \
+    --hash=sha256:f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+pefile==2024.8.26 \
+    --hash=sha256:76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f
+pywin32-ctypes==0.2.3 \
+    --hash=sha256:8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8
+setuptools==84.2.1 \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

@@ -69,8 +69,8 @@ class Surveillance:
     def demarrer(self):
         try:
             self.processus = subprocess.Popen(
-                [systeme.outil("powershell"), "-NoProfile", "-NonInteractive", "-Command",
-                 SCRIPT.replace("PARENT", str(os.getpid()))],
+                systeme.commande(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                  SCRIPT.replace("PARENT", str(os.getpid()))]),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError:
