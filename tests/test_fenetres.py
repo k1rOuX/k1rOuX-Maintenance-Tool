@@ -1490,11 +1490,40 @@ class HistoriqueDesPerformances(unittest.TestCase):
         self.assertIn("5\u00a0000 Mo/s", dialogue.reference[1].text())
 
     def plan(self, dialogue):
-        """(jours montrés, nombre de points, jour choisi) de la courbe agrandie."""
-        debut, fin = dialogue.plan
-        self.assertEqual(dialogue.grande.points, dialogue.vus[debut:fin])
-        self.assertEqual(dialogue.grande.selection, dialogue.rang - debut)
-        return dialogue.dates_du_plan.text(), fin - debut, dialogue.titre_mesure.text()
+        """(période écrite, nombre de points montrés, mesure choisie) de la courbe agrandie."""
+        montres = dialogue.grande.visibles()
+        self.assertIn(dialogue.rang, montres)  # la mesure choisie se voit toujours
+        for _, bande in dialogue.bandes.values():
+            self.assertEqual((bande.points, bande.vue),
+                             (dialogue.grande.points, dialogue.grande.vue))
+        return dialogue.dates_du_plan.text(), len(montres), dialogue.titre_mesure.text()
+
+    def test_paliers_reguliers(self):
+        """Un appui agrandit toujours autant, quels que soient les écarts entre les mesures."""
+        for jour in (0, 3, 4, 40, 41, 42, 43, 90, 120, 121, 160, 200):
+            self.ajouter(jour, libre=50, temp=45, limite=84)
+        for langue in ("fr", "ar"):
+            for rang in (11, 5, 0):
+                dialogue = self.ouvrir(langue)
+                dialogue.agrandir("seq")
+                dialogue.choisir(rang)
+                moins, plus = dialogue.zoom
+                courbe, debut = dialogue.grande, dialogue.dates_du_plan.text()
+                self.assertEqual((moins.isEnabled(), plus.isEnabled()), (False, True))
+                ecarts, choisie = [abs(courbe.x(11) - courbe.x(0))], courbe.x(rang)
+                while plus.isEnabled():
+                    plus.click()
+                    self.plan(dialogue)
+                    ecarts.append(abs(courbe.x(11) - courbe.x(0)))
+                    self.assertAlmostEqual(courbe.x(rang), choisie)  # elle ne bouge pas
+                paliers = [b / a for a, b in zip(ecarts, ecarts[1:])]
+                self.assertGreater(len(paliers), 3)
+                self.assertLess(max(paliers), 1.3)
+                self.assertAlmostEqual(max(paliers), min(paliers))
+                while moins.isEnabled():
+                    moins.click()
+                self.assertAlmostEqual(abs(courbe.x(11) - courbe.x(0)), ecarts[0])
+                self.assertEqual(dialogue.dates_du_plan.text(), debut)
 
     def test_periode_de_la_courbe_agrandie(self):
         for jour in range(0, 90, 9):
@@ -1504,30 +1533,27 @@ class HistoriqueDesPerformances(unittest.TestCase):
         moins, plus = dialogue.zoom
         self.assertEqual(self.plan(dialogue),
                          ("01/06/2026 – 21/08/2026", 10, "Mesure du 21/08/2026"))
-        self.assertEqual((moins.isEnabled(), plus.isEnabled()), (False, True))
-        echelle = dialogue.grande.maximum
-        plus.click()  # les plus récentes : la dernière est choisie
-        self.assertEqual(self.plan(dialogue)[:2], ("16/07/2026 – 21/08/2026", 5))
+        echelle, periodes = dialogue.grande.maximum, []
+        while plus.isEnabled():  # les plus récentes : la dernière est choisie
+            plus.click()
+            periodes.append(self.plan(dialogue))
+        self.assertEqual([p[0] for p in periodes], [
+            f"{date}/2026 – 21/08/2026" for date in ("17/06", "30/06", "10/07", "18/07", "25/07")])
+        self.assertEqual(periodes[-1][1], 4)
+        self.assertEqual(dialogue.grande.maximum, echelle)
         for _ in range(5):  # la période suit la mesure choisie
             dialogue.navigation[0].click()
-        self.assertEqual(self.plan(dialogue),
-                         ("07/07/2026 – 12/08/2026", 5, "Mesure du 07/07/2026"))
-        for _, bande in dialogue.bandes.values():
-            self.assertEqual(bande.points, dialogue.grande.points)
-        plus.click()
-        self.assertEqual(self.plan(dialogue),
-                         ("19/06/2026 – 16/07/2026", 4, "Mesure du 07/07/2026"))
-        self.assertEqual((moins.isEnabled(), plus.isEnabled()), (True, False))
-        self.assertEqual(dialogue.grande.maximum, echelle)
-        # un clic sur un point choisit bien celui-ci, pas son rang dans toute la durée
+            montre = self.plan(dialogue)
+        self.assertEqual(montre[2], "Mesure du 07/07/2026")
+        # un clic choisit bien le point visé
+        rang = dialogue.grande.visibles()[-1]
+        self.assertNotEqual(rang, dialogue.rang)
         QTest.mouseClick(dialogue.grande, Qt.LeftButton, Qt.NoModifier, QPoint(
-            round(dialogue.grande.x(3)), 30))
-        self.assertEqual(self.plan(dialogue)[2], "Mesure du 16/07/2026")
-        moins.click()
-        moins.click()
-        self.assertEqual(self.plan(dialogue),
-                         ("01/06/2026 – 21/08/2026", 10, "Mesure du 16/07/2026"))
-        self.assertFalse(moins.isEnabled())
+            round(dialogue.grande.x(rang)), 30))
+        self.assertEqual(dialogue.rang, rang)
+        while moins.isEnabled():
+            moins.click()
+        self.assertEqual(self.plan(dialogue)[:2], ("01/06/2026 – 21/08/2026", 10))
 
     def test_fleches_du_clavier(self):
         """Le bouton « Fermer », qui a le clavier à l'ouverture, prenait les flèches pour lui."""
@@ -1607,26 +1633,36 @@ class HistoriqueDesPerformances(unittest.TestCase):
                 self.ajouter(jour, heure=heure)
         dialogue = self.ouvrir()
         dialogue.agrandir("cpu")
-        dialogue.zoom[1].click()
-        self.assertEqual(self.plan(dialogue)[:2], ("21/07/2026 – 30/08/2026", 5))
-        dialogue.chaque.click()
-        self.assertEqual(self.plan(dialogue)[:2], ("21/07/2026 – 30/08/2026", 15))
-        self.assertEqual([texte for _, texte in reversed(dialogue.grande.reperes())],
-                         ["21/07", "31/07", "10/08", "20/08", "30/08"])  # une date par jour
-        for _ in range(2):
+        for _ in range(3):
             dialogue.zoom[1].click()
-        self.assertEqual(self.plan(dialogue)[:2], ("20/08/2026 – 30/08/2026", 4))
-        dialogue.chaque.click()  # deux jours seulement : la période s'élargit
-        self.assertEqual(self.plan(dialogue)[1], 4)
-        for heure in (12, 13, 14):  # toutes les mesures montrées datent du même jour
-            self.ajouter(90, heure=heure)
+
+        def debut():
+            return datetime.strptime(self.plan(dialogue)[0][:10], "%d/%m/%Y")
+
+        avant = debut()
+        dialogue.chaque.click()
+        self.assertLess(abs((debut() - avant).days), 10)
+        self.assertEqual(self.plan(dialogue)[2], "Mesure du 30/08/2026 11:00")
+        textes = [texte for _, texte in dialogue.grande.reperes()]
+        self.assertGreater(len(textes), 3)
+        self.assertEqual(len(set(textes)), len(textes))  # une date par jour
+        dialogue.chaque.click()
+        self.assertLess(abs((debut() - avant).days), 10)
+        self.assertEqual(self.plan(dialogue)[2], "Mesure du 30/08/2026")
+
+    def test_heures_si_tout_date_du_meme_jour(self):
+        for jour, heures in ((0, (9,)), (50, range(8, 20))):
+            for heure in heures:
+                self.ajouter(jour, heure=heure)
         dialogue = self.ouvrir()
         dialogue.agrandir("cpu")
+        self.assertFalse(dialogue.zoom[1].isVisible())  # deux jours
         dialogue.chaque.click()
-        for _ in range(4):
+        self.assertIn("01/06", [texte for _, texte in dialogue.grande.reperes()])
+        while dialogue.zoom[1].isEnabled():
             dialogue.zoom[1].click()
-        self.assertEqual(self.plan(dialogue)[:2], ("30/08/2026", 4))
-        self.assertEqual(dialogue.grande.reperes()[0][1], "14:00")
+        self.assertEqual(dialogue.dates_du_plan.text(), "21/07/2026")
+        self.assertEqual(dialogue.grande.reperes()[0][1], "19:00")
 
     def test_places_selon_le_temps(self):
         jour = 86400

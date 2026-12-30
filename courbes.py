@@ -18,7 +18,8 @@ from historique import SERIES, debit, pourcent
 from langues import VIRGULE, entier, lisible, t
 from questions import oui_non
 
-PLAN_MINI = 4  # points gardés par la courbe agrandie, même avec « + »
+PLAN_MINI = 4  # points que garde à peu près la courbe agrandie, au plus près
+PAS = 1.25  # agrandissement à chaque appui sur « + »
 PERIODES = (("tout", None), ("an", 365), ("trimestre", 91))  # en jours
 MARGE = 20  # de part et d'autre de la courbe : la moitié d'une date
 SOUS_LA_COURBE = 20  # place des dates
@@ -83,6 +84,7 @@ class Courbe(QWidget):
         self.graduations, self.dates, self.discrete = graduations, dates, discrete
         self.points, self.valeurs, self.selection = [], [], None
         self.placees = None, []
+        self.vue = 0, 1  # partie montrée de toute la durée : début et largeur
         self.alignees = [self]  # courbes affichées l'une sous l'autre, aux mêmes dates
         self.setMinimumHeight(hauteur)
 
@@ -101,6 +103,10 @@ class Courbe(QWidget):
         self.selection = rang
         self.update()
 
+    def montrer_partie(self, debut, largeur):
+        self.vue = debut, largeur
+        self.update()
+
     # ---------- places ----------
 
     def largeur_des_valeurs(self):
@@ -112,18 +118,49 @@ class Courbe(QWidget):
         bas = SOUS_LA_COURBE if self.dates else 6
         return QRectF(gauche, 8, max(10, self.width() - gauche - 12), max(10, self.height() - 8 - bas))
 
-    def x(self, rang):
-        cadre = self.cadre()
-        taille = cadre.left(), cadre.width()
-        if self.placees[0] != taille:
-            large = max(1, cadre.width() - 2 * MARGE)
-            self.placees = taille, [cadre.left() + MARGE + x for x in repartir(
+    def places(self):
+        """Place de chaque point dans toute la durée, de 0 à 1."""
+        large = max(1, self.cadre().width() - 2 * MARGE)
+        if self.placees[0] != large:
+            self.placees = large, [x / large for x in repartir(
                 [p.date.timestamp() for p in self.points], large, self.largeur_date() + 14)]
-        return self.sens(self.placees[1][rang])
+        return self.placees[1]
+
+    def abscisses(self):
+        """Celles de tous les points, y compris hors de la partie montrée."""
+        cadre, (debut, largeur) = self.cadre(), self.vue
+        large = max(1, cadre.width() - 2 * MARGE)
+        return [self.sens(cadre.left() + MARGE + large * (place - debut) / largeur)
+                for place in self.places()]
+
+    def x(self, rang):
+        return self.abscisses()[rang]
+
+    def visibles(self):
+        """Rangs des points qui tombent dans le cadre."""
+        cadre = self.cadre()
+        gauche, droite = sorted((self.sens(cadre.left()), self.sens(cadre.right())))
+        return [i for i, x in enumerate(self.abscisses()) if gauche <= x <= droite]
+
+    def moment(self, place):
+        """Date qui correspond à une place, entre deux points."""
+        places, dates = self.places(), [p.date for p in self.points]
+        for a, b, debut, fin in zip(places, places[1:], dates, dates[1:]):
+            if place <= b:
+                return debut + (fin - debut) * max(0, (place - a) / max(b - a, 1e-9))
+        return dates[-1]
+
+    def place_du(self, moment):
+        """L'inverse : la place d'une date."""
+        places, dates = self.places(), [p.date for p in self.points]
+        for a, b, debut, fin in zip(places, places[1:], dates, dates[1:]):
+            if moment <= fin:
+                return a + (b - a) * (max(0, (moment - debut) / (fin - debut)) if fin > debut else 0)
+        return places[-1]
 
     def ecart_mini(self):
         """Distance entre les deux points les plus proches."""
-        x = [self.x(i) for i in range(len(self.points))]
+        x = self.abscisses()
         return min((abs(b - a) for a, b in zip(x, x[1:])), default=self.width())
 
     def y(self, valeur):
@@ -142,15 +179,18 @@ class Courbe(QWidget):
     def mousePressEvent(self, evenement):
         connus = [i for i, v in enumerate(self.valeurs) if v is not None]
         if connus and self.selection is not None:
-            self.choisi.emit(min(connus, key=lambda i: abs(self.x(i) - evenement.x())))
+            x = self.abscisses()
+            self.choisi.emit(min(connus, key=lambda i: abs(x[i] - evenement.x())))
         else:  # quatre courbes : toute la carte réagit
             super().mousePressEvent(evenement)
 
     # ---------- dates ----------
 
-    def dates_courtes(self):
-        """L'année n'est écrite que si elle change ; l'heure, si tout date du même jour."""
-        if len(self.points) > 1 and len({p.date.date() for p in self.points}) == 1:
+    def dates_courtes(self, montres=None):
+        """L'année n'est écrite que si elle change ; l'heure, si tous les points montrés datent du
+        même jour."""
+        montres = montres or range(len(self.points))
+        if len(montres) > 1 and len({self.points[i].date.date() for i in montres}) == 1:
             return [lisible(self.langue, p.date.strftime("%H:%M")) for p in self.points]
         format_ = "%d/%m" if len({p.date.year for p in self.points}) == 1 else "%d/%m/%y"
         return [lisible(self.langue, p.date.strftime(format_)) for p in self.points]
@@ -161,10 +201,11 @@ class Courbe(QWidget):
     def reperes(self):
         """[(x, texte)] : la date de chaque point, sauf celles qui en toucheraient une autre.
         La dernière y est toujours."""
-        gardes, place = [], self.largeur_date() + 10
-        for i, texte in reversed(list(enumerate(self.dates_courtes()))):
-            if not gardes or (abs(self.x(i) - gardes[-1][0]) >= place and texte != gardes[-1][1]):
-                gardes.append((self.x(i), texte))
+        montres, x = self.visibles(), self.abscisses()
+        gardes, place, textes = [], self.largeur_date() + 10, self.dates_courtes(montres)
+        for i in reversed(montres):
+            if not gardes or (abs(x[i] - gardes[-1][0]) >= place and textes[i] != gardes[-1][1]):
+                gardes.append((x[i], textes[i]))
         return gardes
 
     # ---------- dessin ----------
@@ -194,6 +235,9 @@ class Courbe(QWidget):
                 x = min(max(x, largeur / 2), self.width() - largeur / 2)
                 peintre.drawText(QRectF(x - largeur / 2, cadre.bottom() + 4, largeur, 15),
                                  Qt.AlignCenter | Qt.TextDontClip, texte)
+        # ce qui dépasse de la période montrée s'arrête au bord
+        peintre.setClipRect(QRectF(self.sens(cadre.left()), 0, self.sens(cadre.right())
+                                   - self.sens(cadre.left()), self.height()).normalized())
         self.dessiner_references(peintre, cadre, discret)
         if self.selection is not None:
             x = self.x(self.selection)
@@ -221,10 +265,12 @@ class Courbe(QWidget):
 
     def dessiner_valeurs(self, peintre):
         trait = QColor(self.couleurs["discret" if self.discrete else "info"])
+        cadre, x = self.cadre(), self.abscisses()
+        y = [None if v is None else cadre.bottom() - v / self.maximum * cadre.height()
+             for v in self.valeurs]
         bornes = [(debut, fin) for debut, fin, _ in self.periodes] or [(0, len(self.points))]
         for debut, fin in bornes:
-            suite = [QPointF(self.x(i), self.y(self.valeurs[i]))
-                     for i in range(debut, fin) if self.valeurs[i] is not None]
+            suite = [QPointF(x[i], y[i]) for i in range(debut, fin) if y[i] is not None]
             peintre.setPen(QPen(trait, 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             peintre.drawPolyline(QPolygonF(suite))
         rayon = 3.6 if self.graduations == 2 else 4.5
@@ -237,7 +283,7 @@ class Courbe(QWidget):
                        else QColor(self.couleurs["alerte"]) if self.basses and self.basses[i]
                        else trait)
             r = rayon + 2 * (i == self.selection)
-            centre = QPointF(self.x(i), self.y(valeur))
+            centre = QPointF(x[i], y[i])
             peintre.setPen(Qt.NoPen)
             peintre.setBrush(QColor(self.couleurs["zone"]))
             bord = min(2, r / 2)
@@ -313,7 +359,8 @@ class FenetreHistorique(QDialog):
         self.langue = langue
         self.couleurs = {**couleurs, "grille": perso.melange(couleurs["bord"], couleurs["zone"], 0.55)}
         self.cle, self.rang, self.jours = "seq", 0, None
-        self.vus, self.plan = [], (0, 0)  # points de la courbe agrandie, et ceux qu'elle montre
+        self.vus = []  # points de la courbe agrandie
+        self.palier, self.debut_vu = 0, 0  # appuis sur « + », et début de la partie montrée
         self.setWindowTitle(self.dire("titre"))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         affichage.dimensionner(self, 940, 640)
@@ -430,10 +477,10 @@ class FenetreHistorique(QDialog):
             contenu.addWidget(titre)
             contenu.addWidget(bande)
             self.bandes[cle] = titre, bande
-        courbes = [self.grande, *(b for _, b in self.bandes.values())]
-        for courbe in courbes:
-            courbe.alignees = courbes
-            courbe.choisi.connect(lambda rang: self.choisir(self.plan[0] + rang))
+        self.empilees = [self.grande, *(b for _, b in self.bandes.values())]
+        for courbe in self.empilees:
+            courbe.alignees = self.empilees
+            courbe.choisi.connect(self.choisir)
         contenu.addWidget(self.bande_du_plan())
         disposition.addWidget(Carte(contenu), 1)
         disposition.addWidget(self.panneau())
@@ -457,6 +504,7 @@ class FenetreHistorique(QDialog):
             bouton.setFocusPolicy(Qt.TabFocus)  # un clic laisse les flèches changer de mesure
             bouton.setToolTip(self.dire(cle))
             bouton.setAccessibleName(self.dire(cle))
+            bouton.setAutoRepeat(True)  # rester appuyé continue
             bouton.clicked.connect(lambda _, s=sens: self.zoomer(s))
         ligne.addWidget(self.chaque)
         ligne.addStretch()
@@ -607,28 +655,50 @@ class FenetreHistorique(QDialog):
                         "basses": basses, "ecarts": ecarts}
 
     def basculer(self):
-        """Une valeur par jour, ou chaque mesure : mêmes jours montrés, même jour choisi."""
-        premier, dernier = (self.vus[i].date.date() for i in (self.plan[0], self.plan[1] - 1))
-        choisi = self.vus[self.rang].date.date()
+        """Une valeur par jour, ou chaque mesure : même jour choisi, même période à peu près."""
+        jour, milieu = self.vus[self.rang].date.date(), self.debut_vu + self.largeur_vue() / 2
+        milieu, largeur = self.grande.moment(milieu), self.largeur_vue()
         self.detailler()
-        jours = [p.date.date() for p in self.vus]
-        debut = next(i for i, jour in enumerate(jours) if jour >= premier)
-        fin = max(i for i, jour in enumerate(jours) if jour <= dernier) + 1
-        self.rang = max(i for i, jour in enumerate(jours) if jour == choisi)
-        self.cadrer(debut, fin - debut)
+        self.rang = max(i for i, p in enumerate(self.vus) if p.date.date() == jour)
+        self.tracer()
+        pas, paliers = self.paliers()
+        self.palier = min(paliers, round(-math.log(largeur) / math.log(pas))) if paliers else 0
+        self.cadrer(self.grande.place_du(milieu) - self.largeur_vue() / 2)
+        self.choisir(self.rang)
+
+    def paliers(self):
+        """(agrandissement à chaque appui, nombre d'appuis) : toujours le même agrandissement,
+        jusqu'à ne garder qu'environ PLAN_MINI points."""
+        maximum = (len(self.vus) - 1) / (PLAN_MINI - 1)
+        if maximum <= 1:
+            return PAS, 0
+        nombre = max(1, round(math.log(maximum) / math.log(PAS)))
+        return maximum ** (1 / nombre), nombre
+
+    def largeur_vue(self):
+        """Partie montrée de toute la durée, de 0 à 1."""
+        return self.paliers()[0] ** -self.palier
 
     def zoomer(self, sens):
-        """Deux fois moins de points autour de celui qui est choisi, ou deux fois plus."""
-        n = self.plan[1] - self.plan[0]
-        n = max(PLAN_MINI, math.ceil(n / 2)) if sens > 0 else 2 * n
-        self.cadrer(self.rang - n // 2, n)
+        """La mesure choisie reste à sa place, le reste s'écarte ou se resserre autour d'elle."""
+        place, avant = self.grande.places()[self.rang], self.largeur_vue()
+        self.palier = max(0, min(self.palier + sens, self.paliers()[1]))
+        self.cadrer(place - (place - self.debut_vu) * self.largeur_vue() / avant)
 
-    def cadrer(self, debut, n):
-        n = min(max(n, PLAN_MINI), len(self.vus))
-        debut = max(0, min(debut, len(self.vus) - n))
-        self.plan = debut, debut + n
-        self.tracer()
-        self.choisir(self.rang)
+    def cadrer(self, debut):
+        largeur = self.largeur_vue()
+        self.debut_vu = max(0, min(debut, 1 - largeur))
+        for courbe in self.empilees:
+            courbe.montrer_partie(self.debut_vu, largeur)
+        dates = dict.fromkeys(historique.date(self.langue, self.grande.moment(place))
+                              for place in (self.debut_vu, self.debut_vu + largeur))
+        # en arabe, la première date à droite, comme sur la courbe
+        self.dates_du_plan.setText(("\u200f – \u200f" if self.langue == "ar" else " – ").join(dates))
+        nombre = self.paliers()[1]
+        for element in (self.dates_du_plan, *self.zoom):
+            element.setVisible(nombre > 0)
+        for bouton, possible in zip(self.zoom, (self.palier > 0, self.palier < nombre)):
+            bouton.setEnabled(possible)
 
     def visibles(self, cle):
         """Valeurs, périodes et mesures basses de la série, limitées aux points montrés."""
@@ -681,55 +751,42 @@ class FenetreHistorique(QDialog):
                 element.setVisible(cle in ("seq", "alea") or nom not in ("libre", "temp", "usure"))
         self.chaque.setVisible(any(len(p.mesures) > 1 for p in self.analyse.points))
         self.detailler()
-        self.rang = len(self.vus) - 1
-        self.cadrer(0, len(self.vus))
+        self.rang, self.palier = len(self.vus) - 1, 0
+        self.tracer()
+        self.cadrer(0)
+        self.choisir(self.rang)
         if ouvrir:
             self.aller(1)
 
     def tracer(self):
-        """La courbe agrandie, et celles du disque, sur la période montrée."""
-        cle, (debut, fin) = self.cle, self.plan
-        points, periodes = self.vus[debut:fin], self.contenu["periodes"]
-        # même échelle de vitesse sur toute la durée : − et + ne changent que la période
-        hautes = self.contenu["valeurs"] + [r for _, _, r in periodes if r]
-        self.grande.montrer(
-            points, self.contenu["valeurs"][debut:fin], lambda v: entier(self.langue, v),
-            periodes=[(max(0, d - debut), min(f, fin) - debut, r)
-                      for d, f, r in periodes if f > debut and d < fin],
-            basses=self.contenu["basses"][debut:fin], maximum=graduation(max(hautes) * 1.08))
-        dates = dict.fromkeys(historique.date(self.langue, p.date) for p in (points[0], points[-1]))
-        # en arabe, la première date à droite, comme sur la courbe
-        self.dates_du_plan.setText(("\u200f – \u200f" if self.langue == "ar" else " – ").join(dates))
-        utiles = len(self.vus) > PLAN_MINI
-        for element in (self.dates_du_plan, *self.zoom):
-            element.setVisible(utiles)
-        self.zoom[0].setEnabled(len(points) < len(self.vus))
-        self.zoom[1].setEnabled(len(points) > PLAN_MINI)
+        """La courbe agrandie, et celles du disque."""
+        self.grande.montrer(self.vus, self.contenu["valeurs"], lambda v: entier(self.langue, v),
+                            self.contenu["periodes"], self.contenu["basses"])
         limites = [m["limite"] for p in self.points for m in p.mesures if m.get("limite")]
         for nom, (titre, bande) in self.bandes.items():
-            valeurs = [p.detail(nom) for p in points]
-            utile = cle in ("seq", "alea") and any(v is not None for v in valeurs)
+            valeurs = [p.detail(nom) for p in self.vus]
+            utile = self.cle in ("seq", "alea") and any(v is not None for v in valeurs)
             titre.setVisible(utile)
             bande.setVisible(utile)
             limite = limites[-1] if nom == "temp" and limites else None
             if limite:
                 titre.setText(self.dire("temp_limite", temp=degres(self.langue, limite)))
-            bande.montrer(points, valeurs, (lambda v: degres(self.langue, round(v)))
+            bande.montrer(self.vus, valeurs, (lambda v: degres(self.langue, round(v)))
                           if nom == "temp" else (lambda v: pourcent(self.langue, round(v))),
                           maximum=100, limite=limite)
 
     def choisir(self, rang):
-        """Mesure de la courbe agrandie ; la période montrée la suit."""
+        """Mesure de la courbe agrandie ; la période montrée la suit si elle en sort."""
         if not 0 <= rang < len(self.vus):
             return
         self.rang, point = rang, self.vus[rang]
-        debut, fin = self.plan
-        if not debut <= rang < fin:
-            decalage = rang - debut if rang < debut else rang - fin + 1
-            self.plan = debut + decalage, fin + decalage
-            self.tracer()
-        for courbe in (self.grande, *(b for _, b in self.bandes.values())):
-            courbe.choisir(rang - self.plan[0])
+        for courbe in self.empilees:
+            courbe.choisir(rang)
+        place, largeur = self.grande.places()[rang], self.largeur_vue()
+        if place < self.debut_vu:
+            self.cadrer(place - largeur / 10)
+        elif place > self.debut_vu + largeur:
+            self.cadrer(place - largeur * 9 / 10)
         for bouton, possible in zip(self.navigation, (rang > 0, rang < len(self.vus) - 1)):
             bouton.setEnabled(possible)
         self.titre_mesure.setText(self.dire("mesure_du", date=historique.date(
