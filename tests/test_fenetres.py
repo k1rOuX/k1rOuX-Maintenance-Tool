@@ -13,7 +13,7 @@ if sys.platform != "win32":
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QObject, QPoint, QSettings, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter
+from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter, QPalette
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
@@ -273,7 +273,7 @@ class ToucheEntree(unittest.TestCase):
 
         for theme, (fond, *_) in main.THEMES.items():
             alerte = main.COULEURS_JOURNAL[theme]["alerte"]
-            clair, sombre = sorted((clarte(alerte), clarte(main.melange(alerte, fond, main.TEINTE))),
+            clair, sombre = sorted((clarte(alerte), clarte(perso.melange(alerte, fond, perso.TEINTE))),
                                    reverse=True)
             with self.subTest(theme):
                 self.assertGreaterEqual((clair + 0.05) / (sombre + 0.05), 4.5)
@@ -491,6 +491,20 @@ class BoutonParDefaut(unittest.TestCase):
         self.addCleanup(dialogue.deleteLater)
         self.assertTrue(dialogue.valider.isDefault())
         self.assertEqual(self.fond(dialogue.valider), "#1976d2")
+        # avertissement mis en valeur comme partout ; la fenêtre ne change pas de taille
+        self.assertEqual(dialogue.avis.objectName(), "consigne")
+        self.assertTrue(dialogue.avis.isHidden())
+        dialogue.couleurs["discret"] = dialogue.couleurs["zone"]
+        application.processEvents()
+        taille = dialogue.size()
+        dialogue.actualiser()
+        application.processEvents()
+        self.assertFalse(dialogue.avis.isHidden())
+        self.assertIn("⚠️", dialogue.avis.text())
+        # cette fenêtre a ses propres couleurs fixes, celles du thème « Clair »
+        alerte = QColor(main.COULEURS_JOURNAL["clair"]["alerte"])
+        self.assertEqual(dialogue.avis.palette().color(QPalette.WindowText), alerte)
+        self.assertLess(abs(dialogue.height() - taille.height()), 5)
 
 
 class RangementDesBoutons(unittest.TestCase):
@@ -692,7 +706,11 @@ class EchecsExpliques(unittest.TestCase):
                     (["memoire"], ["aide_fenetre", "demarrage_abime"], ["erreurs"]),
                     (["tout"], ["liste_echec", "conseil_reessayer"], ["aide_fenetre", "erreurs"])):
                 dialogue.remplir([], manques)
-                texte = dialogue.info.text()
+                texte = dialogue.info.text() + "\n" + dialogue.consigne.text()
+                # mis en valeur comme partout, et rien d'affiché sans avertissement
+                self.assertEqual(dialogue.consigne.objectName(), "consigne")
+                self.assertEqual(dialogue.consigne.isHidden(), manques in ([], ["tout"]))
+                self.assertNotIn("⚠️ " + langues.t(langue, "erreurs"), dialogue.info.text())
                 for cle in presents:
                     self.assertIn(langues.t(langue, cle), texte, manques)
                 for cle in absents:
@@ -846,6 +864,30 @@ class SuppressionDeFichiers(unittest.TestCase):
                 self.assertIsNone(main.MainWindow.choisir_fichiers(parent))
         self.assertEqual(vus, [{"Envoyer à la corbeille": False, "Annuler": True},
                                {"Supprimer définitivement": False, "Annuler": True}])
+
+
+    def test_copie_en_ligne_annoncee_avant(self):
+        """Mis en valeur comme dans les fenêtres de choix, et absent quand il ne sert à rien."""
+        vus = []
+
+        def repondre(boite):
+            vus.append([z.text() for z in boite.findChildren(QLabel) if z.objectName() == "consigne"])
+            return QMessageBox.No
+
+        def choisir(dialogue):
+            dialogue.show()
+            dialogue.findChild(QListWidget).item(0).setCheckState(Qt.Checked)
+            return QDialog.Accepted
+
+        parent = Fenetre()
+        self.addCleanup(parent.deleteLater)
+        parent.fichiers = [(7, os.path.join(tempfile.gettempdir(), "a.iso"))]
+        for en_ligne in (True, False):
+            with mock.patch.object(main.QDialog, "exec_", choisir), \
+                    mock.patch.object(main.parcours, "copie_en_ligne", return_value=en_ligne), \
+                    mock.patch.object(QMessageBox, "exec_", repondre):
+                main.MainWindow.choisir_fichiers(parent)
+        self.assertEqual(vus, [["⚠️ " + langues.t("fr", "suppr_en_ligne", n=1)], []])
 
 
 class AProposRefermee(unittest.TestCase):

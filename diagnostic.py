@@ -412,6 +412,18 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
     def _service(self, *arguments):
         return self._executer(list(arguments))
 
+    def _dependants(self, service):
+        """Services en marche que l'arrêt de celui-ci arrête aussi, dans l'ordre où les
+        relancer. OSError s'ils sont inconnus."""
+        code, sortie = self._powershell(
+            f"$d = @((Get-Service -Name '{service}' -ErrorAction Stop).DependentServices |\n"
+            "  Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name })\n"
+            "[array]::Reverse($d); $d; 'fini'")  # Windows les donne dans l'ordre d'arrêt
+        lignes = sortie.split("\n")
+        if code or lignes[-1] != "fini":
+            raise OSError(f"services dépendants de {service} inconnus")
+        return lignes[:-1]
+
     def purge_caches(self):
         """Vide les catégories cochées (self.selection)."""
         dossiers = self._dossiers_nettoyage()
@@ -439,10 +451,11 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                             # en cas de doute (état inconnu ou transitoire), rien n'est touché
                             if code == 0 and "RUNNING" in etat:
                                 # noté avant l'arrêt : une exception en route ne l'oublie pas
-                                relancer.append(service)
+                                dependants = self._dependants(service)
+                                relancer += [service, *dependants]
                                 if self._service("net", "stop", service, "/y")[0] == 0:
                                     continue
-                                relancer.remove(service)
+                                relancer.remove(service)  # les autres ont pu s'arrêter
                             blocage = "bloque_service"
                             break
                     except OSError:

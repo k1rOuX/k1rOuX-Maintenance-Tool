@@ -44,6 +44,15 @@ def melange(couleur, fond, part=0.45):
         for i in (1, 3, 5))
 
 
+TEINTE = 0.1  # fond des consignes : plus forte, elle gêne la lecture dans le thème « Sépia »
+
+
+def style_consigne(alerte, fond):
+    """Avertissement ⚠️ d'une fenêtre : couleur des alertes, sur fond teinté."""
+    return (f"QLabel#consigne {{ color:{alerte}; background:{melange(alerte, fond, TEINTE)};"
+            f" border:1px solid {melange(alerte, fond)}; border-radius:6px; padding:6px 8px; }}")
+
+
 def texte_sur(fond):
     """Blanc, sauf sur une couleur trop claire pour qu'il reste lisible."""
     return "#ffffff" if contraste(fond, "#ffffff") >= 3 else "#000000"
@@ -86,7 +95,8 @@ class DialogueCouleurs(QDialog):
             " border-radius:5px; padding:5px 10px; }"
             # touche Entrée : signalée comme ailleurs, avec l'accent du thème « Clair »
             "QPushButton:default { background:#1976d2; color:#ffffff; border-color:#1976d2; }"
-            "QPushButton:disabled { background:#ffffff; color:#9aa0a8; border-color:#9aa0a8; }")
+            "QPushButton:disabled { background:#ffffff; color:#9aa0a8; border-color:#9aa0a8; }"
+            + style_consigne(journaux["clair"]["alerte"], "#f3f4f6"))
         principal = QVBoxLayout(self)
 
         ligne = QHBoxLayout()
@@ -126,6 +136,10 @@ class DialogueCouleurs(QDialog):
         principal.addLayout(colonnes)
 
         self.avis = QLabel()
+        self.avis.setObjectName("consigne")
+        place = self.avis.sizePolicy()
+        place.setRetainSizeWhenHidden(True)  # la fenêtre ne bouge pas quand il apparaît
+        self.avis.setSizePolicy(place)
         self.avis.setWordWrap(True)
         principal.addWidget(self.avis)
         boutons = QDialogButtonBox()
@@ -208,5 +222,6 @@ class DialogueCouleurs(QDialog):
                           contraste(c[champ], c["fond"]) if champ == "texte" else 21) < 3]
         noms = ", ".join(t(self.langue, "c_" + champ) for champ in faibles)
         self.avis.setText(t(self.langue, "perso_contraste", noms=noms) if faibles else "")
+        self.avis.setVisible(bool(faibles))
         # un texte principal illisible empêcherait de revenir en arrière par le menu
         self.valider.setEnabled(principal >= 2)

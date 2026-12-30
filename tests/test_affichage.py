@@ -380,9 +380,9 @@ class JournalLisible(unittest.TestCase):
 
     def analyser(self, langue):
         coeur = core.CoreMaintenance(log=lambda texte: None, langue=langue)
-        resultat = ([self.DOSSIERS, self.DOSSIERS], self.FICHIERS, [], (0, 1, [self.NON_LU]))
+        resultat = ([self.DOSSIERS, self.DOSSIERS], self.FICHIERS, [], (0, 1, [self.NON_LU], 0))
         with mock.patch.object(coeur, "_lecteurs", return_value=8), \
-                mock.patch.object(core, "parcourir", return_value=resultat), \
+                mock.patch.object(core.parcours, "parcourir", return_value=resultat), \
                 mock.patch.object(core.shutil, "disk_usage",
                                   return_value=mock.Mock(used=1, free=1, total=2)):
             return coeur.analyze_space()[1]

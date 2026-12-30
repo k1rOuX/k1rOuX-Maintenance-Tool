@@ -28,8 +28,8 @@ from langues import par_phrases, t, lisible, nombre
 import historique
 import memoire
 import originaux
+import parcours
 import serveurs_dns
-from parcours import parcourir
 import performances
 import systeme
 import smart
@@ -881,32 +881,37 @@ class CoreMaintenance(Diagnostic):
                    n=cycle, e=erreurs))
 
     def _brut(self, commande):
-        """Sortie complète et intacte d'une commande, pour une sauvegarde."""
+        """Sortie complète et intacte d'une commande (octets), pour une sauvegarde."""
         resultat = subprocess.run(systeme.commande(commande), capture_output=True, timeout=60,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        encodage = "oem" if sys.platform == "win32" else "utf-8"
-        return resultat.returncode, resultat.stdout.decode(encodage, errors="replace")
+        return resultat.returncode, resultat.stdout
 
     def sauvegarder_reseau(self):
-        """Enregistre la configuration réseau ; chemin du fichier, ou None."""
-        parties = []
-        for commande in (["ipconfig", "/all"], ["netsh", "interface", "dump"]):
+        """Enregistre la configuration réseau ; chemins des deux fichiers, ou None.
+        Le second garde la réponse de netsh telle quelle : « netsh exec » peut la relire."""
+        dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
+        base = os.path.join(dossier, f"network_{time.strftime('%Y%m%d_%H%M%S')}")
+        contenus = {}
+        for commande, chemin in ((["ipconfig", "/all"], base + ".txt"),
+                                 (["netsh", "interface", "dump"], base + "_netsh.txt")):
             try:
                 code, sortie = self._brut(commande)
             except (OSError, subprocess.SubprocessError):
                 return None
             if code != 0 or not sortie.strip():
                 return None
-            parties.append(f"===== {' '.join(commande)} =====\n{sortie}")
-        dossier = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX")
-        chemin = os.path.join(dossier, f"network_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+            contenus[chemin] = sortie
+        lisible = base + ".txt"
+        contenus[lisible] = contenus[lisible].decode(
+            "oem" if sys.platform == "win32" else "utf-8", "replace").encode("utf-8-sig")
         try:
             os.makedirs(dossier, exist_ok=True)
-            with open(chemin, "w", encoding="utf-8-sig", newline="") as fichier:
-                fichier.write("\n".join(parties).replace("\r\n", "\n").replace("\n", "\r\n"))
+            for chemin, contenu in contenus.items():
+                with open(chemin, "wb") as fichier:
+                    fichier.write(contenu)
         except OSError:
             return None
-        return chemin
+        return tuple(contenus)
 
     def network_fix(self):
         """Réparation douce, sans redémarrage, puis nouveau diagnostic."""
@@ -933,10 +938,11 @@ class CoreMaintenance(Diagnostic):
 
     def network_reset(self):
         """Réinitialise Winsock et TCP/IP, seulement après sauvegarde."""
-        chemin = self.sauvegarder_reseau()
-        if not chemin:
+        chemins = self.sauvegarder_reseau()
+        if not chemins:
             return False, t(self.langue, "netreset_sans_sauvegarde")
-        self.log(t(self.langue, "netreset_sauvegarde", chemin=chemin))
+        for chemin in chemins:
+            self.log(t(self.langue, "netreset_sauvegarde", chemin=chemin))
         codes, sorties = [], []
         for commande in (["netsh", "winsock", "reset"], ["netsh", "int", "ip", "reset"]):
             self.log("> " + " ".join(commande))
@@ -1339,13 +1345,17 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
 
     def dns_restore(self):
         """Remet les DNS tels qu'ils étaient avant le premier changement."""
-        rates, resolu = 0, False
+        rates, oubliees, resolu = 0, 0, False
         try:
             reglages = serveurs_dns.sauvegardes()
         except originaux.Abimes:
             self.dns_restaurable = False
             return False, t(self.langue, "dns_abime")
         for guid, reglage in reglages.items():
+            if serveurs_dns.carte_retiree(guid):  # plus rien à y remettre, et rien n'échoue
+                serveurs_dns.oublier(guid)
+                oubliees += 1
+                continue
             try:
                 adresses = reglage["fixe4"] + reglage["fixe6"]
                 regle, resolu = self._regler_dns(guid, adresses, True)
@@ -1356,10 +1366,15 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             else:
                 rates += 1
         self.dns_restaurable = bool(rates)
+        retirees = ["🔵 " + t(self.langue, "dns_carte_retiree")] if oubliees else []
         if rates:
-            return False, "\n".join([self._echec_dns("dns_restaurer_ko")]
+            return False, "\n".join([self._echec_dns("dns_restaurer_ko")] + retirees
                                     + self._dns_en_place(resolu))
-        return True, "\n".join([t(self.langue, "dns_restaures")] + self._dns_en_place(resolu))
+        if oubliees and oubliees == len(reglages):  # aucun réglage n'a été touché
+            self.partiel, self.etat = True, (gravite.INFO, oubliees)  # ni réussite ni échec
+            return True, t(self.langue, "dns_carte_retiree")
+        return True, "\n".join([t(self.langue, "dns_restaures")] + retirees
+                               + self._dns_en_place(resolu))
 
     def _lecteurs(self):
         """Plusieurs lectures à la fois sur SSD ; une seule sur disque mécanique."""
@@ -1372,13 +1387,13 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         """Lecture seule : ne supprime rien."""
         lecteurs = self._lecteurs()
         utilise = shutil.disk_usage(racine).used or 1
-        resultat = parcourir(
+        resultat = parcours.parcourir(
             racine, lecteurs, supprimable, self.arret,
             lambda octets: self.progress(min(int(100 * octets / utilise), 99)))
         if resultat is None:
             self.partiel = self.annule = True  # affiché ⚠️
             return False, t(self.langue, "analyse_annulee")
-        dossiers, fichiers, candidats, (refus, erreurs, exemples) = resultat
+        dossiers, fichiers, candidats, (refus, erreurs, exemples, en_ligne) = resultat
         self.gros_fichiers = candidats
         lignes = [t(self.langue, "space_resume")]
         disque = shutil.disk_usage(racine)
@@ -1393,6 +1408,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                        for i, (o, p) in enumerate(heapq.nlargest(n, liste), 1)]
         if refus:
             lignes.append("🔵 " + t(self.langue, "space_refus", n=refus))
+        if en_ligne:
+            lignes.append("🔵 " + t(self.langue, "space_en_ligne", n=en_ligne))
         if erreurs:
             self.partiel = True
             lignes.append("🟠 " + t(self.langue, "space_partiel", n=erreurs))
@@ -1408,10 +1425,12 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             if self.arret():
                 break
             try:
-                infos = os.lstat(chemin)
-                # revérifié au dernier moment : fichier ordinaire et non protégé
+                with parcours.fichiers_en_ligne_visibles():
+                    infos = os.lstat(chemin)
+                # revérifié au dernier moment : fichier ordinaire, non protégé, présent ici
                 if (not supprimable(chemin) or not stat.S_ISREG(infos.st_mode)
-                        or getattr(infos, "st_file_attributes", 0) & REPARSE_POINT):
+                        or parcours.est_lien(infos)
+                        or getattr(infos, "st_file_attributes", 0) & parcours.EN_LIGNE):
                     raise OSError("protégé")
                 if corbeille:
                     issue = vers_corbeille(chemin)

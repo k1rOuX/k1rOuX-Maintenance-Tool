@@ -36,6 +36,7 @@ import erreurs
 import extras
 import icones
 import reglages
+import parcours
 import perso
 import serveurs_dns
 import systeme
@@ -498,13 +499,6 @@ def couleur_annonce(theme, fond):
 
 
 TAILLES = 8, 24  # la plus petite et la plus grande taille du texte du journal
-TEINTE = 0.1  # fond des consignes : plus forte, elle gêne la lecture dans le thème « Sépia »
-
-
-def melange(couleur, fond, part):
-    """Couleur posée sur le fond avec cette opacité : 0 pour le fond seul, 1 pour elle seule."""
-    paires = zip(QColor(couleur).getRgb()[:3], QColor(fond).getRgb()[:3])
-    return QColor(*(round(c * part + f * (1 - part)) for c, f in paires)).name()
 
 
 def appliquer_theme(theme):
@@ -527,8 +521,7 @@ def appliquer_theme(theme):
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
         "QLabel#bandeau { padding:0 14px; }"
         # ce qu'il faut faire avant de continuer : couleur des alertes du thème, sur fond teinté
-        f"QLabel#consigne {{ color:{alerte}; background:{melange(alerte, fond, TEINTE)};"
-        f" border:1px solid {melange(alerte, fond, 0.45)}; border-radius:6px; padding:6px 8px; }}"
+        + perso.style_consigne(alerte, fond) +
         # une courbe et ses chiffres, dans l'historique des performances
         f"QFrame#carte {{ background:{zone}; border:1px solid {bord}; border-radius:6px; }}"
         f"QFrame#carte[survol=true] {{ border-color:{accent}; }}"
@@ -2028,8 +2021,10 @@ class MainWindow(QMainWindow):
         noms = "\n".join(chemins[:15]) + ("\n…" if len(chemins) > 15 else "")
         question = t(self.langue, "confirmer_corbeille" if corbeille.isChecked()
                      else "confirmer_suppr", n=len(chemins), taille=taille())
+        en_ligne = sum(map(parcours.copie_en_ligne, chemins))
         if not oui_non(self, self.windowTitle(), question + "\n\n" + noms,
                        self.langue, icone=QMessageBox.Warning, non="annuler",
+                       avis=t(self.langue, "suppr_en_ligne", n=en_ligne) if en_ligne else "",
                        oui="bouton_corbeille" if corbeille.isChecked() else "bouton_definitif"):
             return None
         return chemins, corbeille.isChecked(), self.fichiers

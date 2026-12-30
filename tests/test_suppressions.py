@@ -13,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import core
+import demarrage
 import diagnostic
 import langues
 import orphelins
@@ -340,15 +341,18 @@ class SuppressionSure(Base):
 
 
 class Services(Base):
-    def purger(self, refus_arret=(), refus_relance=()):
+    def purger(self, refus_arret=(), refus_relance=(), dependants=None):
         """Purge de Windows Update avec un état propre à chaque service."""
+        dependants = dependants or {}
         etats = {"wuauserv": "RUNNING", "bits": "RUNNING"}
+        etats.update(dict.fromkeys(sum(dependants.values(), []), "RUNNING"))
         relances = []
 
         def commande(programme, verbe, service, *_):
             if programme == "sc":
                 return 0, etats[service]
-            if verbe == "stop":
+            if verbe == "stop":  # « /y » arrête d'abord les services dépendants
+                etats.update(dict.fromkeys(dependants.get(service, []), "STOPPED"))
                 if service in refus_arret:
                     return 2, ""
                 etats[service] = "STOPPED"
@@ -363,9 +367,30 @@ class Services(Base):
         self.coeur.selection = ["wu"]
         with mock.patch.object(self.coeur, "_dossiers_nettoyage", return_value={"wu": ([], 0)}), \
                 mock.patch.object(self.coeur, "_blocage", return_value=""), \
+                mock.patch.object(self.coeur, "_dependants",
+                                  side_effect=lambda s: dependants.get(s, [])), \
                 mock.patch.object(self.coeur, "_service", side_effect=commande):
             message = self.coeur.purge_caches()[1]
         return message, etats, relances
+
+    def test_services_dependants_relances(self):
+        """« net stop /y » les arrête aussi, même quand il échoue ensuite."""
+        for refus in ((), ("bits",)):
+            _, etats, relances = self.purger(refus, dependants={"bits": ["d1", "d2"]})
+            self.assertEqual(set(etats.values()), {"RUNNING"}, refus)
+            self.assertLess(relances.index("d1"), relances.index("d2"))
+        message, _, _ = self.purger(refus_relance=("d2",), dependants={"bits": ["d1", "d2"]})
+        self.assertIn(core.t("fr", "service_arrete", s="d2"), message)
+        self.assertTrue(self.coeur.partiel)
+
+    def test_lecture_des_dependants(self):
+        for reponse, attendu in (((0, "d1\nd2\nfini"), ["d1", "d2"]), ((0, "fini"), []),
+                                 ((0, ""), None), ((1, "refus"), None)):
+            with mock.patch.object(self.coeur, "_powershell", return_value=reponse):
+                if attendu is None:  # inconnus : rien ne sera arrêté
+                    self.assertRaises(OSError, self.coeur._dependants, "bits")
+                else:
+                    self.assertEqual(self.coeur._dependants("bits"), attendu)
 
     def test_etat_inconnu_ne_touche_pas_au_cache(self):
         cache = creer(self.dossier, "wu", "maj.cab", ancien=True)
@@ -421,6 +446,7 @@ class ExceptionsDesServices(Base):
         self.coeur.selection = ["wu"]
         with mock.patch.object(self.coeur, "_dossiers_nettoyage", return_value={"wu": ([], 0)}), \
                 mock.patch.object(self.coeur, "_blocage", return_value=""), \
+                mock.patch.object(self.coeur, "_dependants", return_value=[]), \
                 mock.patch.object(self.coeur, "_service", side_effect=commande):
             self.coeur.purge_caches()
         self.assertTrue(self.coeur.partiel or panne is None)
@@ -562,7 +588,7 @@ class CheminsDApplications(Base):
 
         with mock.patch.object(orphelins, "sous_cles", sous_cles), \
                 mock.patch.object(orphelins, "valeurs", valeurs), \
-                mock.patch.object(orphelins, "introuvable", lambda commande: commande):
+                mock.patch.object(orphelins, "introuvable", lambda commande, ruche: commande):
             trouvees = orphelins.detecter()
         self.assertEqual([(e["type"], e["nom"]) for e in trouvees], [("apppaths", "a.exe")])
 
@@ -609,6 +635,94 @@ class Registre(Base):
             with self.assertRaises(ValueError):
                 orphelins.restaurer("s")
         ecriture.assert_not_called()
+
+
+class FauxRegistre:
+    """Registre en mémoire, avec des clés dont Windows refuse la suppression."""
+    HKEY_LOCAL_MACHINE = HKEY_CURRENT_USER = "racine"
+    KEY_READ = KEY_WRITE = KEY_WOW64_64KEY = 0
+    REG_SZ = 1
+
+    def __init__(self, cles, refus=(), refus_annonce=True):
+        self.cles, self.refus, self.refus_annonce = cles, refus, refus_annonce
+
+    @contextlib.contextmanager
+    def OpenKey(self, _racine, chemin, _reserve, acces):
+        if chemin not in self.cles:
+            raise FileNotFoundError(chemin)
+        if acces & 0x10000 and self.refus_annonce and chemin in self.refus:
+            raise PermissionError(5, "Accès refusé")
+        yield chemin
+
+    @contextlib.contextmanager
+    def CreateKeyEx(self, _racine, chemin, _reserve, _acces):
+        self.cles.setdefault(chemin, {})
+        yield chemin
+
+    def noms(self, chemin):
+        debut = chemin + "\\"
+        return [c[len(debut):] for c in self.cles
+                if c.startswith(debut) and "\\" not in c[len(debut):]]
+
+    def QueryInfoKey(self, chemin):
+        return len(self.noms(chemin)), len(self.cles[chemin]), 0
+
+    def EnumKey(self, chemin, i):
+        return self.noms(chemin)[i]
+
+    def EnumValue(self, chemin, i):
+        return (*list(self.cles[chemin].items())[i], 1)
+
+    def SetValueEx(self, chemin, nom, _reserve, _genre, donnee):
+        self.cles[chemin][nom] = donnee
+
+    def DeleteKeyEx(self, _racine, chemin, _acces, _reserve):
+        if chemin in self.refus:
+            raise PermissionError(5, "Accès refusé")
+        del self.cles[chemin]
+
+
+class SuppressionEntiereOuRien(Base):
+    """Une clé que Windows garde ne perd pas ses sous-clés."""
+    def supprimer(self, **options):
+        cles = {"C": {"DisplayName": "Appli"}, "C\\A": {"x": "1"}, "C\\A\\D": {"y": "2"},
+                "C\\B": {}}
+        registre = FauxRegistre({c: dict(v) for c, v in cles.items()}, **options)
+        element = {"ruche": "HKLM", "chemin": "C", "valeur": None, "nom": "Appli"}
+        with mock.patch.object(orphelins, "winreg", registre), \
+                mock.patch.object(demarrage, "winreg", registre), \
+                mock.patch.object(orphelins, "detecter", return_value=[element]), \
+                mock.patch.object(orphelins, "sauvegarder", return_value="s.reg"):
+            faites, _, echecs, _ = orphelins.supprimer([element])
+        return len(faites), len(echecs), registre.cles, cles
+
+    def test_suppression(self):
+        self.assertEqual(self.supprimer()[:3], (1, 0, {}))
+
+    def test_refus(self):
+        for refus in ("C", "C\\B", "C\\A\\D"):
+            for annonce in (True, False):  # vu avant de commencer, ou seulement en route
+                faites, echecs, restantes, avant = self.supprimer(refus=(refus,),
+                                                                  refus_annonce=annonce)
+                self.assertEqual((faites, echecs), (0, 1))
+                self.assertEqual(restantes, avant, (refus, annonce))
+
+
+class EntreesDeTousLesComptes(Base):
+    def test_variable_propre_au_compte_laissee(self):
+        """Absent pour l'administrateur, le fichier existe peut-être pour un autre compte."""
+        with mock.patch.object(orphelins, "disque_fixe", return_value=True), \
+                mock.patch.object(orphelins, "existe", return_value=False), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": "C:\\Users\\a\\AppData\\Local",
+                                             "ProgramData": "C:\\ProgramData"}):
+            for commande, ruche, signalee in (
+                    ("%LOCALAPPDATA%\\x\\a.exe", "HKLM", False),
+                    ('"%LocalAppData%\\x\\a.exe" /u', "HKLM", False),
+                    ("%LOCALAPPDATA%\\x\\a.exe", "HKCU", True),
+                    ("%ProgramData%\\x\\a.exe", "HKLM", True),
+                    ("C:\\Jeux\\a.exe", "HKLM", True)):
+                self.assertEqual(bool(orphelins.introuvable(commande, ruche)), signalee,
+                                 (commande, ruche))
 
 
 class SauvegardesSuccessives(Base):

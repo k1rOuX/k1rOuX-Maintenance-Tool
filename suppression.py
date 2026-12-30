@@ -15,6 +15,12 @@ DOSSIER = 0x10
 LONG = "\\\\?\\"
 
 
+def en_ligne(etiquette):
+    """Vrai pour l'étiquette de OneDrive ou d'un service du même genre (IO_REPARSE_TAG_CLOUD et
+    ses variantes). Windows marque ces éléments comme des liens, mais ils n'en sont pas."""
+    return etiquette & 0xFFFF0FFF == 0x9000001A
+
+
 class Deplace(OSError):
     """L'élément n'est pas, ou plus, à l'endroit indiqué : il est laissé en place."""
 
@@ -68,7 +74,8 @@ def _effacer_windows(chemin, dossier):
         reel = ctypes.create_unicode_buffer(32768)
         if not noyau.GetFinalPathNameByHandleW(acces, reel, len(reel), 0):
             raise echec()
-        if (attributs[0] & LIEN or bool(attributs[0] & DOSSIER) != dossier
+        lien = attributs[0] & LIEN and not en_ligne(attributs[1])
+        if (lien or bool(attributs[0] & DOSSIER) != dossier
                 or os.path.normcase(reel.value) != os.path.normcase(attendu)):
             raise Deplace(chemin)
         # 4 : à supprimer dès que l'accès est refermé ; refusé pour un dossier non vide

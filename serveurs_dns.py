@@ -335,6 +335,24 @@ def chemin_sauvegarde():
     return os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX", "dns_precedent.json")
 
 
+CARTES_CONNUES = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
+
+
+def carte_retiree(guid):
+    """Vrai si Windows ne connaît plus cette carte. Une carte USB seulement débranchée garde sa
+    clé : son réglage reste à remettre. Dans le doute, faux."""
+    if not re.fullmatch(r"\{[0-9A-Fa-f-]{36}\}", guid):
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{CARTES_CONNUES}\\{guid}"):
+            return False
+    except FileNotFoundError:
+        return True
+    except (ImportError, OSError):
+        return False
+
+
 def _valide(reglage):
     return (isinstance(reglage, dict)
             and all(isinstance(reglage.get(c), list) for c in ("fixe4", "fixe6")))

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import stat
 import struct
 import sys
 import tempfile
@@ -459,12 +460,12 @@ class JournalEpure(unittest.TestCase):
 
 
 class EspaceDisque(unittest.TestCase):
-    def analyser(self, langue="fr"):
+    def analyser(self, langue="fr", en_ligne=0):
         coeur = core.CoreMaintenance(log=lambda texte: None, langue=langue)
-        resultat = ([[], []], [], [], (5, 0, []))
+        resultat = ([[], []], [], [], (5, 0, [], en_ligne))
         disque = mock.Mock(used=1, free=1, total=2)
         with mock.patch.object(coeur, "_lecteurs", return_value=1), \
-                mock.patch.object(core, "parcourir", return_value=resultat), \
+                mock.patch.object(core.parcours, "parcourir", return_value=resultat), \
                 mock.patch.object(core.shutil, "disk_usage", return_value=disque):
             return (*coeur.analyze_space(), coeur.partiel)
 
@@ -480,6 +481,66 @@ class EspaceDisque(unittest.TestCase):
             lignes = self.analyser(langue)[1].splitlines()
             self.assertEqual([tableau.role_conseil(langue, ligne) for ligne in lignes],
                              ["conseil_ok"] + [""] * (len(lignes) - 1), langue)
+
+
+class FichiersEnLigne(unittest.TestCase):
+    """OneDrive : Windows marque ses fichiers comme des liens, et certains ne sont pas là."""
+    NUAGE = 0x9000601A
+
+    def lire(self, *elements):
+        """(nom, dossier, attributs, étiquette) ; rend le relevé et les sous-dossiers lus."""
+        entrees = []
+        for nom, dossier, attributs, etiquette in elements:
+            infos = SimpleNamespace(st_mode=stat.S_IFDIR if dossier else stat.S_IFREG,
+                                    st_size=10, st_file_attributes=attributs,
+                                    st_reparse_tag=etiquette)
+            entrees.append(SimpleNamespace(path=nom, stat=lambda i=infos, **_: i))
+        releve = parcours.Releve()
+        with mock.patch.object(parcours.os, "scandir", return_value=entrees):
+            suivants = parcours.lire_dossier("C", (), releve, lambda chemin: True)
+        return releve, [chemin for chemin, _ in suivants]
+
+    def test_comptes_selon_leur_presence(self):
+        releve, dossiers = self.lire(
+            ("OneDrive", True, 0x410, self.NUAGE),        # à sa place : à parcourir
+            ("jonction", True, 0x410, 0xA0000003),        # vrai lien : jamais suivi
+            ("virtuel", True, 0x40410, self.NUAGE),
+            ("present", False, 0x420, self.NUAGE),
+            ("en_ligne", False, 0x401620, self.NUAGE),
+            ("ordinaire", False, 0x20, 0),
+            ("lien", False, 0x420, 0xA000000C))
+        self.assertEqual(dossiers, ["OneDrive"])
+        self.assertEqual(sorted(c for _, c in releve.candidats), ["ordinaire", "present"])
+        self.assertEqual((releve.octets, releve.en_ligne), (20, 2))
+
+    def test_jamais_supprimes_en_ligne_seulement(self):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        for attributs, etiquette, supprime in ((0x401620, self.NUAGE, False),
+                                               (0x420, 0xA000000C, False),
+                                               (0x420, self.NUAGE, True), (0x20, 0, True)):
+            infos = SimpleNamespace(st_mode=stat.S_IFREG, st_size=1, st_reparse_tag=etiquette,
+                                    st_file_attributes=attributs)
+            coeur.selection = (["D:\\a.bin"], False, [(1, "D:\\a.bin")])
+            with mock.patch.object(core.os, "lstat", return_value=infos), \
+                    mock.patch.object(core.suppression, "effacer") as effacer:
+                self.assertEqual(coeur.delete_files()[0], supprime)
+            self.assertEqual(effacer.called, supprime)
+
+    def test_visibles_puis_remis(self):
+        """Le réglage de Windows ne vaut que pendant la lecture."""
+        appels = []
+        regler = lambda mode: appels.append(mode.value) or 1
+        faux = SimpleNamespace(ntdll=SimpleNamespace(
+            RtlSetThreadPlaceholderCompatibilityMode=mock.Mock(side_effect=regler)))
+        with mock.patch.object(parcours.ctypes, "windll", faux, create=True):
+            with parcours.fichiers_en_ligne_visibles():
+                self.assertEqual(appels, [2])
+        self.assertEqual(appels, [2, 1])
+
+    def test_dits_dans_le_journal(self):
+        self.assertIn("🔵 Présents seulement en ligne (OneDrive…), non comptés : 3",
+                      EspaceDisque().analyser(en_ligne=3)[1])
+        self.assertNotIn("OneDrive", EspaceDisque().analyser()[1])
 
 
 class ElementsNonLus(unittest.TestCase):
@@ -506,8 +567,8 @@ class Protections(unittest.TestCase):
     def test_orphelins_prudents(self):
         with mock.patch.object(orphelins, "disque_fixe", return_value=True), \
                 mock.patch.object(orphelins, "existe", return_value=False):
-            self.assertIsNone(orphelins.introuvable(r"\\serveur\partage\a.exe"))
-            self.assertIsNotNone(orphelins.introuvable(r'"D:\Jeux\a.exe" -x'))
+            self.assertIsNone(orphelins.introuvable(r"\\serveur\partage\a.exe", "HKLM"))
+            self.assertIsNotNone(orphelins.introuvable(r'"D:\Jeux\a.exe" -x', "HKLM"))
 
 
 class Disques(unittest.TestCase):
@@ -894,6 +955,8 @@ class ReglagesOrigineAbimes(unittest.TestCase):
         self.memoire = os.path.join(self.dossier, "m.json")
         self.copie = os.path.join(self.dossier, "m_copie.json")
         for remplacement in (mock.patch.object(demarrage, "MEMOIRE", self.memoire),
+                             mock.patch.object(demarrage, "cle_absente",
+                                               lambda _, chemin: chemin.endswith("retire")),
                              mock.patch.object(erreurs, "DOSSIER", self.dossier),
                              mock.patch.object(erreurs, "FICHIER",
                                                os.path.join(self.dossier, "erreurs.log"))):
@@ -958,6 +1021,20 @@ class ReglagesOrigineAbimes(unittest.TestCase):
                 with self.assertRaises(erreurs.SauvegardeImpossible):
                     demarrage.appliquer([(souvenir("s")["element"], False)])
             modifier.assert_not_called()
+
+    def test_logiciel_desinstalle_depuis(self):
+        """Ni montré, ni source d'une erreur sans fin à chaque annulation."""
+        demarrage.ecrire_memoire({"s": souvenir("s"), "retire": souvenir("retire")})
+        self.assertEqual(self.detecter(), (["Actif", "s"], []))
+        for type_, code, oublie in (("service", 1060, True), ("tache", 2, True),
+                                    ("service", 5, False), ("tache", None, False),
+                                    ("service", None, False)):
+            demarrage.ecrire_memoire({"a": souvenir("a", type_)})
+            panne = erreurs.EchecWindows("x", code)
+            with mock.patch.object(demarrage, "modifier", side_effect=panne):
+                total, echecs = demarrage.annuler()
+            self.assertEqual((total, len(echecs)), (1, 0 if oublie else 1), (type_, code))
+            self.assertEqual(demarrage.lire_memoire() == {}, oublie)
 
     def test_une_entree_illisible_ne_bloque_pas_les_autres(self):
         demarrage.ecrire_memoire({"a": souvenir("a"), "b": souvenir("b")})
@@ -2046,10 +2123,11 @@ class LigneDeConfiguration(unittest.TestCase):
 class ChangementDNS(unittest.TestCase):
     """PowerShell et le réseau sont simulés."""
     def setUp(self):
-        self.dossier = tempfile.TemporaryDirectory()
+        self.dossier, self.retirees = tempfile.TemporaryDirectory(), set()
         self.addCleanup(self.dossier.cleanup)
         for remplacement in (
                 patch.dict(os.environ, {"LOCALAPPDATA": self.dossier.name}),
+                patch.object(serveurs_dns, "carte_retiree", lambda guid: guid in self.retirees),
                 patch.object(serveurs_dns, "pays", lambda: "FR"),
                 patch.object(serveurs_dns, "tester", self.reponses)):
             remplacement.start()
@@ -2227,6 +2305,17 @@ class ChangementDNS(unittest.TestCase):
         self.coeur.dns_apply()
         self.assertEqual(serveurs_dns.sauvegardes()[GUID]["fixe4"], ["9.9.9.9"])
 
+    def test_carte_retiree_du_pc(self):
+        """Rien à y rétablir : ni erreur sans fin, ni promesse d'un réglage remis."""
+        self.coeur.selection = {"id": "google", "ipv6": False}
+        self.coeur.dns_apply()
+        self.scripts.clear()
+        self.retirees.add(GUID)
+        self.assertEqual(self.coeur.dns_restore(), (True, core.t("fr", "dns_carte_retiree")))
+        self.assertEqual(tableau.icone(None if self.coeur.partiel else True, self.coeur.etat), "🔵")
+        self.assertEqual((self.scripts, serveurs_dns.sauvegardes()), ([], {}))
+        self.assertFalse(self.coeur.dns_restaurable)
+
     def test_echec_retour_en_arriere(self):
         self.resolution = False
         self.coeur.selection = {"id": "google", "ipv6": False}
@@ -2371,7 +2460,7 @@ class ChangementDNS(unittest.TestCase):
 
 
 class ReparationReseau(unittest.TestCase):
-    def coeur(self, dns_ok=True, codes=(0, 0), sauvegarde="C:/reseau.txt"):
+    def coeur(self, dns_ok=True, codes=(0, 0), sauvegarde=("C:/reseau.txt",)):
         coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
         coeur.commandes = []
 
@@ -2422,6 +2511,24 @@ class ReparationReseau(unittest.TestCase):
         coeur.network_test = lambda: (setattr(coeur, "reseau", ""), (False, "débranché"))[1]
         self.assertEqual(coeur.network_fix(), (False, "débranché"))
         self.assertEqual(coeur.reseau, "")
+
+    def test_configuration_en_deux_fichiers(self):
+        """La réponse de netsh est gardée telle quelle : Windows peut la relire."""
+        script = b"# d\xe9but\r\npushd interface ipv4\r\n"
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        reponses = {"ipconfig": (0, b"Carte Ethernet\r\n"), "netsh": (0, script)}
+        coeur._brut = lambda commande: reponses[commande[0]]
+        with tempfile.TemporaryDirectory() as dossier, \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": dossier}):
+            lisible, importable = coeur.sauvegarder_reseau()
+            with open(importable, "rb") as f:
+                self.assertEqual(f.read(), script)
+            with open(lisible, encoding="utf-8-sig") as f:
+                self.assertEqual(f.read(), "Carte Ethernet\n")
+            for panne in ((1, script), (0, b" ")):
+                reponses["netsh"] = panne
+                self.assertIsNone(coeur.sauvegarder_reseau())
+            self.assertEqual(len(os.listdir(os.path.join(dossier, "k1rOuX"))), 2)
 
     def test_rien_sans_sauvegarde(self):
         coeur = self.coeur(sauvegarde=None)
@@ -3029,7 +3136,7 @@ Au caractère Ligne:1 : 155
                         "device_problems", "battery_health", "check_updates", "update_all",
                         "network_reset"):
             coeur = self.coeur(self.POWERSHELL)
-            coeur.sauvegarder_reseau = lambda: "reseau.txt"
+            coeur.sauvegarder_reseau = lambda: ("reseau.txt",)
             with mock.patch.object(core.shutil, "disk_usage", return_value=disque), \
                     mock.patch.object(core, "lire_depuis", return_value=("", False)), \
                     mock.patch.object(core, "sur_batterie", return_value=False), \

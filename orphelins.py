@@ -20,13 +20,17 @@ except ImportError:  # hors Windows
 
 import affichage
 import erreurs
-from demarrage import CV, CV32, cle, sous_cles, valeurs
+from demarrage import CV, CV32, cle, cle_absente, sous_cles, valeurs
 from langues import t
 from questions import oui_non
 
 DOSSIER = os.path.join(erreurs.DOSSIER, "sauvegardes_registre")
 # réservé aux administrateurs : empreintes des sauvegardes, pour détecter toute modification
 EMPREINTES = r"Software\k1rOuX\MaintenanceTool\Sauvegardes"
+# variables qui ont la même valeur pour tous les comptes du PC
+COMMUNES = {"allusersprofile", "commonprogramfiles", "commonprogramfiles(x86)",
+            "commonprogramw6432", "programdata", "programfiles", "programfiles(x86)",
+            "programw6432", "public", "systemdrive", "systemroot", "windir"}
 EXTENSION = re.compile(r"\.(?:exe|com|bat|cmd|vbs|lnk|scr)(?=$|[\s,])", re.I)
 EMPLACEMENTS = {  # type : (ruche, chemin)
     "desinstall": (("HKLM", CV + r"\Uninstall"), ("HKLM", CV32 + r"\Uninstall"),
@@ -54,9 +58,16 @@ def existe(chemin):
     return True
 
 
-def introuvable(commande):
+def propre_au_compte(texte):
+    """Vrai si une variable du texte peut changer d'un compte à l'autre (%LOCALAPPDATA%…)."""
+    return any(v.lower() not in COMMUNES for v in re.findall("%([^%]+)%", texte))
+
+
+def introuvable(commande, ruche):
     """Chemin du programme désigné s'il est absent à coup sûr, sinon None."""
     brut = str(commande or "").strip()
+    if ruche == "HKLM" and propre_au_compte(brut):
+        return None  # entrée de tous les comptes : le fichier peut exister pour un autre
     variantes = [brut]
     if "%programfiles%" in brut.lower():  # une application 32 bits vise l'autre dossier
         variantes.append(re.sub("%programfiles%", "%ProgramFiles(x86)%", brut, flags=re.I))
@@ -89,10 +100,11 @@ def detecter():
             if (not v.get("DisplayName") or v.get("SystemComponent") == 1
                     or v.get("WindowsInstaller") == 1 or v.get("ParentKeyName")):
                 continue
-            absent = introuvable(v.get("UninstallString"))
+            absent = introuvable(v.get("UninstallString"), ruche)
             dossier = ntpath.expandvars(str(v.get("InstallLocation") or "")).strip('" ')
             try:
-                if not absent or (dossier and existe(dossier) and os.listdir(dossier)):
+                if not absent or (ruche == "HKLM" and propre_au_compte(
+                        str(v.get("InstallLocation") or ""))) or (dossier and existe(dossier) and os.listdir(dossier)):
                     continue
             except OSError:
                 continue
@@ -102,13 +114,13 @@ def detecter():
         for nom, commande in valeurs(ruche, base).items():
             # une valeur nommée mais vide ne lance rien : reste d'un logiciel
             vide = bool(nom) and isinstance(commande, str) and not commande.strip()
-            absent = "" if vide else introuvable(commande)
+            absent = "" if vide else introuvable(commande, ruche)
             if vide or absent:
                 elements.append({"type": "demarrage", "ruche": ruche, "chemin": base,
                                  "valeur": nom, "nom": nom, "fichier": absent})
     for ruche, base in EMPLACEMENTS["apppaths"]:
         for sous in sous_cles(ruche, base):
-            absent = introuvable(valeurs(ruche, f"{base}\\{sous}").get(""))
+            absent = introuvable(valeurs(ruche, f"{base}\\{sous}").get(""), ruche)
             if absent:
                 elements.append({"type": "apppaths", "ruche": ruche, "chemin": f"{base}\\{sous}",
                                  "valeur": None, "nom": sous, "fichier": absent})
@@ -205,11 +217,48 @@ def sauvegarder(elements):
 
 # ---------- suppression et restauration ----------
 
+def racine_de(ruche):
+    return winreg.HKEY_LOCAL_MACHINE if ruche == "HKLM" else winreg.HKEY_CURRENT_USER
+
+
+def verifier_droits(ruche, chemin):
+    """OSError si Windows refuserait de supprimer la clé ou l'une de ses sous-clés."""
+    # 0x10000 : droit de supprimer
+    with winreg.OpenKey(racine_de(ruche), chemin, 0,
+                        0x10000 | winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+        noms = [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+    for nom in noms:
+        verifier_droits(ruche, f"{chemin}\\{nom}")
+
+
 def supprimer_cle(ruche, chemin):
     for sous in sous_cles(ruche, chemin):
         supprimer_cle(ruche, f"{chemin}\\{sous}")
-    racine = winreg.HKEY_LOCAL_MACHINE if ruche == "HKLM" else winreg.HKEY_CURRENT_USER
-    winreg.DeleteKeyEx(racine, chemin, winreg.KEY_WOW64_64KEY, 0)
+    winreg.DeleteKeyEx(racine_de(ruche), chemin, winreg.KEY_WOW64_64KEY, 0)
+
+
+def supprimer_entiere(e, contenu):
+    """La clé et ses sous-clés, ou rien : un refus en route remet ce qui a été enlevé."""
+    verifier_droits(e["ruche"], e["chemin"])
+    try:
+        supprimer_cle(e["ruche"], e["chemin"])
+    except OSError:
+        if cle_absente(e["ruche"], e["chemin"]):
+            return  # enlevée au même moment par un autre programme
+        try:
+            completer(e["ruche"], e["chemin"], contenu)
+        except OSError as erreur:  # la sauvegarde .reg reste importable à la main
+            erreurs.noter(f"Entrées orphelines, remise de {e['chemin']} : {erreur!r}")
+        raise
+
+
+def completer(ruche, chemin, contenu):
+    """Remet les seules clés absentes : ce qui existe encore n'est pas touché."""
+    if cle_absente(ruche, chemin):
+        ecrire(ruche, chemin, pour_json(contenu))
+        return
+    for nom, sous in contenu["cles"].items():
+        completer(ruche, f"{chemin}\\{nom}", sous)
 
 
 def identite(e):
@@ -233,7 +282,7 @@ def supprimer(choisis):
     for e in elements:
         try:
             if e["valeur"] is None:
-                supprimer_cle(e["ruche"], e["chemin"])
+                supprimer_entiere(e, lire_cle(e["ruche"], e["chemin"]))
             else:
                 with cle(e["ruche"], e["chemin"], True) as k:
                     winreg.DeleteValue(k, e["valeur"])

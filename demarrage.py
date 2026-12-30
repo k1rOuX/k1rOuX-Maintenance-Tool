@@ -27,6 +27,7 @@ from questions import oui_non
 
 CV = r"Software\Microsoft\Windows\CurrentVersion"
 CV32 = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion"
+SERVICES = r"SYSTEM\CurrentControlSet\Services"
 APPROUVE = CV + r"\Explorer\StartupApproved" + "\\"
 STORE = (r"Software\Classes\Local Settings\Software\Microsoft\Windows"
          r"\CurrentVersion\AppModel\SystemAppData")
@@ -52,6 +53,17 @@ def valeurs(ruche, chemin):
                                          for i in range(winreg.QueryInfoKey(k)[1]))}
     except OSError:
         return {}
+
+
+def cle_absente(ruche, chemin):
+    """Vrai seulement si Windows répond que la clé n'existe pas (pas en cas de refus)."""
+    try:
+        with cle(ruche, chemin):
+            return False
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
 
 
 def sous_cles(ruche, chemin):
@@ -226,7 +238,8 @@ def detecter():
         manque("memoire", erreur)
     else:
         liste += [{**m["element"], "actif": False} for i, m in memoire.items()
-                  if i not in connus and m["element"]["type"] == "service"]
+                  if i not in connus and m["element"]["type"] == "service"
+                  and not cle_absente("HKLM", f"{SERVICES}\\{m['element']['nom']}")]
     return liste, manques
 
 
@@ -314,6 +327,10 @@ def appliquer(changements):
     return len(changements), echecs
 
 
+# codes de Windows : tâche introuvable, service inexistant
+DISPARU = {"tache": 2, "service": 1060}
+
+
 def annuler():
     """Retourne (nombre d'éléments à rétablir, échecs [(nom, erreur)])."""
     memoire, echecs = lire_memoire(), []
@@ -329,7 +346,10 @@ def annuler():
         except FileNotFoundError:
             del memoire[ident]  # la valeur n'existe déjà plus
         except (OSError, KeyError, TypeError, ValueError) as erreur:  # les autres sont rétablis
-            echecs.append((e["nom"], erreur))
+            if getattr(erreur, "code", None) == DISPARU.get(e.get("type"), ""):
+                del memoire[ident]  # logiciel désinstallé depuis : plus rien à rétablir
+            else:
+                echecs.append((e["nom"], erreur))
     ecrire_memoire(memoire)
     return total, echecs
 
@@ -586,6 +606,10 @@ class FenetreDemarrage(QDialog):
         self.info = QLabel()
         self.info.setWordWrap(True)
         layout.addWidget(self.info)
+        self.consigne = QLabel()
+        self.consigne.setObjectName("consigne")
+        self.consigne.setWordWrap(True)
+        layout.addWidget(self.consigne)
         self.masquer = QCheckBox(t(langue, "masquer_ms"))
         self.masquer.setChecked(True)
         self.masquer.toggled.connect(self.filtrer)
@@ -621,6 +645,7 @@ class FenetreDemarrage(QDialog):
 
     def analyser(self):
         self.info.setText(t(self.langue, "recherche"))
+        self.consigne.hide()
         for b in self.boutons[:3]:
             b.setEnabled(False)
         self.arbre.clear()
@@ -629,17 +654,17 @@ class FenetreDemarrage(QDialog):
         self.analyse.start()
 
     def avis(self, manques):
-        """Aide de la fenêtre, puis ce qui n'a pas pu être lu."""
+        """Aide de la fenêtre, et avertissement si tout n'a pas pu être lu."""
         conseil = "💡 " + t(self.langue, "conseil_reessayer")
         if "tout" in manques:
-            return f"❌ {t(self.langue, 'liste_echec')}\n{conseil}"
-        lignes = [t(self.langue, "aide_fenetre")]
+            return f"❌ {t(self.langue, 'liste_echec')}\n{conseil}", ""
+        lignes = []
         sources = [t(self.langue, "src_" + m) for m in manques if m != "memoire"]
         if sources:
             lignes += [f"⚠️ {t(self.langue, 'erreurs')} {', '.join(sources)}", conseil]
         if "memoire" in manques:
             lignes.append("⚠️ " + t(self.langue, "demarrage_abime"))
-        return "\n".join(lignes)
+        return t(self.langue, "aide_fenetre"), "\n".join(lignes)
 
     def remplir(self, elements, manques):
         self.arbre.setSortingEnabled(False)
@@ -658,7 +683,10 @@ class FenetreDemarrage(QDialog):
         for i, largeur in enumerate((270, 180, 160)):
             self.arbre.setColumnWidth(i, largeur)
         self.filtrer()
-        self.info.setText(self.avis(manques))
+        aide, alerte = self.avis(manques)
+        self.info.setText(aide)
+        self.consigne.setText(alerte)
+        self.consigne.setVisible(bool(alerte))
         for b in self.boutons[:3]:
             b.setEnabled(True)
         self.boutons[1].setEnabled("memoire" not in manques)  # plus rien à annuler
