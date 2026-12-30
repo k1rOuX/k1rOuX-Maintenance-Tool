@@ -2413,6 +2413,26 @@ class ChangementDNS(unittest.TestCase):
             lecture()
             self.assertFalse(self.coeur.dns_restaurable)
 
+    def test_reglage_garde_au_prochain_changement(self):
+        """Ce que la fenêtre annonce est ce que « Restaurer mes DNS » remettra."""
+        self.config = {"fixe4": "1.1.1.1,1.0.0.1",
+                       "fixe6": "2606:4700:4700::1111,2606:4700:4700::1001"}
+        self.coeur.dns_list()
+        self.assertEqual((self.coeur.dns["garde"], self.coeur.dns["retours"]),
+                         (False, ["cloudflare"]))
+        self.assertTrue(self.coeur.dns["ipv6"])
+        self.changer("google")
+        self.coeur.dns_list()
+        self.assertEqual((self.coeur.dns["garde"], self.coeur.dns["retours"]),
+                         (True, ["cloudflare"]))
+        self.config = {"fixe4": "9.9.9.9"}  # changé à la main dans Windows depuis
+        self.coeur.dns_list()
+        self.assertEqual((self.coeur.dns["garde"], self.coeur.dns["retours"]), (False, []))
+        self.config = {"fixe4": ""}  # automatique
+        self.abimer()
+        self.coeur.dns_list()
+        self.assertEqual((self.coeur.dns["garde"], self.coeur.dns["retours"]), (False, ["auto"]))
+
     def test_retour_a_l_original_explique(self):
         """Sans bouton « Restaurer mes DNS », le journal dit pourquoi, dans chaque langue."""
         for langue in ("fr", "en", *langues.AUTRES):

@@ -1831,7 +1831,9 @@ class MainWindow(QMainWindow):
             alerte.setWordWrap(True)
             disposition.addWidget(alerte)
         notes = ["dns_v6_inactif"] if donnees["inactif6"] else []
-        for cle in notes + ["dns_blocage", "dns_sauvegarde"]:
+        # ce que « Restaurer mes DNS » remettra : l'original, pas toujours le réglage en place
+        garde = "dns_garde_origine" if donnees["garde"] else "dns_garde_actuels"
+        for cle in notes + ["dns_blocage", garde]:
             note = QLabel(t(self.langue, cle))
             note.setObjectName("discret")
             note.setWordWrap(True)
@@ -1850,7 +1852,8 @@ class MainWindow(QMainWindow):
             return None
         identifiant, nom = cases[groupe.checkedButton()]
         adresses = serveurs_dns.adresses_de(identifiant, donnees["ipv6"])
-        question = t(self.langue, "dns_confirmer", nom=nom, carte=donnees["carte"])
+        question = t(self.langue, "dns_confirmer", nom=nom, carte=donnees["carte"]) + "\n" + t(
+            self.langue, "dns_est_origine" if identifiant in donnees["retours"] else garde)
         if adresses:
             question += "\n\n" + "\n".join(lisible(self.langue, a) for a in adresses)
         if not oui_non(self, self.windowTitle(), question, self.langue):
@@ -2018,12 +2021,11 @@ class MainWindow(QMainWindow):
         if dialogue.exec_() != QDialog.Accepted or not coches():
             return None
         chemins = [i.data(Qt.UserRole) for i in coches()]
-        noms = "\n".join(chemins[:15]) + ("\n…" if len(chemins) > 15 else "")
         question = t(self.langue, "confirmer_corbeille" if corbeille.isChecked()
                      else "confirmer_suppr", n=len(chemins), taille=taille())
         en_ligne = sum(map(parcours.copie_en_ligne, chemins))
-        if not oui_non(self, self.windowTitle(), question + "\n\n" + noms,
-                       self.langue, icone=QMessageBox.Warning, non="annuler",
+        if not oui_non(self, self.windowTitle(), question, self.langue,
+                       icone=QMessageBox.Warning, chemins=chemins, non="annuler",
                        avis=t(self.langue, "suppr_en_ligne", n=en_ligne) if en_ligne else "",
                        oui="bouton_corbeille" if corbeille.isChecked() else "bouton_definitif"):
             return None

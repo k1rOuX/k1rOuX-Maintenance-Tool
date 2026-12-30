@@ -410,6 +410,33 @@ def a_restaurer(config=None):
     return False
 
 
+def _deja_garde(contenu, config):
+    """Réglage d'origine conservé au prochain changement, ou None si celui en place, modifié
+    depuis dans Windows ou jamais enregistré, le devient."""
+    ancien = contenu.get(config["guid"])
+    if ancien and _memes_adresses(ancien.get("applique", ()), config["fixe4"] + config["fixe6"]):
+        return ancien
+    return None
+
+
+def adresses_appliquees(identifiant, ipv6, config):
+    """Adresses fixes en place après ce choix : sans IPv6, celles déjà fixées restent."""
+    adresses = adresses_de(identifiant, ipv6)
+    return adresses if ipv6 or identifiant == "auto" else adresses + config["fixe6"]
+
+
+def origine(config, identifiants, ipv6):
+    """(un réglage d'origine est déjà gardé, choix de la liste qui ramènent à l'origine)."""
+    try:
+        ancien = _deja_garde(sauvegardes(), config)
+    except originaux.Abimes:
+        ancien = None
+    reglage = ancien or config
+    adresses = reglage["fixe4"] + reglage["fixe6"]
+    return ancien is not None, [i for i in identifiants if _memes_adresses(
+        adresses_appliquees(i, ipv6, config), adresses)]
+
+
 def sauvegarder(config):
     """Enregistre le réglage d'origine. Un second changement par l'appli ne l'écrase
     pas ; un réglage modifié depuis dans Windows devient le nouvel original."""
@@ -417,8 +444,7 @@ def sauvegarder(config):
         contenu = originaux.reprendre(chemin_sauvegarde(), _valide)
     except OSError:  # le fichier abîmé n'a pas pu être mis de côté
         return False
-    ancien = contenu.get(config["guid"])
-    if ancien and _memes_adresses(ancien.get("applique", ()), config["fixe4"] + config["fixe6"]):
+    if _deja_garde(contenu, config):
         return True
     contenu[config["guid"]] = {"carte": config["carte"], "fixe4": config["fixe4"],
                                "fixe6": config["fixe6"],

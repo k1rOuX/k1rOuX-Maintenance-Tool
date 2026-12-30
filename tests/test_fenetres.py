@@ -31,6 +31,7 @@ import main
 import originaux
 import orphelins
 import perso
+import questions
 import serveurs_dns
 
 application = QApplication.instance() or QApplication([])
@@ -43,6 +44,7 @@ class Fenetre(QWidget):
     paquets = [("7-Zip", "7zip.7zip", "23.01", "24.00")]
     dns = {"carte": "Ethernet", "manuel": False, "panne": False, "actuel": "auto",
            "actuels": ["192.0.2.1"], "inactif6": False, "ipv6": False, "abime": False,
+           "garde": False, "retours": ["auto"],
            "auto": {"ms": 9, "possible": True},
            "choix": [{"id": f.id, "nom": f.nom, "categorie": f.categorie, "ms": 9,
                       "avantage": f.avantage, "inconvenient": f.inconvenient,
@@ -277,6 +279,31 @@ class ToucheEntree(unittest.TestCase):
                                    reverse=True)
             with self.subTest(theme):
                 self.assertGreaterEqual((clair + 0.05) / (sombre + 0.05), 4.5)
+
+    def test_reglage_dns_garde_annonce(self):
+        """La promesse « seront enregistrés » était fausse dès le deuxième changement."""
+        self.touche = Qt.Key_Return
+        for garde, retours, dans_la_fenetre, dans_la_question in (
+                (False, ["auto"], "dns_garde_actuels", "dns_garde_actuels"),
+                (True, ["auto"], "dns_garde_origine", "dns_garde_origine"),
+                (True, ["google"], "dns_garde_origine", "dns_est_origine")):
+            textes = []
+
+            def choisir(dialogue):
+                textes.extend(z.text() for z in dialogue.findChildren(QLabel))
+                next(b for b in dialogue.findChildren(QRadioButton)
+                     if b.text().startswith("Google")).click()
+                return QDialog.Accepted
+
+            with mock.patch.dict(self.fenetre.dns, garde=garde, retours=retours), \
+                    mock.patch.object(main.QDialog, "exec_", choisir), \
+                    mock.patch.object(main, "oui_non", return_value=True) as question:
+                self.assertEqual(main.MainWindow.choisir_dns(self.fenetre)["id"], "google")
+            lignes = question.call_args.args[2].splitlines()
+            for cle in ("dns_garde_actuels", "dns_garde_origine", "dns_est_origine"):
+                texte = langues.t("fr", cle)
+                self.assertEqual(texte in textes, cle == dans_la_fenetre, cle)
+                self.assertEqual(texte in lignes, cle == dans_la_question, cle)
 
     def test_dns_d_origine_abimes_signales(self):
         for abime in (False, True):
@@ -865,6 +892,37 @@ class SuppressionDeFichiers(unittest.TestCase):
         self.assertEqual(vus, [{"Envoyer à la corbeille": False, "Annuler": True},
                                {"Supprimer définitivement": False, "Annuler": True}])
 
+
+    def test_chemins_de_la_confirmation(self):
+        """Un long chemin était coupé après « C: » : raccourci au milieu, entier au survol."""
+        long = "C:\\Users\\Exemple\\Bureau" + "\\un dossier au nom assez long" * 5 + "\\film.mkv"
+        nom = "C:\\" + "n" * 200 + ".mkv"  # un nom de fichier plus long que la place
+
+        def montrer(boite):
+            boite.show()
+            application.processEvents()
+            zone = boite.findChild(QLabel, "qt_msgbox_label")
+            lignes = zone.text().splitlines()
+            for ligne in lignes:
+                self.assertLessEqual(zone.fontMetrics().horizontalAdvance(ligne),
+                                     zone.contentsRect().width(), ligne)
+            vus.append((lignes, zone.toolTip().splitlines()))
+            return QMessageBox.No
+
+        for langue in ("fr", "ar"):
+            for chemins, affiches in (([long, nom, "C:\\a.iso"], 3), ([long] * 20, 15)):
+                vus = []
+                with mock.patch.object(QMessageBox, "exec_", montrer):
+                    questions.oui_non(None, "", "Supprimer ?", langue, chemins=chemins)
+                lignes, survol = vus[0]
+                suite = ["…"] if len(chemins) > affiches else []
+                self.assertEqual(survol, chemins[:affiches] + suite)
+                self.assertEqual(lignes[:2], ["Supprimer ?", ""])
+                self.assertEqual(len(lignes), 2 + affiches + len(suite))
+                self.assertTrue(lignes[2].startswith("C:\\"), lignes[2])
+                self.assertTrue(lignes[2].endswith("\\film.mkv"), lignes[2])
+                self.assertIn("\\…\\", lignes[2])
+                self.assertEqual("C:\\a.iso" in lignes, affiches == 3)
 
     def test_copie_en_ligne_annoncee_avant(self):
         """Mis en valeur comme dans les fenêtres de choix, et absent quand il ne sert à rien."""

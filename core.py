@@ -1244,8 +1244,11 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
     def _choix_dns(self, config, pays, analyse, panne):
         """Ce que la fenêtre de choix des DNS doit afficher."""
         dns = serveurs_dns.propositions(config, pays, analyse["ipv6"])
+        ipv6 = serveurs_dns.regler_ipv6(config, analyse["ipv6"])
+        garde, retours = serveurs_dns.origine(
+            config, ["auto"] + [c["id"] for c in dns["choix"]], ipv6)
         dns.update(carte=config["carte"], panne=panne, abime=serveurs_dns.abimees(),
-                   ipv6=serveurs_dns.regler_ipv6(config, analyse["ipv6"]),
+                   ipv6=ipv6, garde=garde, retours=retours,
                    inactif6=bool(analyse["inactifs"]),
                    manuel=bool(config["fixe4"] or config["fixe6"]),
                    actuel=serveurs_dns.choix_actuel(config),
@@ -1306,8 +1309,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         regle, resolu = self._regler_dns(config["guid"], adresses, choix == "auto")
         self.progress(70)
         if regle and resolu:
-            fixes = adresses if ipv6 or choix == "auto" else adresses + config["fixe6"]
-            serveurs_dns.noter_applique(config["guid"], fixes)
+            serveurs_dns.noter_applique(
+                config["guid"], serveurs_dns.adresses_appliquees(choix, ipv6, config))
             self.dns_restaurable = serveurs_dns.a_restaurer()
             self.reseau = ""
             nom = (t(self.langue, "dns_automatique") if choix == "auto"

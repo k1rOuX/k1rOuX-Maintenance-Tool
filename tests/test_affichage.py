@@ -365,9 +365,9 @@ class CheminsLisibles(unittest.TestCase):
         with mock.patch.object(main.QDialog, "exec_", ouvrir), \
                 mock.patch.object(main, "oui_non", return_value=True) as question:
             choisis = main.MainWindow.choisir_fichiers(fenetre)
-        # abrégé à l'écran seulement : la question et la suppression gardent le chemin entier
+        # abrégé à l'écran seulement : la question et la suppression reçoivent le chemin entier
         self.assertEqual(choisis[0], [chemins[1]])
-        self.assertIn(chemins[1], question.call_args.args[2])
+        self.assertEqual(question.call_args.kwargs["chemins"], [chemins[1]])
 
 
 class JournalLisible(unittest.TestCase):
