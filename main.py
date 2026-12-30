@@ -606,7 +606,7 @@ def appliquer_theme(theme):
         "QPushButton::menu-indicator { image:none; width:0; }"
         f"QPushButton#categorie:checked {{ background:{accent}; color:{perso.texte_sur(accent)};"
         f" border-color:{accent}; }}"
-        f"QRadioButton:disabled {{ color:{discret}; }}"
+        f"QRadioButton:disabled, QLabel:disabled {{ color:{discret}; }}"
         f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
         f"QPushButton#groupe:hover {{ color:{texte}; }}"
@@ -774,9 +774,6 @@ class Worker(QThread):
                 and not core.annule):
             nom_date = tableau.TUILES.get(cle, cle)
             preferences().setValue(f"dernier/{nom_date}", f"{date} {icone}")
-        # vider seulement le cache DNS n'est pas une maintenance du PC
-        if cle in MAINTENANCE - {"dns"} and succes is not False:
-            preferences().setValue("maintenance", datetime.now().isoformat())
 
     def titre(self, cle):
         if cle in ("upgrade", "dnstool", "delete"):
@@ -1810,6 +1807,7 @@ class MainWindow(QMainWindow):
                 ligne.setWordWrap(True)
                 marge = (0, 24) if self.layoutDirection() == Qt.RightToLeft else (24, 0)
                 ligne.setContentsMargins(marge[0], 0, marge[1], 6 if discret else 0)
+                ligne.setEnabled(possible)  # impossible à choisir : tout son texte est grisé
                 ou.addWidget(ligne)
             groupe.addButton(case)
             cases[case] = (identifiant, nom, blocage)
@@ -2292,6 +2290,11 @@ class MainWindow(QMainWindow):
                   if i in ("⚠️", "❌")]
         total = len(self.worker.cles)
         self.fin = len(faites) == total, len(points), time.monotonic() - self.debut
+        # menée à son terme, et pas pour une lecture ou le seul cache DNS : une étape lancée
+        # à part, ou une maintenance arrêtée, ne repousse pas le rappel des 30 jours
+        if self.fin[0] and any(cle in MAINTENANCE - {"dns"} and succes is not False
+                               for cle, (_, succes, _) in zip(self.worker.cles, resultats)):
+            dater_maintenance()
         self.ajouter_titre(t(self.langue, "bilan"))
         self.ajouter_log(tableau.bilan_maintenance(
             self.langue, points, len(faites), total, titres.values(), self.fin[2]))
@@ -2388,9 +2391,12 @@ def relancer_en_admin():
     return code > 32
 
 
+def dater_maintenance():
+    """« Dernière maintenance » : après « Lancer la maintenance » ou la maintenance mensuelle."""
+    preferences().setValue("maintenance", datetime.now().isoformat())
+
+
 def noter_date(cle, succes):
-    if succes is not False:
-        preferences().setValue("maintenance", datetime.now().isoformat())
     date = f"{datetime.now():%d/%m %H:%M}"
     preferences().setValue(f"dernier/{cle}", f"{date} {tableau.icone(succes, None)}")
 
@@ -2426,8 +2432,9 @@ def main():
     erreurs.installer()
     systeme.fiabiliser_environnement()  # avant Qt et avant tout outil de Windows
     if "--auto" in sys.argv:  # tâche planifiée : ni fenêtre ni demande d'élévation
-        extras.maintenance_auto(preferences().value("langue", "en"), noter_date,
-                                prevenir_mensuelle)
+        if extras.maintenance_auto(preferences().value("langue", "en"), noter_date,
+                                   prevenir_mensuelle):
+            dater_maintenance()
         return
     if sys.platform == "win32" and not est_admin() and relancer_en_admin():
         return

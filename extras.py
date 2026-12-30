@@ -334,16 +334,17 @@ def fenetre_ouverte():
 
 def maintenance_auto(langue, noter_date, prevenir):
     """Exécution sans fenêtre lancée par le Planificateur de tâches (--auto).
-    prevenir(langue, texte) : appelé seulement s'il y a quelque chose à regarder."""
+    prevenir(langue, texte) : appelé seulement s'il y a quelque chose à regarder.
+    Rend True si la maintenance est allée à son terme, avec au moins une étape réussie."""
     if not est_admin():
         erreurs.noter("Maintenance automatique : droits administrateur absents.")
-        return
+        return False
     date = f"{datetime.now():%d/%m %H:%M}"
     if fenetre_ouverte():  # une réparation y est peut-être en cours
         prevenir(langue, "\n".join(["🔵 " + t(langue, "mens_ouverte", date=date),
                                     "💡 " + t(langue, "mens_conseil")]))
-        return
-    lignes, a_voir = [f"{datetime.now():%Y-%m-%d %H:%M} — v{VERSION}"], []
+        return False
+    lignes, a_voir, reussie = [f"{datetime.now():%Y-%m-%d %H:%M} — v{VERSION}"], [], False
     core = CoreMaintenance(log=lignes.append, langue=langue)
     for methode in CLES_AUTO:
         try:
@@ -361,6 +362,7 @@ def maintenance_auto(langue, noter_date, prevenir):
             lignes.append(core.rapport)
             core.rapport = ""
         noter_date(cle, succes)
+        reussie = reussie or succes is not False
     try:
         os.makedirs(erreurs.DOSSIER, exist_ok=True)
         with open(os.path.join(erreurs.DOSSIER, "maintenance_auto.log"), "w",
@@ -370,3 +372,4 @@ def maintenance_auto(langue, noter_date, prevenir):
         erreurs.noter(str(e))
     if a_voir:
         prevenir(langue, "\n".join(["⚠️ " + t(langue, "mens_avis", date=date), *a_voir]))
+    return reussie

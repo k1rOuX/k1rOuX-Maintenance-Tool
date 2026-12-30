@@ -184,6 +184,15 @@ TEXTES = {
 TEXTES.update(NOUVEAUX)
 
 
+def insecables(texte):
+    """Espaces que la ponctuation française exige : sans eux, un « ? » ou un guillemet
+    peut se retrouver seul au début ou à la fin d'une ligne."""
+    return re.sub(r" (?=[?!:;»%])|(?<=«) ", "\u00a0", texte)
+
+
+TEXTES.update({cle: (insecables(fr), en) for cle, (fr, en) in TEXTES.items()})
+
+
 def lisible(langue, texte):
     """En arabe, garde une adresse ou une valeur technique de gauche à droite
     (sinon « 2606:4700::1112 » s'affiche à l'envers)."""

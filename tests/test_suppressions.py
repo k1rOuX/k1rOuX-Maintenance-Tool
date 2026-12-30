@@ -66,7 +66,7 @@ class GrosFichiers(Base):
         succes, resume = self.coeur.delete_files()
         self.assertTrue(succes)
         # définitif : le journal le dit, et ne parle pas d'échecs quand il n'y en a pas
-        self.assertEqual(resume, "1 fichier(s) supprimé(s) définitivement, 0,0 Mo libérés.")
+        self.assertEqual(resume, "1 fichier(s) supprimé(s) définitivement, 1 Ko libérés.")
         self.assertFalse(os.path.exists(choisi))
         self.assertTrue(os.path.exists(autre))
 
@@ -86,7 +86,7 @@ class GrosFichiers(Base):
             succes, resume = self.coeur.delete_files()
         self.assertFalse(succes)
         self.assertEqual(resume.splitlines(), [
-            "Aucun fichier supprimé.", "❌ Non fait : 1", "💡 " + langues.t("fr", "conseil_fichier"),
+            "Aucun fichier supprimé.", "❌ Non fait\u00a0: 1", "💡 " + langues.t("fr", "conseil_fichier"),
             langues.t("fr", "rapport")])  # refusé par l'application : pas de « message de Windows »
         self.assertTrue(os.path.exists(fichier))
 
@@ -158,7 +158,7 @@ class IssueDeLaCorbeille(Base):
         icone, _, resume = self.supprimer(["corbeille", "direct", "garde", "inconnu", "echec"])
         self.assertEqual((icone, self.restants), ("⚠️", 2))
         self.assertEqual(len(resume.splitlines()), 7)
-        self.assertIn("❌ Non fait : 1", resume.splitlines())
+        self.assertIn("❌ Non fait\u00a0: 1", resume.splitlines())
         icone, _, resume = self.supprimer(["echec"])
         self.assertEqual((icone, resume.splitlines()[0]), ("❌", "Aucun fichier supprimé."))
 
@@ -582,7 +582,7 @@ class Apercu(Base):
         succes, message = self.mesurer([self.dossier], refus)
         self.assertTrue(succes)
         self.assertTrue(self.coeur.partiel)
-        self.assertIn("incomplète : 1", message)
+        self.assertIn("incomplète\u00a0: 1", message)
 
     def test_dossier_absent_non_signale(self):
         absent = os.path.join(self.dossier, "absent")

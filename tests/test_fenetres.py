@@ -306,10 +306,43 @@ class ToucheEntree(unittest.TestCase):
                 self.assertEqual(texte in textes, cle == dans_la_fenetre, cle)
                 self.assertEqual(texte in lignes, cle == dans_la_question, cle)
 
+    def test_serveur_qui_ne_repond_pas_grise_en_entier(self):
+        """Ce qu'il bloque restait en blanc, comme s'il pouvait être choisi."""
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        self.addCleanup(application.setPalette, application.palette())
+        choix = [dict(c, ms=None if c["id"] == "quad9" else 9) for c in self.fenetre.dns["choix"]]
+        vus = {}
+
+        def regarder(dialogue):
+            dialogue.setAttribute(Qt.WA_DontShowOnScreen)
+            dialogue.show()
+            for case in dialogue.findChildren(QRadioButton):
+                bloc = case.parentWidget().layout()
+                rang = bloc.indexOf(case)
+                for zone in (bloc.itemAt(rang + 1).widget(), bloc.itemAt(rang + 2).widget()):
+                    vus.setdefault(case.text().split(" (")[0], []).append(
+                        (zone.isEnabled(), affiche(zone, main.THEMES[theme][2])))
+            return QDialog.Rejected
+
+        def affiche(zone, couleur):
+            """Le texte a-t-il des points de cette couleur ?"""
+            image = zone.grab().toImage()
+            return any(image.pixelColor(x, y).name() == couleur.lower()
+                       for x in range(image.width()) for y in range(image.height()))
+
+        for theme in ("cx", "clair"):
+            main.appliquer_theme(theme)
+            vus.clear()
+            with mock.patch.dict(self.fenetre.dns, choix=choix), \
+                    mock.patch.object(main.QDialog, "exec_", regarder):
+                self.assertIsNone(main.MainWindow.choisir_dns(self.fenetre))
+            self.assertEqual(vus["Quad9"], [(False, False)] * 2, theme)
+            self.assertEqual(vus["CleanBrowsing"][0], (True, True), theme)
+
     def test_ce_que_bloque_un_dns_est_dit_avant_de_choisir(self):
         """L'onglet « Anti-publicités » taisait la protection contre les sites malveillants."""
         self.touche = Qt.Key_Return
-        attendu = ("Bloque : sites malveillants, faux sites (hameçonnage), serveurs qui pilotent "
+        attendu = ("Bloque\u00a0: sites malveillants, faux sites (hameçonnage), serveurs qui pilotent "
                    "des PC infectés, publicités, pisteurs")
         textes, onglets = [], []
 
@@ -730,8 +763,8 @@ class EchecsExpliques(unittest.TestCase):
 
     def test_changement_refuse(self):
         refus = erreurs.EchecWindows("Accès refusé.", 0x80070005, "sortie complète")
-        for echecs, titre in (([("A", refus)], "⚠️ Changements non faits : 1 sur 2"),
-                              ([("A", refus), ("B", refus)], "❌ Changements non faits : 2 sur 2")):
+        for echecs, titre in (([("A", refus)], "⚠️ Changements non faits\u00a0: 1 sur 2"),
+                              ([("A", refus), ("B", refus)], "❌ Changements non faits\u00a0: 2 sur 2")):
             self.parent.journal.clear()
             with mock.patch.object(demarrage, "appliquer", return_value=(2, echecs)):
                 self.demarrer("A", "B").valider()
@@ -803,7 +836,7 @@ class EchecsExpliques(unittest.TestCase):
         for resultat, titre, presents in (
                 (([a], "s.reg", [], []), "✅ 1 entrée(s) supprimée(s).", ["💾"]),
                 (([a], "s.reg", [refus], []), "⚠️ 1 entrée(s) supprimée(s).",
-                 ["Refusé par Windows : 1", "Beta", "💡 Vous pouvez laisser ces entrées", "💾"]),
+                 ["Refusé par Windows\u00a0: 1", "Beta", "💡 Vous pouvez laisser ces entrées", "💾"]),
                 (([], "s.reg", [refus], []), "❌ Aucune entrée n'a été supprimée.", ["Beta"]),
                 (([], "", [], [b]), "🔵 Aucune entrée n'a été supprimée.", [laissees, "Beta"]),
                 (([a], "s.reg", [], [b]), "✅ 1 entrée(s) supprimée(s).", [laissees, "Beta"])):
@@ -819,7 +852,7 @@ class EchecsExpliques(unittest.TestCase):
         impossible.__cause__ = OSError("disque absent")
         texte, _ = self.supprimer(impossible)
         self.assertIn("rien n'a été supprimé", texte)
-        self.assertIn("Message de Windows : disque absent", texte)
+        self.assertIn("Message de Windows\u00a0: disque absent", texte)
         self.assertIn("💡", texte)
 
     def test_restauration_en_echec(self):
@@ -1018,17 +1051,31 @@ class LisibiliteDesThemes(unittest.TestCase):
 
 
 class DateDeMaintenance(unittest.TestCase):
-    def test_le_cache_dns_seul_ne_compte_pas(self):
-        for cle, succes, attendu in (("dns", True, False), ("clean", True, True), ("bin", True, True),
-                                     ("clean", None, True), ("clean", False, False), ("info", True, False)):
+    def test_une_etape_lancee_seule_ne_compte_pas(self):
+        """Vider la corbeille faisait croire à une maintenance, et repoussait le rappel."""
+        for cle, succes in (("dns", True), ("clean", True), ("bin", True), ("clean", None),
+                            ("clean", False), ("sfc", True), ("info", True)):
             reglages = {}
             faux = mock.Mock(setValue=reglages.__setitem__)
             travail = main.Worker([cle], "fr")
             coeur = mock.Mock(etat=None, rapport="", annule=False)
             with mock.patch.object(main, "preferences", lambda: faux):
                 travail.conclure(cle, "x", coeur, succes, "", [])
-            self.assertEqual("maintenance" in reglages, attendu, (cle, succes))
+            self.assertNotIn("maintenance", reglages, (cle, succes))
             self.assertIn("dernier/" + main.tableau.TUILES.get(cle, cle), reglages)
+
+
+    def test_la_mensuelle_compte_si_elle_est_allee_au_bout(self):
+        for faite in (True, False):
+            reglages = {}
+            with mock.patch.object(main.sys, "argv", ["x", "--auto"]), \
+                    mock.patch.object(main.erreurs, "installer"), \
+                    mock.patch.object(main.systeme, "fiabiliser_environnement"), \
+                    mock.patch.object(main.extras, "maintenance_auto", return_value=faite), \
+                    mock.patch.object(main, "preferences", lambda: mock.Mock(
+                        setValue=reglages.__setitem__)):
+                main.main()
+            self.assertEqual("maintenance" in reglages, faite)
 
 
 class DateApresUnArret(unittest.TestCase):
@@ -1213,13 +1260,14 @@ class PointDecoche(unittest.TestCase):
 
     def test_question_de_la_corbeille(self):
         """Elle ne disait ni la taille, ni que tous les disques sont concernés."""
-        generale = "Supprimer définitivement le contenu de la corbeille, sur tous les disques ?"
+        generale = "Supprimer définitivement le contenu de la corbeille, sur tous les disques\u00a0?"
         for contenu, attendu in (
                 ((1240, int(3.2 * 1024 ** 3)),
                  "Supprimer définitivement les 1\u00a0240 éléments de la corbeille (3,20\u00a0Go), "
-                 "sur tous les disques ?"),
+                 "sur tous les disques\u00a0?"),
+                ((1, 200), "Supprimer définitivement le seul élément de la corbeille (1\u00a0Ko)\u00a0?"),
                 ((1, 5 * 1024 ** 2),
-                 "Supprimer définitivement le seul élément de la corbeille (5,0\u00a0Mo) ?"),
+                 "Supprimer définitivement le seul élément de la corbeille (5,0\u00a0Mo)\u00a0?"),
                 ((0, 0), generale), (None, generale)):  # vide, ou illisible
             self.assertEqual(self.lancer(cles=["bin"], corbeille=contenu)[0], [attendu])
 
@@ -1497,16 +1545,16 @@ class FinDeMaintenance(VraieFenetre):
         """Les étapes sautées ne comptent pas."""
         self.maintenance(lus={"disks": ("Santé des disques", "✅", "")})
         self.assertEqual([s.split("  (")[0] for s in self.statuts],
-                         ["Étape 1 sur 3 en cours : Point de restauration",
-                          "Étape 2 sur 3 en cours : Nettoyage temporaire",
-                          "Étape 3 sur 3 en cours : Vider le cache DNS"])
+                         ["Étape 1 sur 3 en cours\u00a0: Point de restauration",
+                          "Étape 2 sur 3 en cours\u00a0: Nettoyage temporaire",
+                          "Étape 3 sur 3 en cours\u00a0: Vider le cache DNS"])
         self.maintenance(choix=["clean"])  # une seule étape : rien à compter
-        self.assertTrue(self.statuts[0].startswith("En cours : Nettoyage temporaire"))
+        self.assertTrue(self.statuts[0].startswith("En cours\u00a0: Nettoyage temporaire"))
 
     def test_aucun_probleme(self):
         fenetre = self.maintenance(lus={"disks": ("Santé des disques", "✅", "")})
         self.assertRegex(fenetre.fin_maintenance.text(),
-                         r"^✅ Maintenance terminée : aucun problème \(\d+,\d s\)$")
+                         r"^✅ Maintenance terminée\u00a0: aucun problème \(\d+,\d s\)$")
         self.assertTrue(fenetre.fin_maintenance.isVisibleTo(fenetre))
         self.assertFalse(fenetre.progression.isVisibleTo(fenetre))
         for texte in ("✅ Maintenance terminée : aucun problème", "Étapes faites : 3 sur 3",
@@ -1514,11 +1562,24 @@ class FinDeMaintenance(VraieFenetre):
             self.assertIn(texte, self.journal)
         self.fenetre_bilan.assert_not_called()
 
+    def test_date_de_la_derniere_maintenance(self):
+        """Elle ne change qu'après une maintenance menée à son terme."""
+        for cas, attendu in (({}, True), ({"echecs": ["dns"]}, True),
+                             ({"choix": ["clean", "dns"], "echecs": ["clean"]}, False),
+                             ({"choix": ["dns"]}, False), ({"choix": ["disks", "dns"]}, False),
+                             ({"choix": ["clean", "chkdsk"], "arret": "clean"}, False),
+                             ({"echecs": ["restore"]}, False)):
+            self.reglages.remove("maintenance")
+            fenetre = self.maintenance(**cas)
+            self.assertEqual(self.reglages.contains("maintenance"), attendu, cas)
+            self.assertEqual("maintenance : —" in fenetre.bandeau.text().replace("\u00a0", " ")
+                             .replace("&nbsp;", " "), not attendu, cas)
+
     def test_points_a_voir(self):
         """Un problème lu à l'ouverture compte aussi : il est toujours là."""
         fenetre = self.maintenance(lus={"disks": ("Santé des disques", "⚠️", "")},
                                    echecs=["clean"])
-        self.assertIn("⚠️ Maintenance terminée : 2 points à voir", fenetre.fin_maintenance.text())
+        self.assertIn("⚠️ Maintenance terminée\u00a0: 2 points à voir", fenetre.fin_maintenance.text())
         self.assertIn("⚠️ Santé des disques", self.journal)
         self.assertIn("❌ Nettoyage temporaire", self.journal)
         self.assertNotIn("Vider le cache DNS", self.journal)
@@ -1571,7 +1632,7 @@ class FinDeMaintenance(VraieFenetre):
         with mock.patch.object(main, "LONGUES", {"clean"}):
             self.maintenance(alerte=True)
         texte = self.fenetre_bilan.call_args[0][2]
-        self.assertTrue(texte.startswith("✅ Maintenance terminée : aucun problème\n\n✅ Point"))
+        self.assertTrue(texte.startswith("✅ Maintenance terminée\u00a0: aucun problème\n\n✅ Point"))
         self.assertEqual(self.notification.call_args[0][1], texte)
 
 

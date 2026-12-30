@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 from diagnostic import DELAI_LECTURE, Diagnostic, dossiers_temp, est_ancien
 import erreurs as journal_erreurs
 from erreurs import SansReponse, noter, phrase_utile
-from langues import par_phrases, t, lisible, nombre
+from langues import entier, par_phrases, t, lisible, nombre
 import historique
 import memoire
 import originaux
@@ -124,8 +124,11 @@ DECIMALE_GB = re.compile(r"(\d+)[.,](\d+)(?= (?:GB|/))")  # « 15.9 » dans « 1
 def taille_lisible(octets, langue="fr"):
     if octets >= 1024 ** 3:
         texte = f"{nombre(langue, octets / 1024 ** 3, 2)} {'Go' if langue == 'fr' else 'GB'}"
-    else:
+    elif octets >= 1024 ** 2 - 512:  # en dessous, s'arrondit à moins de 1 024 Ko
         texte = f"{nombre(langue, octets / 1024 ** 2)} {'Mo' if langue == 'fr' else 'MB'}"
+    else:  # quelques octets ne font pas « 0 Ko » : le fichier paraîtrait vide
+        ko = max(1, round(octets / 1024)) if octets > 0 else 0
+        texte = f"{entier(langue, ko)} {'Ko' if langue == 'fr' else 'KB'}"
     return lisible(langue, texte)
 
 

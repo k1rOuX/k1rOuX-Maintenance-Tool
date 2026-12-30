@@ -538,7 +538,7 @@ class FichiersEnLigne(unittest.TestCase):
         self.assertEqual(appels, [2, 1])
 
     def test_dits_dans_le_journal(self):
-        self.assertIn("🔵 Présents seulement en ligne (OneDrive…), non comptés : 3",
+        self.assertIn("🔵 Présents seulement en ligne (OneDrive…), non comptés\u00a0: 3",
                       EspaceDisque().analyser(en_ligne=3)[1])
         self.assertNotIn("OneDrive", EspaceDisque().analyser()[1])
 
@@ -639,7 +639,7 @@ class Dism(unittest.TestCase):
         message = self.lancer((87, sortie))[1]
         self.assertIn("Paramètre incorrect.", message)
         self.assertNotIn("10.0.1.1", message)
-        self.assertIn("Code : 87", message)
+        self.assertIn("Code\u00a0: 87", message)
 
     def test_verdict_apres_la_barre(self):
         ligne = "[==========================100.0%==========================] " + self.SAIN
@@ -752,18 +752,18 @@ La vérification des fichiers est terminée.
     def test_chkdsk_ne_cache_pas_les_secteurs_defectueux(self):
         succes, partiel, message, coeur = self.chkdsk(0, self.bilan("de", 1024))
         self.assertEqual((succes, partiel), (False, True))  # affiché ⚠️
-        self.assertIn("⚠️ Secteurs défectueux : 1024 Ko", message)
+        self.assertIn("⚠️ Secteurs défectueux\u00a0: 1024 Ko", message)
         self.assertIn("💡 Windows n'utilise plus ces zones", message)
-        self.assertIn("« Santé des disques »", message)
+        self.assertIn("«\u00a0Santé des disques\u00a0»", message)
         self.assertFalse(coeur.erreurs_disque)  # chkdsk /r n'y changerait rien
 
     def test_chkdsk_sain_ou_illisible(self):
         succes, partiel, message, _ = self.chkdsk(0, self.bilan("es", 0))
         self.assertEqual((succes, partiel), (True, False))
-        self.assertIn("✅ Secteurs défectueux : 0 Ko", message)
+        self.assertIn("✅ Secteurs défectueux\u00a0: 0 Ko", message)
         succes, _, message, _ = self.chkdsk(0, "texte inattendu")
         self.assertTrue(succes)
-        self.assertIn("🔵 Secteurs défectueux : — Ko", message)
+        self.assertIn("🔵 Secteurs défectueux\u00a0: — Ko", message)
         succes, partiel, message, coeur = self.chkdsk(3, "Accès refusé")
         self.assertEqual((succes, partiel, coeur.erreurs_disque), (False, False, True))
         self.assertNotIn("Secteurs", message)
@@ -780,13 +780,13 @@ La vérification des fichiers est terminée.
                 mock.patch.object(extras.erreurs, "DOSSIER", dossier), \
                 mock.patch.object(core.shutil, "disk_usage",
                                   return_value=mock.Mock(free=1, total=2)):
-            extras.maintenance_auto("fr", dates.__setitem__,
-                                    lambda langue, texte: avis.append(texte))
+            self.assertTrue(extras.maintenance_auto("fr", dates.__setitem__,
+                                                    lambda langue, texte: avis.append(texte)))
             with open(os.path.join(dossier, "maintenance_auto.log"), encoding="utf-8") as f:
                 journal = f.read()
         self.assertEqual(dates, {"clean": True, "chkdsk": None})
         self.assertIn("✅ propre", journal)
-        self.assertIn("⚠️ Secteurs défectueux : 8 Ko", journal)
+        self.assertIn("⚠️ Secteurs défectueux\u00a0: 8 Ko", journal)
         # annoncé à l'utilisateur, avec la seule étape à regarder
         self.assertEqual(len(avis), 1)
         self.assertTrue(avis[0].startswith("⚠️ Maintenance mensuelle du "), avis)
@@ -794,26 +794,30 @@ La vérification des fichiers est terminée.
         self.assertIn("8 Ko", avis[0])
         self.assertNotIn("propre", avis[0])
 
-    def mensuelle(self, ouverte):
+    def mensuelle(self, ouverte, succes=True):
         coeur, avis = mock.Mock(partiel=False, rapport=""), []
-        coeur.clean_temp.return_value = coeur.run_chkdsk.return_value = (True, "bien")
+        coeur.clean_temp.return_value = coeur.run_chkdsk.return_value = (succes, "bien")
         with tempfile.TemporaryDirectory() as dossier, \
                 mock.patch.object(extras, "est_admin", return_value=True), \
                 mock.patch.object(extras, "fenetre_ouverte", return_value=ouverte), \
                 mock.patch.object(extras, "CoreMaintenance", return_value=coeur), \
                 mock.patch.object(extras.erreurs, "DOSSIER", dossier):
-            extras.maintenance_auto("fr", lambda *_: None,
-                                    lambda langue, texte: avis.append(texte))
+            self.faite = extras.maintenance_auto("fr", lambda *_: None,
+                                                 lambda langue, texte: avis.append(texte))
         return coeur, avis
 
     def test_mensuelle_sans_probleme_reste_discrete(self):
         coeur, avis = self.mensuelle(False)
         coeur.run_chkdsk.assert_called_once()
         self.assertEqual(avis, [])
+        self.assertTrue(self.faite)
+        self.mensuelle(False, succes=False)  # rien n'a réussi : pas une maintenance
+        self.assertFalse(self.faite)
 
     def test_mensuelle_jamais_pendant_que_la_fenetre_est_ouverte(self):
         coeur, avis = self.mensuelle(True)
         self.assertEqual(coeur.method_calls, [])
+        self.assertFalse(self.faite)
         self.assertIn("l'application était ouverte", avis[0])
 
     @unittest.skipUnless(sys.platform == "win32", "verrou de Windows")
@@ -1262,7 +1266,7 @@ class SuiviDesMisesAJour(unittest.TestCase):
         self.assertIn("1 / 3 · VLC · en cours", etat.texte("fr", core.taille_lisible))
         etat.appliquer(("telechargement", 1048576, 4194304, 1048576))
         texte = etat.texte("fr", core.taille_lisible)
-        self.assertIn("1,0 Mo / 4,0 Mo (25 %) · 1,0 Mo/s", texte)
+        self.assertIn("1,0 Mo / 4,0 Mo (25\u00a0%) · 1,0 Mo/s", texte)
         self.assertEqual(etat.fraction, 0.25)
         etat.appliquer(("installation",))
         self.assertIsNone(etat.fraction)
@@ -1404,7 +1408,7 @@ class Batterie(unittest.TestCase):
     def test_batterie_saine(self):
         coeur, (succes, texte) = self.rapport((50000, 51000, 12))
         self.assertTrue(succes)
-        self.assertIn("100 %", texte)  # jamais plus de 100 %
+        self.assertIn("100\u00a0%", texte)  # jamais plus de 100 %
         self.assertEqual(coeur.etat, (0, 0))
 
     def test_usure_graduee(self):
@@ -1412,7 +1416,7 @@ class Batterie(unittest.TestCase):
         self.assertFalse(succes)
         self.assertTrue(coeur.partiel)
         self.assertEqual(coeur.etat[0], core.gravite.INFO)
-        self.assertIn("70 %", texte)
+        self.assertIn("70\u00a0%", texte)
         coeur, _ = self.rapport((50000, 20000, 900))
         self.assertEqual(coeur.etat[0], core.gravite.SURVEILLER)
 
@@ -1520,10 +1524,10 @@ class Performances(MesureSimulee):
         coeur, (succes, texte) = self.mesurer(seq=3000)
         self.assertFalse(succes)
         self.assertEqual(coeur.etat, (gravite.SURVEILLER, 1))
-        self.assertIn("🟠 En baisse par rapport à la référence : Lecture du disque −40\u00a0%", texte)
+        self.assertIn("🟠 En baisse par rapport à la référence\u00a0: Lecture du disque −40\u00a0%", texte)
         # la dernière mesure était déjà basse : rien de nouveau depuis
         self.assertIn("✅ Aucune baisse notable depuis la mesure", texte)
-        self.assertIn("« Santé des disques »", texte)
+        self.assertIn("«\u00a0Santé des disques\u00a0»", texte)
 
     def test_mesure_gardee_avec_ses_informations(self):
         self.mesurer()
@@ -1787,7 +1791,7 @@ class ComparaisonDesMesures(unittest.TestCase):
         neuf = [self.mesure(j, materiel={"disque": "B"}) for j in range(5, 8)]
         role, texte = self.conclure(*avant, neuf[0])
         self.assertEqual((role, self.analyse.series["seq"].reference), ("ok", None))
-        self.assertIn("Matériel changé le 06/01/2026 : Disque système", texte)
+        self.assertIn("Matériel changé le 06/01/2026\u00a0: Disque système", texte)
         self.assertEqual(self.analyse.series["cpu"].reference, 1000)
         self.conclure(*avant, *neuf)
         self.assertEqual(self.analyse.series["seq"].reference, 5000)
@@ -2078,7 +2082,7 @@ class ListeDNS(unittest.TestCase):
                 self.assertEqual("adultes" in f.bloque, f.categorie == "famille")
         dns4eu = next(f for f in serveurs_dns.FOURNISSEURS if f.id == "dns4eu_pub")
         self.assertEqual(serveurs_dns.blocage("fr", dns4eu.bloque),
-                         "Bloque : sites malveillants, faux sites (hameçonnage), serveurs qui "
+                         "Bloque\u00a0: sites malveillants, faux sites (hameçonnage), serveurs qui "
                          "pilotent des PC infectés, publicités, pisteurs")
 
     def test_liste_selon_le_pays(self):
@@ -2377,8 +2381,8 @@ class ChangementDNS(unittest.TestCase):
         regler = self.coeur._regler_dns
         self.coeur._regler_dns = lambda *a: (regler(*a), setattr(self, "config", lu))[0]
         self.coeur.selection = {"id": "google", "ipv6": False}
-        attendu = ["Vos DNS actuels (carte « Ethernet », réglage manuel) :",
-                   "✅ DNS configuré 1.1.1.1 : 12 ms",
+        attendu = ["Vos DNS actuels (carte «\u00a0Ethernet\u00a0», réglage manuel)\u00a0:",
+                   "✅ DNS configuré 1.1.1.1\u00a0: 12 ms",
                    core.t("fr", "net_serveur_muet", icone="⚠️", hote="9.9.9.9")]
         for resolution, action in ((True, self.coeur.dns_apply), (True, self.coeur.dns_restore),
                                    (False, self.coeur.dns_apply)):
@@ -2389,7 +2393,7 @@ class ChangementDNS(unittest.TestCase):
             self.assertEqual(message.split("\n")[-3:], attendu)
             self.assertNotIn("8.8.8.8", message)  # demandée, mais Windows ne la rend pas
         lu.update(v4=["192.168.1.1"], fixe4="")
-        self.assertIn("réglage automatique) :\n✅ DNS configuré 192.168.1.1", self.coeur.dns_restore()[1])
+        self.assertIn("réglage automatique)\u00a0:\n✅ DNS configuré 192.168.1.1", self.coeur.dns_restore()[1])
 
     def test_relecture_impossible_le_changement_reste_reussi(self):
         self.coeur.selection = {"id": "google", "ipv6": False}
@@ -2399,7 +2403,7 @@ class ChangementDNS(unittest.TestCase):
             with patch.object(self.coeur, "_config_dns", side_effect=lectures):
                 succes, message = self.coeur.dns_apply()
             self.assertTrue(succes)
-            self.assertEqual(message.split("\n"), ["DNS changé : Google (sans filtre).",
+            self.assertEqual(message.split("\n"), ["DNS changé\u00a0: Google (sans filtre).",
                                                    "La résolution des noms fonctionne."])
 
     def test_couleur_du_resultat_dans_toutes_les_langues(self):
@@ -2938,6 +2942,22 @@ class Nombres(unittest.TestCase):
         self.assertEqual(langues.nombre("en", 108.524, 2), "108.52")
         self.assertEqual(core.taille_lisible(3 * 1024 ** 2, "de"), "3,0 MB")
 
+    def test_un_petit_fichier_ne_parait_pas_vide(self):
+        """12 Ko s'écrivait « 0,0 Mo »."""
+        for octets, attendu in ((0, "0 Ko"), (1, "1 Ko"), (200, "1 Ko"), (12 * 1024, "12 Ko"),
+                                (1023 * 1024, "1\u00a0023 Ko"), (1024 ** 2 - 1, "1,0 Mo"),
+                                (1024 ** 2, "1,0 Mo"), (3 * 1024 ** 3, "3,00 Go")):
+            self.assertEqual(core.taille_lisible(octets), attendu)
+        self.assertEqual(core.taille_lisible(12 * 1024, "en"), "12 KB")
+        self.assertEqual(core.taille_lisible(12 * 1024, "ar"), "\u202a12 KB\u202c")
+
+    def test_ponctuation_francaise_jamais_seule(self):
+        """« ? » passait seul à la ligne dans la question avant un changement de DNS."""
+        for cle, (francais, _) in langues.TEXTES.items():
+            self.assertNotRegex(francais, r" [?!:;»%]|« ", cle)
+        self.assertEqual(langues.t("fr", "dns_confirmer", nom="A", carte="B 1"),
+                         "Utiliser «\u00a0A\u00a0» sur la carte «\u00a0B 1\u00a0»\u00a0?")
+
     def test_memoire_selon_la_langue_et_non_windows(self):
         """PowerShell suit les réglages de Windows : la langue de l'appli doit l'emporter."""
         sortie = ("os|Windows\nmemoire|5,4 / 15.9 GB\n"
@@ -3067,7 +3087,7 @@ class ApplicationDisparue(unittest.TestCase):
             self.assertEqual((total, len(echecs)), (2, 1))
             texte = erreurs.expliquer("fr", echecs, "refus_demarrage")
             self.assertEqual(len(texte), 1)
-            self.assertIn("disparu : introuvable, peut-être désinstallé", texte[0])
+            self.assertIn("disparu\u00a0: introuvable, peut-être désinstallé", texte[0])
             self.assertEqual(memoire["present"]["original"], 2)
 
 

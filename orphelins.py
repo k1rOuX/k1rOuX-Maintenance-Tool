@@ -500,7 +500,7 @@ class FenetreOrphelins(QDialog):
                 self.parent().rapports.append(erreurs.rapport(self.windowTitle(), echecs))
             sauvegarde = []
             if fichier:
-                deux_points = " : " if self.langue == "fr" else ": "
+                deux_points = "\u00a0: " if self.langue == "fr" else ": "
                 sauvegarde = [f"💾 {t(self.langue, 'orph_sauvegarde')}{deux_points}{os.path.basename(fichier)}",
                               f"📁 {os.path.dirname(fichier)}"]
             self.annoncer("\n".join([titre] + self.par_type(faites) + suite[None] + sauvegarde),
