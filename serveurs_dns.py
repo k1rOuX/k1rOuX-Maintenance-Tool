@@ -11,72 +11,82 @@ from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 import originaux
+from langues import t
 
 CATEGORIES = ("sans", "secu", "pub", "famille")
 DOMAINES = ("www.microsoft.com", "example.com")
 
 # zone : None (partout), "europe", "russie" ou "chine"
 # FDN n'est pas proposé : ses résolveurs classiques sont réservés à ses membres
-Fournisseur = namedtuple("Fournisseur", "id nom categorie v4 v6 avantage inconvenient zone")
+# genre : ce que le nom affiché ajoute à la marque (None si le service n'annonce rien) ;
+# bloque : tout ce que le service annonce bloquer sur son propre site, et rien d'autre, ou la
+# phrase à afficher s'il ne bloque rien (sources relues le 30 décembre 2026)
+Fournisseur = namedtuple(
+    "Fournisseur", "id marque genre categorie v4 v6 bloque avantage inconvenient zone")
+MENACES = ("malveillants", "hameconnage")
 
 FOURNISSEURS = (
-    Fournisseur("cloudflare", "Cloudflare", "sans", ("1.1.1.1", "1.0.0.1"),
+    Fournisseur("cloudflare", "Cloudflare", "sans", "sans", ("1.1.1.1", "1.0.0.1"),
                 ("2606:4700:4700::1111", "2606:4700:4700::1001"),
-                "av_rapide", "in_sans_protection", None),
-    Fournisseur("google", "Google", "sans", ("8.8.8.8", "8.8.4.4"),
+                "dns_rien", "av_rapide", "in_societe", None),
+    Fournisseur("google", "Google", "sans", "sans", ("8.8.8.8", "8.8.4.4"),
                 ("2001:4860:4860::8888", "2001:4860:4860::8844"),
-                "av_fiable", "in_google", None),
-    Fournisseur("adguard_brut", "AdGuard Unfiltered", "sans",
-                ("94.140.14.140", "94.140.14.141"), ("2a10:50c0::1:ff", "2a10:50c0::2:ff"),
-                "av_brut", "in_societe", None),
-    Fournisseur("dns4eu_brut", "DNS4EU Unfiltered", "sans",
-                ("86.54.11.100", "86.54.11.200"),
+                "dns_rien_sauf", "av_fiable", "in_google", None),
+    Fournisseur("adguard_brut", "AdGuard", "sans", "sans", ("94.140.14.140", "94.140.14.141"),
+                ("2a10:50c0::1:ff", "2a10:50c0::2:ff"),
+                "dns_rien", None, "in_societe", None),
+    Fournisseur("dns4eu_brut", "DNS4EU", "sans", "sans", ("86.54.11.100", "86.54.11.200"),
                 ("2a13:1001::86:54:11:100", "2a13:1001::86:54:11:200"),
-                "av_europe", "in_recent", "europe"),
-    Fournisseur("yandex", "Yandex", "sans", ("77.88.8.8", "77.88.8.1"),
+                "dns_rien", "av_europe", "in_recent", "europe"),
+    Fournisseur("yandex", "Yandex", "sans", "sans", ("77.88.8.8", "77.88.8.1"),
                 ("2a02:6b8::feed:ff", "2a02:6b8:0:1::feed:ff"),
-                "av_proche", "in_russe", "russie"),
-    Fournisseur("alidns", "AliDNS", "sans", ("223.5.5.5", "223.6.6.6"),
-                ("2400:3200::1", "2400:3200:baba::1"), "av_proche", "in_chine", "chine"),
-    Fournisseur("dnspod", "DNSPod", "sans", ("119.29.29.29",), ("2402:4e00::",),
-                "av_proche", "in_chine", "chine"),
+                "dns_rien", "av_proche", "in_russe", "russie"),
+    Fournisseur("alidns", "AliDNS", None, "sans", ("223.5.5.5", "223.6.6.6"),
+                ("2400:3200::1", "2400:3200:baba::1"),
+                "dns_rien_annonce", "av_proche", "in_chine", "chine"),
+    Fournisseur("dnspod", "DNSPod", None, "sans", ("119.29.29.29",),
+                ("2402:4e00::",),
+                "dns_rien_annonce", "av_proche", "in_chine", "chine"),
 
-    Fournisseur("cloudflare_secu", "Cloudflare anti-malware", "secu", ("1.1.1.2", "1.0.0.2"),
+    Fournisseur("cloudflare_secu", "Cloudflare", "secu", "secu", ("1.1.1.2", "1.0.0.2"),
                 ("2606:4700:4700::1112", "2606:4700:4700::1002"),
-                "av_menaces", "in_tort", None),
-    Fournisseur("quad9", "Quad9", "secu", ("9.9.9.9", "149.112.112.112"),
-                ("2620:fe::fe", "2620:fe::9"), "av_menaces", "in_tort", None),
-    Fournisseur("dns4eu_secu", "DNS4EU", "secu", ("86.54.11.1", "86.54.11.201"),
+                MENACES, "av_rapide", "in_tort", None),
+    Fournisseur("quad9", "Quad9", "secu", "secu", ("9.9.9.9", "149.112.112.112"),
+                ("2620:fe::fe", "2620:fe::9"),
+                MENACES + ("botnets",), None, "in_tort", None),
+    Fournisseur("dns4eu_secu", "DNS4EU", "secu", "secu", ("86.54.11.1", "86.54.11.201"),
                 ("2a13:1001::86:54:11:1", "2a13:1001::86:54:11:201"),
-                "av_europe", "in_recent", "europe"),
-    Fournisseur("cleanbrowsing_secu", "CleanBrowsing Security", "secu",
+                MENACES + ("botnets",), "av_europe", "in_recent", "europe"),
+    Fournisseur("cleanbrowsing_secu", "CleanBrowsing", "secu", "secu",
                 ("185.228.168.9", "185.228.169.9"), ("2a0d:2a00:1::2", "2a0d:2a00:2::2"),
-                "av_menaces", "in_societe", None),
-    Fournisseur("yandex_secu", "Yandex Safe", "secu", ("77.88.8.88", "77.88.8.2"),
+                MENACES + ("botnets", "spam"), None, "in_societe", None),
+    Fournisseur("yandex_secu", "Yandex", "secu", "secu", ("77.88.8.88", "77.88.8.2"),
                 ("2a02:6b8::feed:bad", "2a02:6b8:0:1::feed:bad"),
-                "av_menaces", "in_russe", "russie"),
+                MENACES + ("botnets",), "av_proche", "in_russe", "russie"),
 
-    Fournisseur("adguard", "AdGuard", "pub", ("94.140.14.14", "94.140.15.15"),
-                ("2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"), "av_pub", "in_casse", None),
-    Fournisseur("dns4eu_pub", "DNS4EU", "pub", ("86.54.11.13", "86.54.11.213"),
+    Fournisseur("adguard", "AdGuard", "pub", "pub", ("94.140.14.14", "94.140.15.15"),
+                ("2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"),
+                MENACES + ("pub", "pisteurs"), None, "in_casse", None),
+    Fournisseur("dns4eu_pub", "DNS4EU", "pub", "pub", ("86.54.11.13", "86.54.11.213"),
                 ("2a13:1001::86:54:11:13", "2a13:1001::86:54:11:213"),
-                "av_pub", "in_casse", "europe"),
+                MENACES + ("botnets", "pub", "pisteurs"), "av_europe", "in_casse", "europe"),
 
-    Fournisseur("cloudflare_famille", "Cloudflare Family", "famille", ("1.1.1.3", "1.0.0.3"),
+    Fournisseur("cloudflare_famille", "Cloudflare", "famille", "famille", ("1.1.1.3", "1.0.0.3"),
                 ("2606:4700:4700::1113", "2606:4700:4700::1003"),
-                "av_adulte", "in_strict", None),
-    Fournisseur("adguard_famille", "AdGuard Family", "famille",
+                MENACES + ("adultes",), "av_rapide", "in_strict", None),
+    Fournisseur("adguard_famille", "AdGuard", "famille_pub", "famille",
                 ("94.140.14.15", "94.140.15.16"), ("2a10:50c0::bad1:ff", "2a10:50c0::bad2:ff"),
-                "av_adulte_pub", "in_casse", None),
-    Fournisseur("dns4eu_famille", "DNS4EU Child", "famille", ("86.54.11.12", "86.54.11.212"),
+                MENACES + ("adultes", "pub", "pisteurs"), "av_recherche", "in_casse", None),
+    Fournisseur("dns4eu_famille", "DNS4EU", "famille", "famille", ("86.54.11.12", "86.54.11.212"),
                 ("2a13:1001::86:54:11:12", "2a13:1001::86:54:11:212"),
-                "av_adulte", "in_recent", "europe"),
-    Fournisseur("cleanbrowsing_famille", "CleanBrowsing Family", "famille",
+                MENACES + ("botnets", "adultes", "violence", "drogues"),
+                "av_europe", "in_recent", "europe"),
+    Fournisseur("cleanbrowsing_famille", "CleanBrowsing", "famille", "famille",
                 ("185.228.168.168", "185.228.169.168"), ("2a0d:2a00:1::", "2a0d:2a00:2::"),
-                "av_adulte", "in_strict", None),
-    Fournisseur("yandex_famille", "Yandex Family", "famille", ("77.88.8.7", "77.88.8.3"),
+                MENACES + ("adultes", "mixtes", "vpn"), "av_recherche", "in_strict", None),
+    Fournisseur("yandex_famille", "Yandex", "famille", "famille", ("77.88.8.7", "77.88.8.3"),
                 ("2a02:6b8::feed:a11", "2a02:6b8:0:1::feed:a11"),
-                "av_adulte", "in_russe", "russie"),
+                MENACES + ("botnets", "adultes"), "av_proche", "in_russe", "russie"),
 )
 
 ZONES = {
@@ -100,6 +110,20 @@ def pays():
 
 def fournisseurs(code):
     return [f for f in FOURNISSEURS if f.zone is None or code in ZONES[f.zone]]
+
+
+def nom_complet(langue, marque, genre):
+    """« DNS4EU (anti-malveillants) » : deux variantes d'une marque ne se confondent pas."""
+    return f"{marque} ({t(langue, 'dns_cat_' + genre)})" if genre else marque
+
+
+def blocage(langue, bloque):
+    """Tout ce que le service annonce bloquer, avec les mêmes mots pour tous."""
+    if isinstance(bloque, str):
+        return t(langue, bloque)
+    virgule = {"zh": "、", "ja": "、", "ar": "، "}.get(langue, ", ")
+    return t(langue, "dns_bloque",
+             liste=virgule.join(t(langue, "dns_b_" + quoi) for quoi in bloque))
 
 
 def seconde_adresse(code):
@@ -267,8 +291,8 @@ def propositions(config, code, ipv6, sonde=None):
         temps = [resultats[a] for a in groupe if resultats.get(a) is not None]
         return min(temps) if temps else None
 
-    choix = [{"id": f.id, "nom": f.nom, "categorie": f.categorie,
-              "avantage": f.avantage, "inconvenient": f.inconvenient,
+    choix = [{"id": f.id, "marque": f.marque, "genre": f.genre, "categorie": f.categorie,
+              "bloque": f.bloque, "avantage": f.avantage, "inconvenient": f.inconvenient,
               "adresses": list(f.v4 + (f.v6 if ecrit6 else ())),
               "ms": meilleur(f.v4 + (f.v6 if ipv6 else ()))} for f in liste]
     # adresses de la box inconnues : le choix reste possible, le contrôle tranchera

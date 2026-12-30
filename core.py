@@ -134,6 +134,14 @@ class InfoCorbeille(ctypes.Structure):
                 ("i64NumItems", ctypes.c_int64)]
 
 
+def lire_corbeille():
+    """(nombre d'éléments, octets) des corbeilles de tous les disques, ou None si illisible."""
+    info = InfoCorbeille(cbSize=ctypes.sizeof(InfoCorbeille))
+    if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) != 0:
+        return None
+    return info.i64NumItems, info.i64Size
+
+
 def chkdsk_planifie():
     """Lit le registre : fiable quelle que soit la langue de Windows."""
     import winreg
@@ -998,16 +1006,15 @@ class CoreMaintenance(Diagnostic):
         return ok, t(self.langue, "repair_ok" if ok else "repair_non")
 
     def empty_bin(self):
-        shell = ctypes.windll.shell32
-        info = InfoCorbeille(cbSize=ctypes.sizeof(InfoCorbeille))
-        if shell.SHQueryRecycleBinW(None, ctypes.byref(info)) != 0:
+        contenu = lire_corbeille()
+        if contenu is None:
             return False, t(self.langue, "bin_erreur")
-        if info.i64NumItems == 0:
+        if contenu[0] == 0:
             return True, t(self.langue, "bin_vide")
         # 7 : sans confirmation, sans fenêtre de progression, sans son
-        if shell.SHEmptyRecycleBinW(None, None, 7) != 0:
+        if ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 7) != 0:
             return False, t(self.langue, "bin_erreur")
-        return True, t(self.langue, "bin_ok", taille=taille_lisible(info.i64Size, self.langue))
+        return True, t(self.langue, "bin_ok", taille=taille_lisible(contenu[1], self.langue))
 
     def flush_dns(self):
         code, sortie = self._executer(["ipconfig", "/flushdns"])
@@ -1314,7 +1321,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             self.dns_restaurable = serveurs_dns.a_restaurer()
             self.reseau = ""
             nom = (t(self.langue, "dns_automatique") if choix == "auto"
-                   else next(f.nom for f in serveurs_dns.FOURNISSEURS if f.id == choix))
+                   else next(serveurs_dns.nom_complet(self.langue, f.marque, f.genre)
+                             for f in serveurs_dns.FOURNISSEURS if f.id == choix))
             lignes = [par_phrases(t(self.langue, "dns_change_ok", nom=nom))]
             if not self.dns_restaurable and not avis:  # sinon le bouton manque sans raison visible
                 lignes.append("🔵 " + t(self.langue, "dns_origine"))

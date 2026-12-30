@@ -46,7 +46,8 @@ class Fenetre(QWidget):
            "actuels": ["192.0.2.1"], "inactif6": False, "ipv6": False, "abime": False,
            "garde": False, "retours": ["auto"],
            "auto": {"ms": 9, "possible": True},
-           "choix": [{"id": f.id, "nom": f.nom, "categorie": f.categorie, "ms": 9,
+           "choix": [{"id": f.id, "marque": f.marque, "genre": f.genre,
+                      "categorie": f.categorie, "ms": 9, "bloque": f.bloque,
                       "avantage": f.avantage, "inconvenient": f.inconvenient,
                       "adresses": list(f.v4)} for f in serveurs_dns.fournisseurs("FR")]}
 
@@ -304,6 +305,45 @@ class ToucheEntree(unittest.TestCase):
                 texte = langues.t("fr", cle)
                 self.assertEqual(texte in textes, cle == dans_la_fenetre, cle)
                 self.assertEqual(texte in lignes, cle == dans_la_question, cle)
+
+    def test_ce_que_bloque_un_dns_est_dit_avant_de_choisir(self):
+        """L'onglet « Anti-publicités » taisait la protection contre les sites malveillants."""
+        self.touche = Qt.Key_Return
+        attendu = ("Bloque : sites malveillants, faux sites (hameçonnage), serveurs qui pilotent "
+                   "des PC infectés, publicités, pisteurs")
+        textes, onglets = [], []
+
+        def choisir(dialogue):
+            textes.extend(z.text() for z in dialogue.findChildren(QLabel))
+            onglets.extend(b.text() for b in dialogue.findChildren(main.QPushButton)
+                           if b.objectName() == "categorie")
+            next(b for b in dialogue.findChildren(QRadioButton)
+                 if b.text().startswith("DNS4EU (anti-malveillants + anti-publicités)  —")).click()
+            return QDialog.Accepted
+
+        with mock.patch.object(main.QDialog, "exec_", choisir), \
+                mock.patch.object(main, "oui_non", return_value=True) as question:
+            self.assertEqual(main.MainWindow.choisir_dns(self.fenetre)["id"], "dns4eu_pub")
+        self.assertEqual(onglets, ["Sans filtre", "Anti-malveillants",
+                                   "Anti-malveillants + anti-publicités", "Famille"])
+        self.assertIn(attendu, textes)
+        self.assertIn("Ne bloque rien, pas même les sites dangereux", textes)
+        lignes = question.call_args.args[2].splitlines()
+        self.assertIn("DNS4EU (anti-malveillants + anti-publicités)", lignes[0])
+        self.assertEqual(lignes[1], attendu)
+
+    def test_fenetre_des_dns_tient_dans_un_petit_ecran(self):
+        self.touche, hauteurs = Qt.Key_Return, []
+        self.preparer = lambda d: hauteurs.append(
+            (d.minimumSizeHint().height(), d.findChild(main.QScrollArea).minimumHeight()))
+        for place in (1000, 480):
+            with mock.patch.object(main.affichage, "place", lambda *_, h=place: (900, h)):
+                main.MainWindow.choisir_dns(self.fenetre)
+        (grande, liste), (petite, liste_reduite) = hauteurs
+        self.assertEqual(liste, 420)
+        self.assertLess(liste_reduite, 420)
+        self.assertGreater(grande, 480)
+        self.assertLessEqual(petite, 480)
 
     def test_dns_d_origine_abimes_signales(self):
         for abime in (False, True):
@@ -1083,7 +1123,7 @@ class PointDecoche(unittest.TestCase):
     RAPPEL = "Point de restauration désactivé dans les options"
 
     def lancer(self, decochees=(), cles=main.OPERATIONS, refus=(), attente=False, lus=(),
-               age=60, icone="✅"):
+               age=60, icone="✅", corbeille=(2, 2048)):
         """Rend les questions posées et le journal écrit avant la première étape."""
         questions, journal = [], []
         maintenant = time.time()
@@ -1095,7 +1135,7 @@ class PointDecoche(unittest.TestCase):
         fenetre.lu_a = {c: maintenant - age for c in lus}
         fenetre.deja_lu = lambda cle: main.MainWindow.deja_lu(fenetre, cle)
         fenetre.ajouter_titre, fenetre.ajouter_log = journal.append, journal.append
-        fenetre.confirmer = lambda *a: main.MainWindow.confirmer(fenetre, *a)
+        fenetre.confirmer = lambda *a, **v: main.MainWindow.confirmer(fenetre, *a, **v)
         fenetre.lancer = lambda *a, **k: main.MainWindow.lancer(fenetre, *a, **k)
 
         def repondre(_, __, texte, *___):
@@ -1104,6 +1144,7 @@ class PointDecoche(unittest.TestCase):
 
         with mock.patch.object(main, "oui_non", side_effect=repondre), \
                 mock.patch.object(main, "Worker") as worker, \
+                mock.patch.object(main, "lire_corbeille", return_value=corbeille), \
                 mock.patch.object(main, "protection_desactivee", return_value=False), \
                 mock.patch.object(main, "redemarrage_en_attente", return_value=attente):
             main.MainWindow.maintenance_complete(fenetre)
@@ -1169,6 +1210,40 @@ class PointDecoche(unittest.TestCase):
         self.assertEqual(self.etapes, ["events", "drivers"])
         self.lancer(cles=lectures, lus=lectures)  # rien d'autre à faire : relus
         self.assertEqual(self.etapes, lectures)
+
+    def test_question_de_la_corbeille(self):
+        """Elle ne disait ni la taille, ni que tous les disques sont concernés."""
+        generale = "Supprimer définitivement le contenu de la corbeille, sur tous les disques ?"
+        for contenu, attendu in (
+                ((1240, int(3.2 * 1024 ** 3)),
+                 "Supprimer définitivement les 1\u00a0240 éléments de la corbeille (3,20\u00a0Go), "
+                 "sur tous les disques ?"),
+                ((1, 5 * 1024 ** 2),
+                 "Supprimer définitivement le seul élément de la corbeille (5,0\u00a0Mo) ?"),
+                ((0, 0), generale), (None, generale)):  # vide, ou illisible
+            self.assertEqual(self.lancer(cles=["bin"], corbeille=contenu)[0], [attendu])
+
+    def test_corbeille_trop_longue_a_lire(self):
+        """La fenêtre ne reste pas figée : la question est posée sans chiffre."""
+        attente = threading.Event()
+        self.addCleanup(attente.set)
+        with mock.patch.object(main, "lire_corbeille", attente.wait):
+            self.assertEqual(main.question_corbeille("fr", 0.05), ("confirmer_bin", {}))
+
+    def test_textes_qui_previennent(self):
+        """Textes jugés trompeurs le 30 décembre 2026 : ce qu'ils doivent dire."""
+        for cle, attendu in (("aide_restore", "Ne sauvegarde pas vos documents."),
+                             ("planif_info", "supprime les fichiers temporaires de plus de 24 h"),
+                             ("planif_info", "sans rien demander"),
+                             ("confirmer_repair", "Le PC sera inutilisable pendant ce temps"),
+                             ("aide_dns", "Ne touche ni à l'historique ni aux mots de passe."),
+                             ("aide_fenetre", "Rien n'est désinstallé"),
+                             ("aide_events", "Ne modifie rien sur le PC."),
+                             ("aide_drivers", "Ne modifie rien sur le PC."),
+                             ("aide_battery", "Ne modifie rien sur le PC.")):
+            self.assertIn(attendu, langues.t("fr", cle), cle)
+        for langue in ("fr", "en", *langues.AUTRES):
+            self.assertNotIn("chkdsk", langues.t(langue, "op_repair").lower(), langue)
 
     def test_refus_hors_maintenance(self):
         """Bouton « Vider la corbeille », puis « Non » : rien à expliquer."""

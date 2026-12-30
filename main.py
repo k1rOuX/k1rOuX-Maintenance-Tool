@@ -30,7 +30,7 @@ except ImportError:
     QWinTaskbarButton = None
 
 from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, batterie_presente, nom_affiche,
-                  taille_lisible, protection_desactivee)
+                  taille_lisible, protection_desactivee, lire_corbeille)
 import affichage
 import erreurs
 import extras
@@ -51,7 +51,7 @@ from orphelins import FenetreOrphelins
 import maj
 from performances import PARTS
 from version import VERSION
-from langues import ARABE, ligne_arabe, lisible, nombre, t
+from langues import ARABE, entier, ligne_arabe, lisible, nombre, t
 from questions import oui_non
 
 THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
@@ -146,6 +146,30 @@ class Roue(QWidget):
         for couleur, points in (("#ffffff", self.K), ("#7fffe8", self.UN)):
             peintre.setBrush(QColor(couleur))
             peintre.drawPolygon(polygone(points))
+
+
+def question_corbeille(langue, delai=2):
+    """(clé, valeurs) de la question avant de vider la corbeille : nombre d'éléments et taille.
+    Vide, illisible ou trop longue à lire : la question reste posée, sans chiffre."""
+    lu = []
+
+    def lire():
+        try:
+            lu.append(lire_corbeille())
+        except (OSError, AttributeError):
+            pass
+
+    lecture = threading.Thread(target=lire, daemon=True)
+    lecture.start()
+    lecture.join(delai)
+    nombre_elements, octets = lu[0] if lu and lu[0] else (0, 0)
+    if not nombre_elements:
+        return "confirmer_bin", {}
+    # espace insécable : « 3,20 » et « Go » restent sur la même ligne
+    taille = lisible(langue, taille_lisible(octets, langue).replace(" ", "\u00a0"))
+    if nombre_elements == 1:
+        return "confirmer_bin_un", {"taille": taille}
+    return "confirmer_bin_n", {"n": entier(langue, nombre_elements), "taille": taille}
 
 
 def aligner_textes(*textes):
@@ -1617,8 +1641,10 @@ class MainWindow(QMainWindow):
                 avis.append(t(self.langue, "reboot_attente"))
             if not self.confirmer("confirmer_reparation", *avis):
                 return
-        if "bin" in cles and not self.confirmer("confirmer_bin"):
-            cles = [c for c in cles if c != "bin"]
+        if "bin" in cles:
+            question, valeurs = question_corbeille(self.langue)
+            if not self.confirmer(question, **valeurs):
+                cles = [c for c in cles if c != "bin"]
         if "repair" in cles and not self.confirmer("confirmer_repair"):
             return
         for cle, question in (("netfix", "confirmer_netfix"), ("netreset", "confirmer_netreset"),
@@ -1697,8 +1723,8 @@ class MainWindow(QMainWindow):
                                      or cles[0] in ("dnstool", "dnschange", "dnsrestore")))
         self.worker.start()
 
-    def confirmer(self, cle, *avis):
-        texte = "\n\n".join((*avis, t(self.langue, cle)))
+    def confirmer(self, cle, *avis, **valeurs):
+        texte = "\n\n".join((*avis, t(self.langue, cle, **valeurs)))
         return oui_non(self, self.windowTitle(), texte, self.langue)
 
     def demander_sans_point(self, restantes):
@@ -1769,32 +1795,37 @@ class MainWindow(QMainWindow):
         disposition.addWidget(avis)
         groupe, cases = QButtonGroup(dialogue), {}
 
-        def ajouter(ou, identifiant, nom, temps, possible, description, adresses):
+        def ajouter(ou, identifiant, nom, temps, possible, blocage, details):
             etat = (lisible(self.langue, f"{temps} ms") if temps is not None
                     else "—" if possible else t(self.langue, "dns_muet"))
             if identifiant == donnees["actuel"]:
                 etat += "  •  " + t(self.langue, "dns_actuel")
             case = QRadioButton(f"{nom}  —  {etat}")
             case.setEnabled(possible)
-            detail = QLabel("\n".join([description] + ([adresses] if adresses else [])))
-            detail.setObjectName("discret")
-            detail.setWordWrap(True)
-            detail.setContentsMargins(24, 0, 0, 6)
             ou.addWidget(case)
-            ou.addWidget(detail)
+            # ce qui est bloqué se lit en premier, le reste est plus discret
+            for texte, discret in ((blocage, False), ("\n".join(details), True)):
+                ligne = QLabel(texte)
+                ligne.setObjectName("discret" if discret else "")
+                ligne.setWordWrap(True)
+                marge = (0, 24) if self.layoutDirection() == Qt.RightToLeft else (24, 0)
+                ligne.setContentsMargins(marge[0], 0, marge[1], 6 if discret else 0)
+                ou.addWidget(ligne)
             groupe.addButton(case)
-            cases[case] = (identifiant, nom)
+            cases[case] = (identifiant, nom, blocage)
 
         auto = donnees["auto"]
         ajouter(disposition, "auto", t(self.langue, "dns_automatique"), auto["ms"],
-                auto["possible"], t(self.langue, "dns_automatique_desc"), "")
+                auto["possible"], t(self.langue, "dns_bloque_box"),
+                [t(self.langue, "dns_automatique_desc")])
         onglets, boutons_onglets = QHBoxLayout(), QButtonGroup(dialogue)
         pages = QStackedWidget()
         # la fenêtre s'ouvre sur l'onglet du réglage en place
         ouvert = next((c["categorie"] for c in donnees["choix"]
                        if c["id"] == donnees["actuel"]), serveurs_dns.CATEGORIES[0])
         for rang, categorie in enumerate(serveurs_dns.CATEGORIES):
-            bouton = QPushButton(t(self.langue, "dns_cat_" + categorie))
+            titre = t(self.langue, "dns_cat_" + categorie)
+            bouton = QPushButton(titre[0].upper() + titre[1:])
             bouton.setObjectName("categorie")
             bouton.setCheckable(True)
             bouton.setAutoDefault(False)
@@ -1809,10 +1840,13 @@ class MainWindow(QMainWindow):
                 if c["categorie"] == categorie:
                     v4 = next(a for a in c["adresses"] if ":" not in a)
                     v6 = next((a for a in c["adresses"] if ":" in a), "")
-                    ajouter(liste, c["id"], c["nom"], c["ms"], c["ms"] is not None,
-                            f"+ {t(self.langue, c['avantage'])}\n"
-                            f"− {t(self.langue, c['inconvenient'])}",
-                            "   ".join(lisible(self.langue, a) for a in (v4, v6) if a))
+                    ajouter(liste, c["id"],
+                            serveurs_dns.nom_complet(self.langue, c["marque"], c["genre"]),
+                            c["ms"], c["ms"] is not None,
+                            serveurs_dns.blocage(self.langue, c["bloque"]),
+                            [f"{signe} {t(self.langue, cle)}" for signe, cle in
+                             (("+", c["avantage"]), ("−", c["inconvenient"])) if cle]
+                            + ["   ".join(lisible(self.langue, a) for a in (v4, v6) if a)])
             liste.addStretch()
             pages.addWidget(page)
         pages.setCurrentIndex(serveurs_dns.CATEGORIES.index(ouvert))
@@ -1820,8 +1854,6 @@ class MainWindow(QMainWindow):
         defilement = QScrollArea()
         defilement.setWidgetResizable(True)
         defilement.setFrameShape(QScrollArea.NoFrame)
-        # moins haute sur un petit écran : le reste de la fenêtre prend environ 260
-        defilement.setMinimumHeight(min(320, affichage.place(self)[1] - 260))
         defilement.setWidget(pages)
         affichage.defiler_au_doigt(defilement)
         disposition.addWidget(defilement)
@@ -1833,7 +1865,7 @@ class MainWindow(QMainWindow):
         notes = ["dns_v6_inactif"] if donnees["inactif6"] else []
         # ce que « Restaurer mes DNS » remettra : l'original, pas toujours le réglage en place
         garde = "dns_garde_origine" if donnees["garde"] else "dns_garde_actuels"
-        for cle in notes + ["dns_blocage", garde]:
+        for cle in notes + ["dns_annonce", "dns_blocage", garde]:
             note = QLabel(t(self.langue, cle))
             note.setObjectName("discret")
             note.setWordWrap(True)
@@ -1848,11 +1880,13 @@ class MainWindow(QMainWindow):
         boutons.rejected.connect(dialogue.reject)
         disposition.addWidget(boutons)
         annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
+        affichage.reserver(dialogue, defilement, 420)
         if dialogue.exec_() != QDialog.Accepted or groupe.checkedButton() is None:
             return None
-        identifiant, nom = cases[groupe.checkedButton()]
+        identifiant, nom, blocage = cases[groupe.checkedButton()]
         adresses = serveurs_dns.adresses_de(identifiant, donnees["ipv6"])
-        question = t(self.langue, "dns_confirmer", nom=nom, carte=donnees["carte"]) + "\n" + t(
+        question = t(self.langue, "dns_confirmer", nom=nom, carte=donnees["carte"]
+                     ) + f"\n{blocage}\n\n" + t(
             self.langue, "dns_est_origine" if identifiant in donnees["retours"] else garde)
         if adresses:
             question += "\n\n" + "\n".join(lisible(self.langue, a) for a in adresses)

@@ -160,7 +160,7 @@ def charger_application(reglages, rythme):
     main.couleur_accent = lambda: donnees.ACCENT
     main.preferences = lambda: QSettings(reglages, QSettings.IniFormat)
     main.datetime = Horloge
-    main.time = SimpleNamespace(monotonic=rythme.ecoulees)
+    main.time = SimpleNamespace(**{**vars(time), "monotonic": rythme.ecoulees})
     main.shutil = SimpleNamespace(disk_usage=lambda _: SimpleNamespace(
         total=donnees.ESPACE_TOTAL, free=donnees.ESPACE_LIBRE))
     return main, donnees
@@ -316,10 +316,17 @@ def mises_a_jour(atelier, chemin, langue):
 
 
 def changer_dns(atelier, chemin, langue):
+    import affichage
     import cadre
     fenetre = atelier.ouvrir(langue, "cx", ["grp_reseau"], [ANALYSE, ["dnstool"]])
     dessous = atelier.cadre(fenetre, active=False)
-    choix = atelier.dialogue(fenetre.choisir_dns)
+    # un peu moins haute que la fenêtre principale : la liste défile, comme sur un petit écran
+    hauteur = dessous.height - 60
+    ecran_imite, affichage.place = affichage.place, lambda *_: (980, hauteur)
+    try:
+        choix = atelier.dialogue(fenetre.choisir_dns, taille=(540, hauteur))
+    finally:
+        affichage.place = ecran_imite
     place = 970 - choix.width, (dessous.height - choix.height) // 2
     cadre.superposer(dessous, choix, place).save(chemin, optimize=True)
 

@@ -2044,11 +2044,42 @@ class ListeDNS(unittest.TestCase):
             self.assertTrue(f.v4 and f.v6, f.id)
             self.assertEqual({ipaddress.ip_address(a).version for a in f.v4}, {4})
             self.assertEqual({ipaddress.ip_address(a).version for a in f.v6}, {6})
-            for cle in (f.avantage, f.inconvenient):
+            for cle in filter(None, (f.avantage, f.inconvenient)):
                 self.assertNotEqual(core.t("ko", cle), cle)
-            self.assertNotIn("sans", f.nom.lower())  # un nom s'affiche tel quel partout
             for a in f.v4 + f.v6:  # écrite comme Windows la rend, donc sans zéro de tête
                 self.assertEqual(str(ipaddress.ip_address(a)), a)
+
+    def test_nom_dit_ce_que_la_variante_ajoute(self):
+        """Deux serveurs s'appelaient « DNS4EU », et un seul bloquait les publicités."""
+        for langue in ("fr", "en", *langues.AUTRES):
+            noms = [serveurs_dns.nom_complet(langue, f.marque, f.genre)
+                    for f in serveurs_dns.FOURNISSEURS]
+            self.assertEqual(len(noms), len(set(noms)), langue)
+            self.assertFalse([n for n in noms if "dns_cat" in n], langue)
+        self.assertIn("DNS4EU (anti-malveillants + anti-publicités)",
+                      [serveurs_dns.nom_complet("fr", f.marque, f.genre)
+                       for f in serveurs_dns.FOURNISSEURS])
+
+    def test_tout_ce_qui_est_bloque_est_dit(self):
+        """« Anti-publicités » cachait la protection contre les sites malveillants."""
+        for f in serveurs_dns.FOURNISSEURS:
+            with self.subTest(serveur=f.id):
+                self.assertEqual(isinstance(f.bloque, str), f.categorie == "sans")
+                self.assertTrue(f.genre is None or f.genre.startswith(f.categorie))
+                for langue in ("fr", "en", *langues.AUTRES):
+                    texte = serveurs_dns.blocage(langue, f.bloque)
+                    self.assertNotIn("dns_", texte)
+                    self.assertNotIn("{", texte)
+                if f.categorie == "sans":
+                    continue
+                self.assertLessEqual({"malveillants", "hameconnage"}, set(f.bloque))
+                publicites = {"pub", "pisteurs"} & set(f.bloque)
+                self.assertEqual(len(publicites), 2 if "pub" in f.genre else 0)
+                self.assertEqual("adultes" in f.bloque, f.categorie == "famille")
+        dns4eu = next(f for f in serveurs_dns.FOURNISSEURS if f.id == "dns4eu_pub")
+        self.assertEqual(serveurs_dns.blocage("fr", dns4eu.bloque),
+                         "Bloque : sites malveillants, faux sites (hameçonnage), serveurs qui "
+                         "pilotent des PC infectés, publicités, pisteurs")
 
     def test_liste_selon_le_pays(self):
         noms = lambda pays: {f.id for f in serveurs_dns.fournisseurs(pays)}
@@ -2368,7 +2399,7 @@ class ChangementDNS(unittest.TestCase):
             with patch.object(self.coeur, "_config_dns", side_effect=lectures):
                 succes, message = self.coeur.dns_apply()
             self.assertTrue(succes)
-            self.assertEqual(message.split("\n"), ["DNS changé : Google.",
+            self.assertEqual(message.split("\n"), ["DNS changé : Google (sans filtre).",
                                                    "La résolution des noms fonctionne."])
 
     def test_couleur_du_resultat_dans_toutes_les_langues(self):
@@ -2808,6 +2839,28 @@ class ProgrammesDeWindows(unittest.TestCase):
                     continue
                 self.assertIn("systeme.", ast.unparse(appel.args[0]),
                               f"{fichier}, ligne {appel.lineno}")
+
+    def test_captures_remplacent_tout_ce_que_l_application_utilise(self):
+        """« Captures » s'arrêtait : l'heure imitée n'avait pas time.time(), utilisé depuis."""
+        racine = os.path.dirname(os.path.abspath(core.__file__))
+        with open(os.path.join(racine, "main.py"), encoding="utf-8") as f:
+            source = f.read()
+        with open(os.path.join(racine, "captures", "generer.py"), encoding="utf-8") as f:
+            arbre = ast.parse(f.read())
+        imites = 0
+        for noeud in ast.walk(arbre):
+            if not (isinstance(noeud, ast.Assign) and isinstance(noeud.value, ast.Call)
+                    and ast.unparse(noeud.targets[0]) in ("main.time", "main.shutil")):
+                continue
+            imites += 1
+            module = ast.unparse(noeud.targets[0])[len("main."):]
+            fournis = {cle.arg for cle in noeud.value.keywords}
+            if None in fournis:  # **{**vars(module), ...} : rien ne manque
+                self.assertIn(f"vars({module})", ast.unparse(noeud.value))
+                continue
+            utilises = set(re.findall(rf"(?<![\w.]){module}\.(\w+)", source))
+            self.assertLessEqual(utilises, fournis, module)
+        self.assertEqual(imites, 2)
 
     def test_recherche_web_sans_droits_administrateur(self):
         fenetre = mock.Mock(element={"nom": "Outil"}, fichier="")

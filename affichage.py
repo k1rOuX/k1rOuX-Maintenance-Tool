@@ -89,6 +89,20 @@ def dimensionner(fenetre, largeur, hauteur):
     fenetre.resize(min(largeur, disponible[0]), min(hauteur, disponible[1]))
 
 
+def reserver(dialogue, zone, voulue):
+    """Hauteur minimale d'une zone qui défile : « voulue », ou moins si la fenêtre ne tient
+    plus dans l'écran (petit écran, textes agrandis par l'échelle de Windows)."""
+    zone.setMinimumHeight(voulue)
+    dialogue.ensurePolished()
+    disposition = dialogue.layout()
+    largeur = max(dialogue.sizeHint().width(), dialogue.minimumWidth())
+    besoin = (disposition.totalHeightForWidth(largeur) if disposition.hasHeightForWidth()
+              else dialogue.sizeHint().height())
+    reste = besoin - max(voulue, zone.sizeHint().height())
+    libre = place(dialogue.parentWidget())[1] - reste
+    zone.setMinimumHeight(max(120, min(voulue, libre)))
+
+
 class Doigt(QObject):
     """Écran tactile : glisser le doigt fait défiler et ne clique sur rien.
 
