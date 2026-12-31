@@ -46,6 +46,7 @@ import suivi_maj
 import tailles
 from barre_segmentee import BarreSegments
 from courbes import FenetreHistorique
+import demarrage
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
@@ -2461,6 +2462,8 @@ def main():
     if not verrou or ctypes.get_last_error() == 183:
         QMessageBox.information(None, "k1rOuX Maintenance Tool", t(langue, "deja"))
         return
+    demarrage.proteger()  # avant tout le reste : personne d'autre ne peut plus les choisir
+    serveurs_dns.proteger()
     titres = TitresColores(app)
     app.installEventFilter(titres)
     fenetre = MainWindow()

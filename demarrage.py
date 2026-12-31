@@ -35,6 +35,7 @@ HOTES = {"rundll32.exe", "cmd.exe", "powershell.exe", "wscript.exe", "cscript.ex
 SENSIBLE = re.compile(r"defender|antivirus|security|firewall|eset|kaspersky|bitdefender|avast|\bavg\b|"
                       r"malwarebytes|norton|mcafee|sophos|nvidia|\bamd\b|intel|realtek|synaptics|"
                       r"\belan|driver|vpn", re.I)
+# fichier des versions précédentes ; originaux.py garde maintenant ces réglages dans le registre
 MEMOIRE = os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX", "demarrage_original.json")
 
 
@@ -249,13 +250,17 @@ def _valide(souvenir):
             and {"id", "type", "nom"} <= souvenir["element"].keys())
 
 
+def proteger():
+    originaux.proteger(MEMOIRE, _valide)
+
+
 def lire_memoire():
     """{identifiant : élément et état d'origine}. originaux.Abimes si elle est illisible."""
-    return originaux.lire(MEMOIRE, _valide)
+    return originaux.lire_protege(MEMOIRE, _valide)
 
 
 def ecrire_memoire(memoire):
-    originaux.ecrire(MEMOIRE, memoire)
+    originaux.ecrire_protege(MEMOIRE, memoire)
 
 
 def etat_initial(e):
@@ -307,7 +312,7 @@ def appliquer(changements):
     l'état d'origine n'a pas pu être enregistré : aucun changement n'est alors fait."""
     faisables, echecs = [], []
     try:
-        memoire = originaux.reprendre(MEMOIRE, _valide)
+        memoire = originaux.reprendre_protege(MEMOIRE, _valide)
         for e, actif in changements:  # tout est mémorisé AVANT de modifier
             try:
                 if e["id"] not in memoire:

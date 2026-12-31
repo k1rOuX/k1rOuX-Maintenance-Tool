@@ -356,6 +356,7 @@ def script_reglage(guid, adresses, automatique):
 # ---------- réglages enregistrés avant changement ----------
 
 def chemin_sauvegarde():
+    """Fichier des versions précédentes ; originaux.py garde maintenant ces réglages dans le registre."""
     return os.path.join(os.environ.get("LOCALAPPDATA", "."), "k1rOuX", "dns_precedent.json")
 
 
@@ -382,9 +383,13 @@ def _valide(reglage):
             and all(isinstance(reglage.get(c), list) for c in ("fixe4", "fixe6")))
 
 
+def proteger():
+    originaux.proteger(chemin_sauvegarde(), _valide)
+
+
 def sauvegardes():
     """{carte : réglage d'avant le premier changement}. originaux.Abimes s'il est illisible."""
-    return originaux.lire(chemin_sauvegarde(), _valide)
+    return originaux.lire_protege(chemin_sauvegarde(), _valide)
 
 
 def abimees():
@@ -398,7 +403,7 @@ def abimees():
 
 def _ecrire(contenu):
     try:
-        originaux.ecrire(chemin_sauvegarde(), contenu)
+        originaux.ecrire_protege(chemin_sauvegarde(), contenu)
     except OSError:
         return False
     return True
@@ -465,8 +470,8 @@ def sauvegarder(config):
     """Enregistre le réglage d'origine. Un second changement par l'appli ne l'écrase
     pas ; un réglage modifié depuis dans Windows devient le nouvel original."""
     try:
-        contenu = originaux.reprendre(chemin_sauvegarde(), _valide)
-    except OSError:  # le fichier abîmé n'a pas pu être mis de côté
+        contenu = originaux.reprendre_protege(chemin_sauvegarde(), _valide)
+    except OSError:  # les réglages abîmés n'ont pas pu être mis de côté
         return False
     if _deja_garde(contenu, config):
         return True

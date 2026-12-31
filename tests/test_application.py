@@ -926,14 +926,14 @@ class SecondAvis(unittest.TestCase):
             extras.planifie()
         self.assertLess(appel.call_args[1]["delai"], 5)
 
-    def test_sauvegarde_demarrage_intacte_si_ecriture_interrompue(self):
-        with tempfile.TemporaryDirectory() as dossier, mock.patch.object(
-                demarrage, "MEMOIRE", os.path.join(dossier, "m.json")):
-            demarrage.ecrire_memoire({"a": souvenir("a")})
+    def test_fichier_intact_si_ecriture_interrompue(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "m.json")
+            originaux.ecrire(chemin, {"a": 1})
             with mock.patch.object(originaux.json, "dump", side_effect=OSError):
                 with self.assertRaises(OSError):
-                    demarrage.ecrire_memoire({"b": souvenir("b")})
-            self.assertEqual(demarrage.lire_memoire(), {"a": souvenir("a")})
+                    originaux.ecrire(chemin, {"b": 2})
+            self.assertEqual(originaux.lire(chemin, bool), {"a": 1})
             self.assertEqual(sorted(os.listdir(dossier)), ["m.json", "m_copie.json"])
 
 
@@ -948,6 +948,130 @@ def abimer(chemin, texte="{"):
         fichier.write(texte)
 
 
+def registre_factice(test):
+    """{nom : texte} à la place de la partie du registre réservée aux administrateurs."""
+    registre = {}
+    for nom, remplacant in (("lire_valeur", registre.get), ("ecrire_valeur", registre.__setitem__)):
+        remplacement = mock.patch.object(originaux, nom, remplacant)
+        remplacement.start()
+        test.addCleanup(remplacement.stop)
+    return registre
+
+
+class ReglagesOrigineProteges(unittest.TestCase):
+    """L'application les remet en administrateur : dans un fichier du compte, n'importe quel
+    programme aurait pu choisir les DNS ou les services « restaurés »."""
+    CARTE = "{00000000-0000-0000-0000-000000000001}"
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.dossier = os.path.join(dossier.name, "k1rOuX")
+        self.registre = registre_factice(self)
+        for remplacement in (mock.patch.dict(os.environ, {"LOCALAPPDATA": dossier.name}),
+                             mock.patch.object(demarrage, "MEMOIRE",
+                                               os.path.join(self.dossier, "demarrage_original.json")),
+                             mock.patch.object(erreurs, "DOSSIER", self.dossier),
+                             mock.patch.object(erreurs, "FICHIER",
+                                               os.path.join(self.dossier, "erreurs.log"))):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+
+    def reglage(self, adresse):
+        return {self.CARTE: {"carte": "Ethernet", "fixe4": [adresse], "fixe6": [], "applique": []}}
+
+    def proteger(self):
+        serveurs_dns.proteger()
+        demarrage.proteger()
+
+    def test_reglages_d_une_version_precedente_repris(self):
+        originaux.ecrire(serveurs_dns.chemin_sauvegarde(), self.reglage("9.9.9.9"))
+        originaux.ecrire(demarrage.MEMOIRE, {"s": souvenir("s")})
+        fichiers = sorted(os.listdir(self.dossier))
+        self.proteger()
+        self.assertEqual(sorted(os.listdir(self.dossier)), fichiers)  # rien n'est supprimé
+        # un autre programme change ensuite les fichiers, ou les supprime
+        originaux.ecrire(serveurs_dns.chemin_sauvegarde(), self.reglage("6.6.6.6"))
+        originaux.ecrire(demarrage.MEMOIRE, {"RemoteRegistry": souvenir("RemoteRegistry")})
+        for _ in range(2):
+            self.proteger()
+            self.assertEqual(serveurs_dns.sauvegardes(), self.reglage("9.9.9.9"))
+            self.assertEqual(demarrage.lire_memoire(), {"s": souvenir("s")})
+            for nom in os.listdir(self.dossier):
+                os.remove(os.path.join(self.dossier, nom))
+
+    def test_fichier_ajoute_ensuite_jamais_lu(self):
+        """Rien à restaurer au lancement : un fichier posé plus tard ne vient pas de l'appli."""
+        self.proteger()
+        originaux.ecrire(serveurs_dns.chemin_sauvegarde(), self.reglage("6.6.6.6"))
+        originaux.ecrire(demarrage.MEMOIRE, {"RemoteRegistry": souvenir("RemoteRegistry")})
+        self.assertEqual((serveurs_dns.sauvegardes(), demarrage.lire_memoire()), ({}, {}))
+        self.assertFalse(serveurs_dns.a_restaurer())
+
+    def test_rien_n_est_plus_ecrit_dans_le_compte(self):
+        demarrage.ecrire_memoire({"s": souvenir("s")})
+        serveurs_dns._ecrire(self.reglage("9.9.9.9"))
+        self.assertFalse(os.path.exists(self.dossier))
+        self.assertEqual(len(self.registre), 2)
+
+    def test_fichier_abime_au_premier_lancement(self):
+        """Dit à l'utilisateur, et un faux fichier ne peut pas prendre sa place ensuite."""
+        os.makedirs(self.dossier)
+        abimer(serveurs_dns.chemin_sauvegarde())
+        self.proteger()
+        self.assertTrue(serveurs_dns.abimees())
+        originaux.ecrire(serveurs_dns.chemin_sauvegarde(), self.reglage("6.6.6.6"))
+        self.assertTrue(serveurs_dns.abimees())
+        config = {"guid": self.CARTE, "carte": "Ethernet", "fixe4": ["1.1.1.1"], "fixe6": []}
+        self.assertTrue(serveurs_dns.sauvegarder(config))
+        self.assertEqual(serveurs_dns.sauvegardes()[self.CARTE]["fixe4"], ["1.1.1.1"])
+
+    def test_valeur_abimee_gardee(self):
+        for texte in ReglagesOrigineAbimes.ILLISIBLES[1:]:
+            self.registre.clear()
+            nom = originaux.nom_protege(demarrage.MEMOIRE)
+            self.registre[nom] = texte
+            self.assertRaises(originaux.Abimes, demarrage.lire_memoire)
+            self.assertEqual(originaux.reprendre_protege(demarrage.MEMOIRE, demarrage._valide), {})
+            gardees = [v for n, v in self.registre.items() if n.startswith(nom + "_abime_")]
+            self.assertEqual(gardees, [texte])
+
+    def test_refus_de_windows(self):
+        refus = mock.Mock(side_effect=PermissionError(13, "refus"))
+        with mock.patch.object(originaux, "ecrire_valeur", refus), \
+                mock.patch.object(demarrage, "modifier") as modifier:
+            self.proteger()  # noté, et l'application s'ouvre quand même
+            with self.assertRaises(erreurs.SauvegardeImpossible):
+                demarrage.appliquer([(souvenir("s")["element"], False)])
+            config = {"guid": self.CARTE, "carte": "E", "fixe4": [], "fixe6": []}
+            self.assertFalse(serveurs_dns.sauvegarder(config))
+        modifier.assert_not_called()
+        with mock.patch.object(originaux, "lire_valeur", refus):  # ni « rien », ni l'ancien fichier
+            self.assertTrue(serveurs_dns.abimees())
+
+    def test_compte_demande_a_windows(self):
+        """Une variable modifiée ferait croire à un compte sans aucun réglage enregistré."""
+        with mock.patch.object(originaux.systeme, "dossier_local", return_value="C:\\Users\\a"):
+            avant = originaux.nom_protege(serveurs_dns.chemin_sauvegarde())
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": "D:\\faux"}):
+                self.assertEqual(originaux.nom_protege(serveurs_dns.chemin_sauvegarde()), avant)
+        with mock.patch.object(originaux.systeme, "dossier_local", return_value="C:\\Users\\b"):
+            self.assertNotEqual(originaux.nom_protege(serveurs_dns.chemin_sauvegarde()), avant)
+
+    @unittest.skipUnless(sys.platform == "win32", "registre de Windows")
+    def test_vrai_registre(self):
+        mock.patch.stopall()
+        import winreg
+        essai = r"Software\k1rOuX\Essai"
+        with mock.patch.object(originaux, "PROTEGES", essai):
+            self.assertIsNone(originaux.lire_valeur("c:\\x\\é.json"))
+            for texte in ("{}", json.dumps({"é": "x" * 50000})):
+                originaux.ecrire_valeur("c:\\x\\é.json", texte)
+                self.assertEqual(originaux.lire_valeur("c:\\x\\é.json"), texte)
+            self.assertIsNone(originaux.lire_valeur("autre"))
+        winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, essai, winreg.KEY_WOW64_64KEY, 0)
+
+
 class ReglagesOrigineAbimes(unittest.TestCase):
     """Un fichier abîmé ne vide pas la liste, ne fait rien perdre et n'est jamais écrasé."""
     ILLISIBLES = ("", "{", "[]", '{"a": 1}', "\0" * 40)
@@ -958,6 +1082,7 @@ class ReglagesOrigineAbimes(unittest.TestCase):
         self.dossier = dossier.name
         self.memoire = os.path.join(self.dossier, "m.json")
         self.copie = os.path.join(self.dossier, "m_copie.json")
+        registre_factice(self)
         for remplacement in (mock.patch.object(demarrage, "MEMOIRE", self.memoire),
                              mock.patch.object(demarrage, "cle_absente",
                                                lambda _, chemin: chemin.endswith("retire")),
@@ -982,12 +1107,13 @@ class ReglagesOrigineAbimes(unittest.TestCase):
         self.assertEqual(self.detecter(), (["Actif"], []))
 
     def test_la_copie_prend_le_relais(self):
+        """Fichiers d'une version précédente, pas encore repris."""
         for abime, autre in ((self.memoire, self.copie), (self.copie, self.memoire)):
             for texte in self.ILLISIBLES:
-                demarrage.ecrire_memoire({"s": souvenir("s")})
+                originaux.ecrire(self.memoire, {"s": souvenir("s")})
                 abimer(abime, texte)
                 self.assertEqual(self.detecter(), (["Actif", "s"], []), (abime, texte))
-        demarrage.ecrire_memoire({"s": souvenir("s")})
+        originaux.ecrire(self.memoire, {"s": souvenir("s")})
         os.remove(self.memoire)
         self.assertEqual(self.detecter(), (["Actif", "s"], []))
 
@@ -1019,7 +1145,7 @@ class ReglagesOrigineAbimes(unittest.TestCase):
         self.assertEqual(os.listdir(self.dossier), ["m.json"])
 
     def test_rien_n_est_modifie_sans_enregistrement(self):
-        for panne in ("ecrire", "reprendre"):
+        for panne in ("ecrire_protege", "reprendre_protege"):
             with mock.patch.object(originaux, panne, side_effect=PermissionError), \
                     mock.patch.object(demarrage, "modifier") as modifier:
                 with self.assertRaises(erreurs.SauvegardeImpossible):
@@ -2160,6 +2286,7 @@ class ChangementDNS(unittest.TestCase):
     def setUp(self):
         self.dossier, self.retirees = tempfile.TemporaryDirectory(), set()
         self.addCleanup(self.dossier.cleanup)
+        self.registre = registre_factice(self)
         for remplacement in (
                 patch.dict(os.environ, {"LOCALAPPDATA": self.dossier.name}),
                 patch.object(serveurs_dns, "carte_retiree", lambda guid: guid in self.retirees),
@@ -2488,6 +2615,7 @@ class ChangementDNS(unittest.TestCase):
         os.makedirs(dossier, exist_ok=True)
         for nom in ("dns_precedent.json", "dns_precedent_copie.json"):
             abimer(os.path.join(dossier, nom))
+        self.registre.clear()  # fichiers d'une version précédente, pas encore repris
         return dossier
 
     def test_sauvegarde_abimee_signalee_et_conservee(self):
@@ -2510,6 +2638,8 @@ class ChangementDNS(unittest.TestCase):
 
     def test_une_copie_suffit(self):
         self.changer("google")
+        originaux.ecrire(serveurs_dns.chemin_sauvegarde(), serveurs_dns.sauvegardes())
+        self.registre.clear()  # comme les gardait une version précédente
         abimer(serveurs_dns.chemin_sauvegarde())
         self.assertFalse(serveurs_dns.abimees())
         self.assertTrue(self.coeur.dns_restore()[0])
@@ -3075,7 +3205,7 @@ class ApplicationDisparue(unittest.TestCase):
         with mock.patch.object(demarrage, "cle", cle), \
                 mock.patch.object(demarrage, "valeurs", lambda _, c: registre.get(c, {})), \
                 mock.patch.object(demarrage, "winreg", mock.Mock(SetValueEx=ecrire)), \
-                mock.patch.object(originaux, "reprendre", return_value=memoire), \
+                mock.patch.object(originaux, "reprendre_protege", return_value=memoire), \
                 mock.patch.object(demarrage, "ecrire_memoire"):
             return demarrage.appliquer(changements), registre
 

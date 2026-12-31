@@ -74,6 +74,34 @@ class Echelle(unittest.TestCase):
             main.main()
         self.assertEqual([appel[0] for appel in ordre.mock_calls], ["echelle", "application"])
 
+    def test_reglages_d_origine_proteges_avant_la_fenetre(self):
+        class Arret(Exception):
+            pass
+
+        ordre = mock.Mock()
+        ordre.fenetre.side_effect = Arret
+        noyau = mock.Mock(**{"CreateMutexW.return_value": 1})
+        with mock.patch.object(main.sys, "platform", "win32"), \
+                mock.patch.object(main.ctypes, "windll", mock.MagicMock(), create=True), \
+                mock.patch.object(main.ctypes, "WinDLL", return_value=noyau, create=True), \
+                mock.patch.object(main.ctypes, "get_last_error", return_value=0, create=True), \
+                mock.patch.object(main.demarrage, "proteger", ordre.demarrage), \
+                mock.patch.object(main.serveurs_dns, "proteger", ordre.dns), \
+                mock.patch.object(main, "MainWindow", ordre.fenetre), \
+                mock.patch.object(main, "QApplication"), mock.patch.object(main, "QIcon"), \
+                mock.patch.object(main, "TitresColores"), mock.patch.object(main, "appliquer_theme"), \
+                mock.patch.object(main, "orienter"), mock.patch.object(main.perso, "charger"), \
+                mock.patch.object(main, "langue_initiale", return_value="fr"), \
+                mock.patch.object(main, "preferences"), \
+                mock.patch.object(main.affichage, "suivre_echelle"), \
+                mock.patch.object(main.erreurs, "installer"), \
+                mock.patch.object(main.systeme, "fiabiliser_environnement"), \
+                mock.patch.object(main, "est_admin", return_value=True), \
+                mock.patch.object(sys, "argv", ["main.py"]), \
+                self.assertRaises(Arret):
+            main.main()
+        self.assertEqual([appel[0] for appel in ordre.mock_calls], ["demarrage", "dns", "fenetre"])
+
 
 class PetitEcran(unittest.TestCase):
     """Les boutons du bas restent visibles, même sur un petit écran très agrandi."""
