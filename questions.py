@@ -30,6 +30,7 @@ def oui_non(parent, titre, texte, langue, defaut_oui=False, icone=QMessageBox.Qu
         consigne.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
     if chemins:
         zone = boite.findChild(QLabel, "qt_msgbox_label")
+        boite.ensurePolished()  # la fenêtre d'abord : Windows peut lui donner sa propre police
         zone.ensurePolished()
         mesures = zone.fontMetrics()
         place = min(LARGEUR, affichage.place(parent)[0] - 160)  # icône et marges

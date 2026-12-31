@@ -982,7 +982,13 @@ class SuppressionDeFichiers(unittest.TestCase):
             vus.append((lignes, zone.toolTip().splitlines()))
             return QMessageBox.No
 
-        for langue in ("fr", "ar"):
+        # Windows peut donner aux questions une police plus grande que celle de l'application
+        habituelle = application.font("QMessageBox")
+        self.addCleanup(application.setFont, habituelle, "QMessageBox")
+        plus_grande = application.font()
+        plus_grande.setPointSizeF(plus_grande.pointSizeF() * 1.3)
+        for langue, police in (("fr", habituelle), ("ar", habituelle), ("fr", plus_grande)):
+            application.setFont(police, "QMessageBox")
             for chemins, affiches in (([long, nom, "C:\\a.iso"], 3), ([long] * 20, 15)):
                 vus = []
                 with mock.patch.object(QMessageBox, "exec_", montrer):
