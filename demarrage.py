@@ -3,6 +3,7 @@ import contextlib
 import ctypes
 import hashlib
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -39,11 +40,23 @@ APPROUVE = CV + r"\Explorer\StartupApproved" + "\\"
 STORE = (r"Software\Classes\Local Settings\Software\Microsoft\Windows"
          r"\CurrentVersion\AppModel\SystemAppData")
 WINLOGON = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
+# jamais masqués, même lancés seuls : ils exécutent aussi ce que leurs réglages leur disent
 HOTES = {"rundll32.exe", "cmd.exe", "powershell.exe", "wscript.exe", "cscript.exe", "mshta.exe"}
 # outils de Windows qui lancent le programme écrit dans la commande : leur signature et leur
 # éditeur ne disent rien de lui
-RELAIS = HOTES | {"svchost.exe", "dllhost.exe", "regsvr32.exe", "msiexec.exe", "conhost.exe",
-                  "explorer.exe", "pwsh.exe"}
+RELAIS = HOTES | {f"{nom}.exe" for nom in (
+    "svchost dllhost regsvr32 msiexec conhost explorer pwsh forfiles pcalua schtasks control hh runas "
+    "wmic wsl bash wt ssh ftp cmstp msbuild installutil scriptrunner atbroker verclsid xwizard "
+    "bitsadmin odbcconf").split()}
+# dans la suite d'une commande : un chemin, une adresse ou un autre fichier
+AUTRE_FICHIER = re.compile(
+    r"\\|[a-z]:/|\.(?:exe|com|scr|pif|bat|cmd|psd?1|psm1|vb[se]?|jse?|ws[cfh]|hta|ms[cipt]|cpl|dll|"
+    r"ocx|sys|inf|sct|xsl|xml|csproj|chm|lnk|url|jar|py|pyw|reg|txt|dat|bin|tmp)\b", re.I)
+SEULE_BIBLIOTHEQUE = re.compile(r'(?:/d\s+)?"?([^",]+\.dll)"?,\s*#?\w+', re.I)
+# Microsoft signe aussi en son nom des pilotes et des composants d'autres éditeurs
+SIGNES_POUR_UN_TIERS = re.compile("Hardware Compatibility|3rd Party|Third Party", re.I)
+# fin du nom d'un paquet du Store : Windows la calcule d'après le certificat de l'éditeur
+PAQUETS_MICROSOFT = ("_8wekyb3d8bbwe", "_cw5n1h2txyewy")
 SENSIBLE = re.compile(r"defender|antivirus|security|firewall|eset|kaspersky|bitdefender|avast|\bavg\b|"
                       r"malwarebytes|norton|mcafee|sophos|nvidia|\bamd\b|intel|realtek|synaptics|"
                       r"\belan|driver|vpn", re.I)
@@ -93,6 +106,12 @@ def executable(commande):
     return (m.group(1) or m.group(2)) if m else texte
 
 
+def arguments(commande):
+    """Ce qui suit le programme dans la commande."""
+    texte = os.path.expandvars(str(commande)).strip()
+    return texte.removeprefix('"').removeprefix(executable(commande)).removeprefix('"').strip()
+
+
 def fiche_version(chemin):
     """Informations de version du fichier, ou None s'il n'en contient pas."""
     version = ctypes.windll.version
@@ -137,12 +156,88 @@ def editeur(chemin, champ="CompanyName"):
 
 
 def element(type_, nom, commande, actif, **extra):
-    fichier = executable(commande)
-    societe = "" if os.path.basename(fichier).lower() in HOTES else editeur(fichier)
+    """L'éditeur est ajouté ensuite, par « reconnaitre »."""
     e = {"type": type_, "nom": nom, "fichier": str(commande), "actif": actif,
-         "editeur": societe, "microsoft": "microsoft" in societe.lower(), **extra}
+         "editeur": "", "microsoft": False, **extra}
     e["id"] = f"{type_}|{e.get('ruche', '')}|{e.get('sous', '')}|{e.get('chemin', '')}|{nom}"
     return e
+
+
+def nom_court(chemin):
+    return ntpath.basename(chemin).lower()
+
+
+def bibliotheque_service(nom):
+    """Fichier d'un service hébergé par svchost.exe, ou ""."""
+    base = f"{SERVICES}\\{nom}"
+    lues = valeurs("HKLM", base)
+    trouvee = valeurs("HKLM", base + r"\Parameters").get("ServiceDll") or lues.get("ServiceDll")
+    # service propre à un compte (« CDPUserSvc_3f2a1 ») : seul son modèle a une bibliothèque
+    if not trouvee and lues.get("Type", 0) & 0x80:
+        return bibliotheque_service(nom.rpartition("_")[0])
+    return os.path.expandvars(str(trouvee or ""))
+
+
+def complet(fichier):
+    """Un nom écrit sans son dossier : Windows le cherche d'abord dans les siens."""
+    if not ntpath.dirname(fichier):
+        for dossier in (systeme.dossier_systeme(), systeme.dossier_windows()):
+            if os.path.isfile(ntpath.join(dossier, fichier)):
+                return ntpath.join(dossier, fichier)
+    return fichier
+
+
+def lance(commande, service=""):
+    """(fichier vraiment lancé, suite de la commande qui reste à expliquer). Pour un service hébergé
+    par svchost.exe, ou une fonction appelée par rundll32.exe, c'est la bibliothèque qui compte."""
+    fichier, suite = complet(executable(commande)), arguments(commande)
+    bibliotheque = ""
+    if systeme.de_windows(fichier):
+        if service and nom_court(fichier) == "svchost.exe":
+            bibliotheque = bibliotheque_service(service)
+        elif nom_court(fichier) == "rundll32.exe" and (seule := SEULE_BIBLIOTHEQUE.fullmatch(suite)):
+            bibliotheque = seule[1].strip()
+    return (complet(bibliotheque), "") if bibliotheque else (fichier, suite)
+
+
+def est_relais(fichier, suite):
+    """Un outil de Windows, qui lance un autre programme."""
+    if nom_court(fichier) == "mscoree.dll":  # composant .NET : l'outil de Windows, pas le programme
+        return True
+    if not suite:
+        return False
+    # le nom d'origine, inscrit dans le fichier, trahit une copie renommée de cmd.exe
+    origine = editeur(fichier, "OriginalFilename").lower().removesuffix(".mui")
+    return (not RELAIS.isdisjoint((nom_court(fichier), origine))
+            or systeme.de_windows(fichier) and AUTRE_FICHIER.search(suite) is not None)
+
+
+def signes_microsoft(fichiers):
+    """Ceux dont Windows confirme la signature, au nom de Microsoft."""
+    lus = interroger(LECTURE_SIGNATURES, F="|".join(sorted(fichiers))) if fichiers else []
+    return {x["f"] for x in lus if x["etat"] == "Valid"
+            and not SIGNES_POUR_UN_TIERS.search(x["sujet"])
+            # entre guillemets : un nom qui contient une virgule, donc pas le sien
+            and re.search(r"(?:^|, )O=Microsoft Corporation(?:,|$)", re.sub('"[^"]*"', "", x["sujet"]))}
+
+
+def reconnaitre(commandes):
+    """commandes : [(élément, commande complète)]. Remplit l'éditeur du programme vraiment lancé.
+    « microsoft » n'est vrai que si c'est sûr, car la liste masque ces éléments : n'importe quel
+    programme peut écrire « Microsoft Corporation » dans son fichier."""
+    a_verifier = []
+    for e, commande in commandes:
+        fichier, suite = lance(commande, e["nom"] if e["type"] == "service" else "")
+        e["editeur"] = "" if est_relais(fichier, suite) else editeur(fichier)
+        e["microsoft"] = False
+        if ("microsoft" in e["editeur"].lower() and ntpath.isabs(fichier)
+                and nom_court(fichier) not in HOTES and not AUTRE_FICHIER.search(suite)):
+            e["microsoft"] = systeme.de_windows(fichier)
+            if not e["microsoft"]:
+                a_verifier.append((e, fichier))
+    signes = signes_microsoft({fichier for _, fichier in a_verifier})
+    for e, fichier in a_verifier:
+        e["microsoft"] = fichier in signes
 
 
 def code_powershell(reponse):
@@ -176,7 +271,7 @@ def famille_paquet(e):
 
 
 def completer_editeurs(elements):
-    """Applications du Store et raccourcis : l'éditeur n'est pas dans la commande."""
+    """Éditeur des applications du Store et des programmes du registre et des dossiers."""
     store = [e for e in elements if e["type"] == "store"]
     if store:
         noms = interroger(LECTURE_EDITEURS_STORE, P=";".join({famille_paquet(e) for e in store}))
@@ -184,12 +279,42 @@ def completer_editeurs(elements):
             nom = noms.get(famille_paquet(e)) or ""
             if not nom.startswith("ms-resource:"):
                 e["editeur"] = nom
+    commandes = []
     for e in elements:
-        if e.get("sous") == "StartupFolder" and e["fichier"].lower().endswith(".lnk"):
-            cible = interroger(LECTURE_RACCOURCI, F=e["fichier"]).get("cible")
-            if cible and os.path.basename(cible).lower() not in HOTES:
-                e["editeur"] = editeur(cible)
-                e["microsoft"] = "microsoft" in e["editeur"].lower()
+        commande = e["fichier"]
+        if e.get("sous") == "StartupFolder" and commande.lower().endswith(".lnk"):
+            commande = commande_raccourci(commande) or commande
+        if e["type"] != "store":
+            commandes.append((e, commande))
+    reconnaitre(commandes)
+
+
+def commande_raccourci(fichier):
+    """Commande complète d'un raccourci, ou "" s'il ne désigne aucun fichier."""
+    lu = interroger(LECTURE_RACCOURCI, F=fichier)
+    return f'"{lu["cible"]}" {lu.get("arguments", "")}'.strip() if lu.get("cible") else ""
+
+
+def lire_taches():
+    lues = json.loads(powershell(LECTURE_TACHES) or "[]")
+    elements, commandes = [], []
+    for x in lues:
+        programme = x["c"] or (composant(x["k"]) if x.get("k") else "")
+        elements.append(element("tache", x["n"], f'{programme} {x["g"]}'.strip(), x["a"], chemin=x["p"]))
+        # Windows garde la suite à part, et le programme souvent sans guillemets
+        debut = f'"{programme}"' if executable(programme) == programme else programme
+        commandes.append((elements[-1], f'{debut} {x["g"]}'))
+    reconnaitre(commandes)
+    for e, x in zip(elements, lues):
+        e["microsoft"] &= x["m"] < 2  # plusieurs actions : la liste ne montre que la première
+    return elements
+
+
+def lire_services():
+    elements = [element("service", x["n"], x["c"], True, differe=x["d"])
+                for x in json.loads(powershell(LECTURE_SERVICES) or "[]")]
+    reconnaitre([(e, e["fichier"]) for e in elements])
+    return elements
 
 
 def detecter():
@@ -224,7 +349,8 @@ def detecter():
             etat = valeurs("HKCU", chemin).get("State")
             if etat in (0, 1, 2):  # 3 et 4 sont imposés par une stratégie
                 e = element("store", paquet.split("_")[0], tache, etat == 2, chemin=chemin)
-                e["microsoft"] = paquet.startswith(("Microsoft.", "MicrosoftWindows."))
+                e["microsoft"] = (paquet.startswith(("Microsoft.", "MicrosoftWindows."))
+                                  and paquet.endswith(PAQUETS_MICROSOFT))
                 liste.append(e)
     for ruche in ("HKCU", "HKLM"):
         for chemin in (CV + r"\RunOnce", CV + r"\Policies\Explorer\Run"):
@@ -234,35 +360,15 @@ def detecter():
     for nom in ("Shell", "Userinit"):
         if nom in winlogon:
             liste.append(element("lecture", nom, winlogon[nom].rstrip(","), True, chemin="Winlogon"))
-    # les deux recherches les plus longues sont lancées en même temps
+    # les recherches les plus longues sont lancées en même temps
     with ThreadPoolExecutor(max_workers=3) as groupe:
         complement = groupe.submit(completer_editeurs, list(liste))
-        recherche_taches = groupe.submit(
-            powershell,
-            "$r=@(Get-ScheduledTask | Where-Object { $_.Triggers | Where-Object "
-            "{ $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' } } | ForEach-Object "
-            "{ @{n=$_.TaskName; p=$_.TaskPath; c=\"$($_.Actions[0].Execute)\"; "
-            "a=($_.State -ne 'Disabled'); k=\"$($_.Actions[0].ClassId)\"} }); ConvertTo-Json -InputObject $r -Compress")
-        recherche_services = groupe.submit(
-            powershell,
-            "$r=@(Get-CimInstance Win32_Service -Filter \"StartMode='Auto'\" | ForEach-Object "
-            "{ @{n=$_.Name; c=\"$($_.PathName)\"; d=[bool]$_.DelayedAutoStart} }); "
-            "ConvertTo-Json -InputObject $r -Compress")
-    try:
-        sortie = recherche_taches.result()
-        for x in json.loads(sortie or "[]"):
-            commande = x["c"] or (composant(x["k"]) if x.get("k") else "")
-            e = element("tache", x["n"], commande, x["a"], chemin=x["p"])
-            e["microsoft"] = e["microsoft"] or x["p"].startswith("\\Microsoft\\")
-            liste.append(e)
-    except (OSError, ValueError) as erreur:
-        manque("tache", erreur)
-    try:
-        sortie = recherche_services.result()
-        for x in json.loads(sortie or "[]"):
-            liste.append(element("service", x["n"], x["c"], True, differe=x["d"]))
-    except (OSError, ValueError) as erreur:
-        manque("service", erreur)
+        lectures = [("tache", groupe.submit(lire_taches)), ("service", groupe.submit(lire_services))]
+    for source, lecture in lectures:
+        try:
+            liste += lecture.result()
+        except (OSError, ValueError) as erreur:
+            manque(source, erreur)
     complement.result()
     # les services passés en Manuel ne sont plus « Auto » : on les reprend de la mémoire
     connus = {e["id"] for e in liste}
@@ -271,9 +377,11 @@ def detecter():
     except originaux.Abimes as erreur:
         manque("memoire", erreur)
     else:
-        liste += [{**m["element"], "actif": False} for i, m in memoire.items()
+        gardes = [{**m["element"], "actif": False} for i, m in memoire.items()
                   if i not in connus and m["element"]["type"] == "service"
                   and not cle_absente("HKLM", f"{SERVICES}\\{m['element']['nom']}")]
+        reconnaitre([(e, e.get("fichier", "")) for e in gardes])
+        liste += gardes
     return liste, manques
 
 
@@ -416,17 +524,34 @@ def texte_indirect(texte):
 
 def composant(classe):
     """Fichier d'une tâche sans commande : elle appelle un composant de Windows."""
-    for serveur in ("InprocServer32", "LocalServer32"):
-        chemin = valeurs("HKLM", rf"Software\Classes\CLSID\{classe}\{serveur}").get("")
-        if chemin:
-            return str(chemin)
-    return ""
+    base = rf"Software\Classes\CLSID\{classe}"
+    for ruche in ("HKCU", "HKLM"):  # Windows regarde d'abord dans le compte
+        for serveur in ("InprocServer32", "LocalServer32"):
+            chemin = valeurs(ruche, rf"{base}\{serveur}").get("")
+            if chemin:
+                return str(chemin)
+    application = valeurs("HKLM", base).get("AppID")  # composant hébergé par un service
+    service = valeurs("HKLM", rf"Software\Classes\AppID\{application}").get("LocalService")
+    if not service:
+        return ""
+    return bibliotheque_service(service) or str(
+        valeurs("HKLM", f"{SERVICES}\\{service}").get("ImagePath", ""))
 
 
 # le nom d'un compte dépend de la langue de Windows, pas son identifiant
 SID = ("function sid($n) { if ($n -match '^S-1-') { $n } elseif ($n) { try { "
        "([Security.Principal.NTAccount]$n).Translate([Security.Principal.SecurityIdentifier]).Value "
        "} catch { '' } } }; ")
+LECTURE_TACHES = (
+    "$r=@(Get-ScheduledTask | Where-Object { $_.Triggers | Where-Object "
+    "{ $_.CimClass.CimClassName -match 'LogonTrigger|BootTrigger' } } | ForEach-Object "
+    "{ @{n=$_.TaskName; p=$_.TaskPath; c=\"$($_.Actions[0].Execute)\"; g=\"$($_.Actions[0].Arguments)\"; "
+    "m=@($_.Actions).Count; a=($_.State -ne 'Disabled'); k=\"$($_.Actions[0].ClassId)\"} }); "
+    "ConvertTo-Json -InputObject $r -Compress")
+LECTURE_SERVICES = (
+    "$r=@(Get-CimInstance Win32_Service -Filter \"StartMode='Auto'\" | ForEach-Object "
+    "{ @{n=$_.Name; c=\"$($_.PathName)\"; d=[bool]$_.DelayedAutoStart} }); "
+    "ConvertTo-Json -InputObject $r -Compress")
 LECTURE_TACHE = (SID + "$t=Get-ScheduledTask -TaskName $env:TN -TaskPath $env:TP; $a=$t.Actions[0]; "
                  "$p=$t.Principal; $c=if ($p.UserId) { $p.UserId } else { $p.GroupId }; "
                  "$d=try { (Get-ScheduledTaskInfo -InputObject $t).LastRunTime.ToString("
@@ -457,6 +582,11 @@ LECTURE_RACCOURCI = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($e
                      "arguments=\"$($l.Arguments)\"}")
 LECTURE_SIGNATURE = ("$s=Get-AuthenticodeSignature -LiteralPath $env:F; ConvertTo-Json -Compress "
                      "@{etat=\"$($s.Status)\"; sujet=\"$($s.SignerCertificate.Subject)\"}")
+LECTURE_SIGNATURES = (  # un fichier illisible n'empêche pas de vérifier les autres
+    "$r=@($env:F -split '\\|' | ForEach-Object { try { "
+    "$s=Get-AuthenticodeSignature -LiteralPath $_; "
+    "@{f=$_; etat=\"$($s.Status)\"; sujet=\"$($s.SignerCertificate.Subject)\"} } catch {} }); "
+    "ConvertTo-Json -InputObject $r -Compress")
 
 
 def interroger(script, **variables):
@@ -489,17 +619,10 @@ def droits(lu):
     return "droits_compte" if lu.get("niveau") else compte
 
 
-def est_relais(fichier, commande):
-    """Un outil de Windows, lancé avec le nom d'un autre programme."""
-    commande = os.path.expandvars(commande)
-    return (os.path.basename(fichier.replace("\\", "/")).lower() in RELAIS
-            and commande.strip('" ') != executable(commande))
-
-
 def details(e):
     """Lecture seule, sans rien exécuter. Retourne (informations, fichier ou dossier)."""
     infos = {"editeur": e["editeur"]}
-    commande, cible = e["fichier"], ""
+    commande, cible, service = e["fichier"], "", ""
     if e["type"] == "tache":
         lu = interroger(LECTURE_TACHE, TN=e["nom"], TP=e["chemin"])
         infos["emplacement"] = e["chemin"] + e["nom"]
@@ -513,17 +636,15 @@ def details(e):
             lancee = composant(lu["classe"])
         commande = lancee or commande
     elif e["type"] == "service":
-        lu = interroger(LECTURE_SERVICE, N=e["nom"])
-        base = rf"SYSTEM\CurrentControlSet\Services\{e['nom']}"
-        infos["emplacement"] = "HKLM\\" + base
+        service = e["nom"]
+        lu = interroger(LECTURE_SERVICE, N=service)
+        infos["emplacement"] = f"HKLM\\{SERVICES}\\{service}"
         infos["description"] = " — ".join(filter(None, (lu.get("titre"), lu.get("description"))))
         infos["actuel"], infos["droits"] = lu.get("etat", ""), droits(lu)
         # plusieurs services partagent svchost.exe : la bibliothèque les distingue
-        bibliotheque = (valeurs("HKLM", base + r"\Parameters").get("ServiceDll")
-                        or valeurs("HKLM", base).get("ServiceDll"))
+        bibliotheque = bibliotheque_service(service)
         if bibliotheque:
-            infos["bibliotheque"] = os.path.expandvars(str(bibliotheque))
-            cible = fichier_reel(bibliotheque)
+            infos["bibliotheque"] = bibliotheque
     elif e["type"] == "store":
         paquet = famille_paquet(e)
         lu = interroger(LECTURE_STORE, P=paquet)
@@ -537,18 +658,17 @@ def details(e):
     elif e.get("sous") == "StartupFolder":
         infos["emplacement"] = e["fichier"]
         if e["fichier"].lower().endswith(".lnk"):
-            lu = interroger(LECTURE_RACCOURCI, F=e["fichier"])
-            if lu.get("cible"):
-                commande = f'"{lu["cible"]}" {lu.get("arguments", "")}'.strip()
+            commande = commande_raccourci(e["fichier"]) or commande
     elif e.get("ruche"):
         base = e.get("chemin") or (CV32 if e.get("sous") == "Run32" else CV) + r"\Run"
         infos["emplacement"] = f"{e['ruche']}\\{base}"
     elif e.get("chemin") == "Winlogon":
         infos["emplacement"] = "HKLM\\" + WINLOGON
     infos["commande"] = commande
-    fichier = cible or fichier_reel(commande)
+    programme, suite = lance(commande, service)
+    fichier = cible or fichier_reel(programme)
     if os.path.isfile(fichier):
-        infos["fichier"], infos["relais"] = fichier, est_relais(fichier, commande)
+        infos["fichier"], infos["relais"] = fichier, est_relais(fichier, suite)
         infos["produit"] = editeur(fichier, "FileDescription")
         infos["logiciel"] = editeur(fichier, "ProductName")
         infos["version"] = numero_version(fichier)
@@ -580,6 +700,11 @@ def propre(texte):
     """Texte écrit par un programme : sur une seule ligne, pour ne pas imiter les nôtres, et sans
     les caractères invisibles qui affichent un nom à l'envers."""
     return CACHES.sub("\ufffd", " ".join(str(texte).split()))
+
+
+def bulle(texte):
+    """Texte entier au survol. Sans la coupure invisible, Qt lirait « <b> » comme du HTML."""
+    return re.sub("([<&])", rf"\1{COUPURE}", propre(texte))
 
 
 def probable_securite(e):
@@ -1012,13 +1137,17 @@ class FenetreDemarrage(QDialog):
         return t(self.langue, "aide_fenetre"), "\n".join(lignes)
 
     def remplir(self, elements, manques):
+        def brut(texte):
+            return lisible(self.langue, propre(texte))
+
         self.arbre.setSortingEnabled(False)
         for e in elements:
             sensible = probable_securite(e)
-            ligne = QTreeWidgetItem([("⚠️ " if sensible else "") + e["nom"], e["editeur"],
-                                     t(self.langue, "src_" + e["type"]), e["fichier"]])
+            ligne = QTreeWidgetItem([("⚠️ " if sensible else "") + brut(e["nom"]),
+                                     brut(e["editeur"] or "—"), t(self.langue, "src_" + e["type"]),
+                                     brut(e["fichier"] or "—")])
             ligne.setToolTip(0, t(self.langue, "sensible") if sensible else "")
-            ligne.setToolTip(3, e["fichier"])
+            ligne.setToolTip(3, lisible(self.langue, bulle(e["fichier"])))
             if e["type"] != "lecture":
                 ligne.setCheckState(0, Qt.Checked if e["actif"] else Qt.Unchecked)
             self.arbre.addTopLevelItem(ligne)
@@ -1070,7 +1199,7 @@ class FenetreDemarrage(QDialog):
                        if e["type"] != "lecture" and (ligne.checkState(0) == Qt.Checked) != e["actif"]]
         if not changements:
             return
-        recap = "\n".join(f"{'☑' if a else '☐'} {e['nom']}" for e, a in changements)
+        recap = "\n".join(f"{'☑' if a else '☐'} {propre(e['nom'])}" for e, a in changements)
         if self.confirmer(t(self.langue, "recap") + "\n\n" + recap):
             self.terminer(appliquer, changements)
 

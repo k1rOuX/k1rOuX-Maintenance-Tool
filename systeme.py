@@ -4,6 +4,7 @@ Appelé par son seul nom, un programme est d'abord cherché par Windows dans le 
 .exe (souvent « Téléchargements ») : un faux « ipconfig.exe » posé là s'exécuterait avec
 les droits administrateur de l'application."""
 import ctypes
+import ntpath
 import os
 import re
 import subprocess
@@ -21,17 +22,28 @@ ALIAS = 0x8000001B  # raccourci d'une application du Microsoft Store
 
 
 def _dossier(fonction, secours):
+    if sys.platform != "win32":
+        return secours
     tampon = ctypes.create_unicode_buffer(32768)
-    return tampon.value if fonction(tampon, len(tampon)) else secours
+    trouve = getattr(ctypes.windll.kernel32, fonction)(tampon, len(tampon))
+    return tampon.value if trouve else secours
 
 
 def dossier_systeme():
     # demandé à Windows : une variable d'environnement peut être modifiée
-    return _dossier(ctypes.windll.kernel32.GetSystemDirectoryW, r"C:\Windows\System32")
+    return _dossier("GetSystemDirectoryW", r"C:\Windows\System32")
 
 
 def dossier_windows():
-    return _dossier(ctypes.windll.kernel32.GetSystemWindowsDirectoryW, r"C:\Windows")
+    return _dossier("GetSystemWindowsDirectoryW", r"C:\Windows")
+
+
+def de_windows(chemin):
+    """Placé directement dans le dossier de Windows ou dans System32 : y écrire demande les droits
+    administrateur, contrairement à certains de leurs sous-dossiers (Temp…)."""
+    windows = dossier_windows()
+    dossiers = windows, dossier_systeme(), ntpath.join(windows, "SysWOW64")
+    return ntpath.dirname(chemin).lower() in [d.lower() for d in dossiers]
 
 
 def _connu(identifiant):

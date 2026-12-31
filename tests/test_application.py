@@ -1253,6 +1253,266 @@ class ReglagesOrigineAbimes(unittest.TestCase):
         self.assertEqual(list(demarrage.lire_memoire()), ["a"])  # réessayable
 
 
+class MasquerMicrosoft(unittest.TestCase):
+    """« Masquer les éléments Microsoft », cochée à l'ouverture, ne cache que ce qui est sûrement
+    de Microsoft : un programme d'un autre éditeur ne doit jamais disparaître de la liste."""
+    S32 = "C:\\Windows\\System32\\"
+    MS = "Microsoft Corporation"
+    SIGNATURE = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    ONEDRIVE = r"C:\Users\a\AppData\Local\Microsoft\OneDrive\OneDrive.exe"
+
+    def setUp(self):
+        outils = "svchost rundll32 cmd regsvr32 msiexec conhost taskhostw spoolsv userinit".split()
+        # éditeur et nom d'origine, inscrits dans chaque fichier
+        self.fichiers = {self.S32 + nom + ".exe": (self.MS, nom + ".exe.mui") for nom in outils}
+        self.fichiers.update({"C:\\Windows\\explorer.exe": (self.MS, "EXPLORER.EXE.MUI"),
+                              self.S32 + "windows.dll": (self.MS, "windows.dll"),
+                              self.S32 + "mscoree.dll": (self.MS, "mscoree.dll"),
+                              self.ONEDRIVE: (self.MS, "OneDrive.exe"),
+                              r"C:\Acme\a.exe": ("Acme", ""), r"C:\Acme\a.dll": ("Acme", ""),
+                              r"C:\x\faux.exe": (self.MS, ""), r"C:\x\faux.dll": (self.MS, "")})
+        self.registre, self.signatures = {}, {self.ONEDRIVE: ("Valid", self.SIGNATURE)}
+        self.verifies, self.raccourci = [], {}
+
+    def powershell(self, script, **variables):
+        if "Get-ScheduledTask" in script:
+            return json.dumps(self.taches)
+        if "Win32_Service" in script:
+            return json.dumps(self.services)
+        if "CreateShortcut" in script:
+            return json.dumps(self.raccourci)
+        if "Get-AuthenticodeSignature" in script:
+            demandes = variables["F"].split("|")
+            self.verifies += demandes
+            return json.dumps([{"f": f, "etat": self.signatures[f][0], "sujet": self.signatures[f][1]}
+                               for f in demandes if f in self.signatures])
+        return "{}"
+
+    def detecter(self, taches=(), services=(), memoire=None):
+        """{nom : (éditeur, caché quand la case est cochée)}"""
+        def champ(chemin, nom="CompanyName"):
+            return self.fichiers.get(chemin, ("", ""))[nom != "CompanyName"]
+
+        def valeurs(ruche, chemin):
+            return self.registre.get((ruche, chemin), self.registre.get(chemin, {}))
+
+        self.taches = [{"n": f"t{i}", "p": "\\Microsoft\\Windows\\", "c": commande, "g": suite,
+                        "m": 1, "a": True, "k": "", **autres}
+                       for i, (commande, suite, autres) in enumerate(taches)]
+        self.services = [{"n": nom, "c": commande, "d": False} for nom, commande in services]
+        with mock.patch.object(demarrage, "powershell", side_effect=self.powershell), \
+                mock.patch.object(demarrage, "valeurs", side_effect=valeurs), \
+                mock.patch.object(demarrage, "sous_cles",
+                                  side_effect=lambda _, c: self.registre.get("cles " + c, [])), \
+                mock.patch.object(demarrage, "cle_absente", return_value=False), \
+                mock.patch.object(demarrage, "editeur", side_effect=champ), \
+                mock.patch.object(demarrage, "lire_memoire", return_value=memoire or {}), \
+                mock.patch.object(systeme, "dossier_systeme", return_value=self.S32[:-1]), \
+                mock.patch.object(systeme, "dossier_windows", return_value="C:\\Windows"), \
+                mock.patch.object(os.path, "isfile", side_effect=self.fichiers.__contains__), \
+                mock.patch.object(os.path, "isdir", return_value=False):
+            liste, manques = demarrage.detecter()
+        self.assertEqual(manques, [])
+        return {e["nom"]: (e["editeur"], e["microsoft"]) for e in liste}
+
+    def tache(self, commande, suite="", **autres):
+        return self.detecter(taches=[(commande, suite, autres)])["t0"]
+
+    def test_programmes_de_microsoft_caches(self):
+        self.fichiers[self.S32.upper() + "TASKHOSTW.EXE"] = (self.MS, "")
+        for commande, suite in ((self.S32 + "taskhostw.exe", ""), (self.S32 + "taskhostw.exe", "/turn 5"),
+                                ("taskhostw.exe", "SYSTEM"), (self.S32.upper() + "TASKHOSTW.EXE", ""),
+                                (self.S32 + "rundll32.exe", "windows.dll,Nettoyer"),
+                                ("rundll32.exe", f'/d "{self.S32}windows.dll",#1'),
+                                (self.ONEDRIVE, "/background"), (f'"{self.ONEDRIVE}"', "")):
+            with self.subTest(commande + " " + suite):
+                self.assertEqual(self.tache(commande, suite), (self.MS, True))
+
+    def test_programme_lance_par_un_outil_de_windows(self):
+        """Même rangé dans le dossier « Microsoft » des tâches, où tout programme peut se placer."""
+        self.fichiers.update({r"C:\x\update.exe": (self.MS, "Cmd.Exe.MUI"),  # copie de cmd.exe
+                              "perdu.exe": (self.MS, ""), r"C:\x\rundll32.exe": (self.MS, "")})
+        self.signatures.update(dict.fromkeys((r"C:\x\update.exe", "perdu.exe"),
+                                             ("Valid", self.SIGNATURE)))
+        for commande, suite in (
+                (self.S32 + "cmd.exe", "/c start a"), ("cmd.exe", ""), (self.S32 + "regsvr32.exe", "/s a"),
+                (self.S32 + "msiexec.exe", "/i http://x/a"), (self.S32 + "conhost.exe", "--headless a"),
+                (self.S32 + "rundll32.exe", r"C:\Acme\a.dll,Lancer"),
+                (self.S32 + "rundll32.exe", "windows.dll,Lancer a.exe"),
+                (self.S32 + "taskhostw.exe", r"-lancer=C:\Acme\a.exe"),
+                (self.S32 + "taskhostw.exe", "a.vbs"), (self.ONEDRIVE, r"\\serveur\a"),
+                (r"C:\x\update.exe", "/c a"), (r"C:\x\rundll32.exe", "windows.dll,Lancer"),
+                (r"C:\Acme\a.exe", ""), ("perdu.exe", ""), ("", "")):
+            with self.subTest(commande + " " + suite):
+                self.assertFalse(self.tache(commande, suite)[1])
+        self.assertEqual(self.tache(self.S32 + "regsvr32.exe", "/s a")[0], "")
+        self.assertEqual(self.tache(self.S32 + "rundll32.exe", r"C:\Acme\a.dll,Lancer")[0], "Acme")
+
+    def test_commande_entiere_d_une_tache(self):
+        """« regsvr32.exe » seul ne dirait pas quel programme est lancé."""
+        for commande, suite, attendu in ((self.S32 + "regsvr32.exe", r"/s C:\Acme\a.dll", None),
+                                         (r"C:\Acme\a.exe", "", r"C:\Acme\a.exe")):
+            with mock.patch.object(demarrage, "reconnaitre"), mock.patch.object(
+                    demarrage, "powershell", return_value=json.dumps(
+                        [{"n": "a", "p": "\\", "c": commande, "g": suite, "m": 1, "a": True}])):
+                self.assertEqual(demarrage.lire_taches()[0]["fichier"],
+                                 attendu or f"{commande} {suite}")
+
+    def test_plusieurs_actions(self):
+        """La liste ne montre que la première : la seconde peut lancer n'importe quoi."""
+        self.assertEqual(self.tache(self.S32 + "taskhostw.exe", m=2), (self.MS, False))
+
+    def test_editeur_ecrit_dans_le_fichier_sans_preuve(self):
+        """N'importe quel programme peut écrire « Microsoft Corporation » dans son fichier."""
+        faux = r"C:\x\faux.exe"
+        for signature, cache in (
+                (None, False), (("NotSigned", ""), False), (("HashMismatch", self.SIGNATURE), False),
+                (("Valid", "CN=Acme, O=Acme, C=FR"), False),
+                (("Valid", 'CN=Acme, O="x, O=Microsoft Corporation, y", C=FR'), False),
+                (("Valid", "CN=Acme, O=Microsoft Corporation Ltd, C=FR"), False),
+                (("Valid", "CN=Microsoft Windows Hardware Compatibility Publisher, "
+                           "O=Microsoft Corporation, C=US"), False),
+                (("Valid", "CN=Microsoft Windows, O=Microsoft Corporation, C=US"), True)):
+            with self.subTest(signature):
+                self.signatures = {faux: signature} if signature else {}
+                self.assertEqual(self.tache(faux), (self.MS, cache))
+        self.signatures = {}
+        for sous_dossier in (self.S32 + "Tasks\\", "C:\\Windows\\Temp\\", "C:\\Windows \\System32\\",
+                             self.S32 + "..\\Temp\\"):  # tout le monde peut écrire dans certains
+            self.fichiers[sous_dossier + "a.exe"] = (self.MS, "")
+            self.assertEqual(self.tache(sous_dossier + "a.exe"), (self.MS, False), sous_dossier)
+
+    def test_signature_demandee_seulement_quand_elle_compte(self):
+        """Chaque vérification prend du temps : pas pour les nombreux programmes de Windows."""
+        self.detecter(taches=[(c, "", {}) for c in (self.S32 + "taskhostw.exe", r"C:\Acme\a.exe",
+                                                    self.ONEDRIVE, r"C:\x\faux.exe")])
+        self.assertEqual(sorted(self.verifies), sorted([self.ONEDRIVE, r"C:\x\faux.exe"]))
+        self.verifies.clear()
+        self.assertEqual(self.tache(self.S32 + "taskhostw.exe"), (self.MS, True))
+        self.assertEqual(self.verifies, [])
+
+    def test_service_heberge_par_svchost(self):
+        hote = self.S32 + "svchost.exe -k netsvcs -p"
+        services = r"SYSTEM\CurrentControlSet\Services"
+        self.registre.update({
+            services + r"\Acme\Parameters": {"ServiceDll": r"C:\Acme\a.dll"},
+            services + r"\Ancien": {"ServiceDll": r"C:\Acme\a.dll"},
+            services + r"\Windows\Parameters": {"ServiceDll": self.S32 + "windows.dll"},
+            services + r"\Faux\Parameters": {"ServiceDll": r"C:\x\faux.dll"},
+            services + r"\Compte\Parameters": {"ServiceDll": self.S32 + "windows.dll"},
+            services + r"\Compte_3f2a1": {"Type": 0xE0},  # propre à un compte : le modèle répond
+            services + r"\Copie\Parameters": {"ServiceDll": self.S32 + "windows.dll"},
+            services + r"\Copie_3f2a1": {"Type": 0x20},
+            services + r"\Outil\Parameters": {"ServiceDll": self.S32 + "windows.dll"}})
+        noms = ("Acme", "Ancien", "Windows", "Faux", "Compte_3f2a1", "Copie_3f2a1", "Muet")
+        lus = self.detecter(services=[(nom, hote) for nom in noms] + [
+            ("Spooler", self.S32 + "spoolsv.exe"), ("Autre", r'"C:\Acme\a.exe" /service'),
+            ("Outil", self.S32 + "msiexec.exe /i a")])
+        self.assertEqual(lus, {
+            "Acme": ("Acme", False), "Ancien": ("Acme", False), "Windows": (self.MS, True),
+            "Faux": (self.MS, False), "Compte_3f2a1": (self.MS, True), "Copie_3f2a1": ("", False),
+            "Muet": ("", False), "Spooler": (self.MS, True), "Autre": ("Acme", False),
+            "Outil": ("", False)})
+
+    def test_service_desactive_relu(self):
+        """Enregistré par une version précédente, qui le croyait de Microsoft."""
+        ancien = souvenir("Acme")
+        ancien["element"].update(fichier=self.S32 + "svchost.exe -k a", editeur=self.MS, microsoft=True)
+        self.registre[r"SYSTEM\CurrentControlSet\Services\Acme\Parameters"] = {
+            "ServiceDll": r"C:\Acme\a.dll"}
+        self.assertEqual(self.detecter(memoire={"Acme": ancien}), {"Acme": ("Acme", False)})
+
+    def test_composant_appele_par_une_tache(self):
+        base, tache = r"Software\Classes\CLSID\{X}", {"k": "{X}"}
+        systeme_, compte = ("HKLM", base + r"\InprocServer32"), ("HKCU", base + r"\InprocServer32")
+        self.registre[systeme_] = {"": self.S32 + "windows.dll"}
+        self.assertEqual(self.tache("", **tache), (self.MS, True))
+        self.registre[compte] = {"": r"C:\Acme\a.dll"}  # celui du compte passe avant
+        self.assertEqual(self.tache("", **tache), ("Acme", False))
+        del self.registre[compte]
+        self.registre[systeme_] = {"": self.S32 + "mscoree.dll"}  # .NET : l'outil, pas le programme
+        self.assertEqual(self.tache("", **tache), ("", False))
+        del self.registre[systeme_]
+        self.assertEqual(self.tache("", **tache), ("", False))
+        services = r"SYSTEM\CurrentControlSet\Services"
+        self.registre.update({("HKLM", base): {"AppID": "{A}"},
+                              r"Software\Classes\AppID\{A}": {"LocalService": "S"},
+                              services + r"\S": {"ImagePath": self.S32 + "spoolsv.exe"}})
+        self.assertEqual(self.tache("", **tache), (self.MS, True))
+        self.registre[services + r"\S\Parameters"] = {"ServiceDll": r"C:\Acme\a.dll"}
+        self.assertEqual(self.tache("", **tache), ("Acme", False))
+
+    def test_application_du_store(self):
+        noms = {"Microsoft.Todos_8wekyb3d8bbwe": True, "MicrosoftWindows.Client_cw5n1h2txyewy": True,
+                "Microsoft.Faux_abcdefghjkmnp": False, "Acme_8wekyb3d8bbwf": False}
+        self.registre["cles " + demarrage.STORE] = list(noms)
+        for paquet in noms:
+            self.registre[f"cles {demarrage.STORE}\\{paquet}"] = ["Id"]
+            self.registre[f"{demarrage.STORE}\\{paquet}\\Id"] = {"State": 2}
+        self.assertEqual({nom: cache for nom, (_, cache) in self.detecter().items()},
+                         {paquet.split("_")[0]: cache for paquet, cache in noms.items()})
+
+    def test_ouverture_de_session(self):
+        cle = demarrage.WINLOGON
+        self.registre[cle] = {"Shell": "explorer.exe", "Userinit": self.S32 + "userinit.exe,"}
+        self.assertEqual(self.detecter(), {"Shell": (self.MS, True), "Userinit": (self.MS, True)})
+        for shell, userinit in (("explorer.exe a.exe", self.S32 + r"userinit.exe,C:\Acme\a.exe"),
+                                ("explorer.exe, a.exe", self.S32 + r"userinit.exe, C:\Acme\a.exe,"),
+                                (r"C:\Acme\a.exe", r"C:\Acme\a.exe,")):
+            self.registre[cle] = {"Shell": shell, "Userinit": userinit}
+            self.assertFalse(any(cache for _, cache in self.detecter().values()), shell)
+
+    def test_raccourci(self):
+        lien = r"C:\Demarrage\a.lnk"
+        for cible, suite, attendu in ((r"C:\Acme\a.exe", "", ("Acme", False)),
+                                      (self.ONEDRIVE, "/background", (self.MS, True)),
+                                      (self.S32 + "conhost.exe", "a", ("", False)), ("", "", ("", False))):
+            self.raccourci = {"cible": cible, "arguments": suite}
+            element = demarrage.element("approuve", "a.lnk", lien, True, sous="StartupFolder")
+            with mock.patch.object(demarrage, "element", return_value=element):
+                self.registre[demarrage.CV + r"\Run"] = {"a.lnk": lien}
+                self.assertEqual(self.detecter(), {"a.lnk": attendu}, cible)
+
+    def test_signature_illisible(self):
+        """Dans le doute, l'élément reste affiché."""
+        with mock.patch.object(demarrage, "interroger", return_value={}):
+            self.assertEqual(self.tache(self.ONEDRIVE), (self.MS, False))
+
+    def test_details_d_accord_avec_la_liste(self):
+        """Le même programme, le même éditeur : la bibliothèque, pas svchost.exe ni rundll32.exe."""
+        cle_service = r"SYSTEM\CurrentControlSet\Services\Acme\Parameters"
+        for type_, commande, attendu in (
+                ("service", self.S32 + "svchost.exe -k a", (r"C:\Acme\a.dll", False, "Acme")),
+                ("tache", self.S32 + r"rundll32.exe C:\Acme\a.dll,Lancer",
+                 (r"C:\Acme\a.dll", False, "Acme")),
+                ("tache", self.S32 + "regsvr32.exe /s a", (self.S32 + "regsvr32.exe", True, ""))):
+            element = {"type": type_, "nom": "Acme", "chemin": "\\", "fichier": commande, "editeur": ""}
+            with mock.patch.object(demarrage, "interroger", return_value={}), \
+                    mock.patch.object(demarrage, "valeurs", side_effect=lambda _, chemin: {
+                        cle_service: {"ServiceDll": r"C:\Acme\a.dll"}}.get(chemin, {})), \
+                    mock.patch.object(demarrage, "fichier_reel", side_effect=lambda f: f), \
+                    mock.patch.object(demarrage, "editeur", side_effect=lambda f, champ="": (
+                        self.fichiers.get(f, ("",))[0])), \
+                    mock.patch.object(systeme, "dossier_systeme", return_value=self.S32[:-1]), \
+                    mock.patch.object(systeme, "dossier_windows", return_value="C:\\Windows"), \
+                    mock.patch.object(os.path, "isfile", side_effect=self.fichiers.__contains__):
+                infos, _ = demarrage.details(element)
+            self.assertEqual((infos["fichier"], infos["relais"], infos["editeur"]), attendu)
+
+    @unittest.skipUnless(sys.platform == "win32", "fichiers de Windows")
+    def test_vrais_fichiers(self):
+        elements = [demarrage.element("tache", "a", commande, True) for commande in (
+            "explorer.exe", "rundll32.exe shell32.dll,A", "explorer.exe a", "cmd.exe /c a",
+            f'"{sys.executable}"')]
+        demarrage.reconnaitre([(e, e["fichier"]) for e in elements])
+        self.assertEqual([e["microsoft"] for e in elements], [True, True, False, False, False])
+
+    @unittest.skipUnless(sys.platform == "win32", "signatures de Windows")
+    def test_vraies_signatures(self):
+        outil = systeme.outil("powershell")
+        self.assertEqual(demarrage.signes_microsoft({outil, sys.executable, r"C:\absent.exe"}), {outil})
+
+
 class DetailsDemarrage(unittest.TestCase):
     def test_tache_sans_commande_montre_le_composant(self):
         element = {"type": "tache", "nom": "KeyPreGenTask", "chemin": "\\Microsoft\\",
@@ -1287,8 +1547,8 @@ class DetailsDemarrage(unittest.TestCase):
     def test_liste_aussi_complete_que_les_details(self):
         def reponse(script, **_):
             if "Get-ScheduledTask" in script:
-                return json.dumps([{"n": "KeyPreGenTask", "p": "\\Microsoft\\", "c": "",
-                                    "a": True, "k": "{X}"}])
+                return json.dumps([{"n": "KeyPreGenTask", "p": "\\Microsoft\\", "c": "", "g": "",
+                                    "m": 1, "a": True, "k": "{X}"}])
             if "Get-AppxPackage" in script:
                 return json.dumps({"FACEBOOK.317_abc": "Meta"})
             return "[]"
@@ -1377,14 +1637,17 @@ class DetailsDemarrage(unittest.TestCase):
     def test_programme_lance_par_un_outil_de_windows(self):
         """La bonne signature de cmd.exe ne dit rien du programme écrit dans la commande."""
         systeme32 = r"C:\Windows\System32"
-        for fichier, commande, relais in (
-                (systeme32 + r"\cmd.exe", r'"C:\Windows\System32\cmd.exe" /c C:\x\a.bat', True),
-                (systeme32 + r"\rundll32.exe", r"rundll32.exe C:\x\a.dll,Lancer", True),
-                (systeme32 + r"\regsvr32.exe", r"C:\Windows\System32\regsvr32.exe /s a.dll", True),
-                (systeme32 + r"\cmd.exe", r'"C:\Windows\System32\cmd.exe"', False),
-                (r"C:\x\a.exe", r'"C:\x\a.exe" --discret', False)):
-            with self.subTest(commande):
-                self.assertEqual(demarrage.est_relais(fichier, commande), relais)
+        for fichier, suite, relais in (
+                (systeme32 + r"\cmd.exe", r"/c C:\x\a.bat", True),
+                (systeme32 + r"\rundll32.exe", r"C:\x\a.dll,Lancer a.exe", True),
+                (systeme32 + r"\regsvr32.exe", "/s a.dll", True),
+                (systeme32 + r"\inconnu.exe", "/lancer a.exe", True),
+                (systeme32 + r"\inconnu.exe", "/discret", False),
+                (systeme32 + r"\mscoree.dll", "", True),
+                (systeme32 + r"\cmd.exe", "", False),
+                (r"C:\x\a.exe", r"--discret C:\x\a.txt", False)):
+            with self.subTest(fichier + suite):
+                self.assertEqual(demarrage.est_relais(fichier, suite), relais)
         _, description, lignes = self.lignes(
             relais=True, fichier=systeme32 + r"\cmd.exe", signature=("Microsoft Windows", "Valid"),
             produit="Interpréteur de commandes", logiciel="Windows", editeur="")

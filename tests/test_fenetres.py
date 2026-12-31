@@ -984,6 +984,34 @@ class EchecsExpliques(unittest.TestCase):
             ligne.setCheckState(0, Qt.Unchecked)
         return dialogue
 
+    def test_liste(self):
+        """Éditeur inconnu : « — ». Un nom ou une commande ne passe jamais pour notre texte."""
+        dialogue = demarrage.FenetreDemarrage(self.parent, "fr", COULEURS)
+        self.addCleanup(dialogue.deleteLater)
+        commun = {"type": "tache", "actif": True}
+        dialogue.remplir([{"id": "1", "nom": "A\n\u202eB", "editeur": "", "microsoft": False,
+                           "fichier": "<b>a.exe</b>\n&lt;", **commun},
+                          {"id": "2", "nom": "C", "editeur": "M", "microsoft": True, "fichier": "",
+                           **commun}], [])
+        inconnu, cache = (ligne for ligne, _ in dialogue.lignes)
+        self.assertEqual([inconnu.text(i) for i in (0, 1, 3)], ["A \ufffdB", "—", "<b>a.exe</b> &lt;"])
+        self.assertFalse(Qt.mightBeRichText(inconnu.toolTip(3)))
+        self.assertEqual(demarrage.CACHES.sub("", inconnu.toolTip(3)), "<b>a.exe</b> &lt;")
+        self.assertEqual((cache.text(1), cache.text(3)), ("M", "—"))
+        self.assertEqual((inconnu.isHidden(), cache.isHidden()), (False, True))
+        dialogue.masquer.setChecked(False)
+        self.assertFalse(cache.isHidden())
+
+    def test_commande_de_gauche_a_droite_en_arabe(self):
+        """Sinon, le guillemet du début passe à la fin."""
+        dialogue, commande = self.demarrer(langue="ar"), '"C:\\a.exe" -b'
+        dialogue.remplir([{"id": "1", "nom": "A", "type": "tache", "actif": True, "editeur": "B Inc.",
+                           "microsoft": False, "fichier": commande}], [])
+        (ligne, _), = dialogue.lignes
+        for texte, attendu in ((ligne.text(1), "B Inc."), (ligne.text(3), commande),
+                               (ligne.toolTip(3), commande)):
+            self.assertEqual(texte, langues.lisible("ar", attendu))
+
     def test_changement_refuse(self):
         refus = erreurs.EchecWindows("Accès refusé.", 0x80070005, "sortie complète")
         for echecs, titre in (([("A", refus)], "⚠️ Changements non faits\u00a0: 1 sur 2"),
