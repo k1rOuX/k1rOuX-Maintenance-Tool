@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QObject, QPoint, QSettings, Qt, pyqtSignal
 from PyQt5.QtGui import (
-    QColor, QFont, QFontInfo, QImage, QPainter, QPalette, QTextCursor, QTextDocument)
+    QColor, QFont, QFontInfo, QFontMetrics, QImage, QPainter, QPalette, QTextCursor,
+    QTextDocument)
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
@@ -1705,7 +1706,26 @@ class TestDeMemoireDansLaFenetre(unittest.TestCase):
             self.fenetre.suivre_memoire(2, "hasard", erreurs)
             texte = self.fenetre.statut.text().replace("\u00a0", " ")
             self.assertTrue(texte.endswith(
-                "•  Cycle 2  •  Étape 3 sur 5 : données aléatoires  •  " + fin), texte)
+                f"•  Cycle 2\n{fin}  •  Étape 3 sur 5 : données aléatoires"), texte)
+
+    def test_deux_lignes_dans_toutes_les_langues(self):
+        """Une ligne coupée ferait descendre le résultat, qui doit rester à la même place."""
+        police = QFont("Tahoma", 10)  # celle de cette ligne sous Windows
+        if QFontInfo(police).family() != "Tahoma":
+            self.skipTest("police de l'application absente")
+        mesures, fenetre = QFontMetrics(police), self.fenetre
+        fenetre.worker = main.Worker(["memory"], "fr")
+        fenetre.lus = None
+        for langue in ("fr", "en", *langues.AUTRES):
+            fenetre.langue = fenetre.worker.langue = langue
+            fenetre.etape_nom = fenetre.worker.titre("memory")
+            fenetre.etape_debut = main.time.monotonic() - 1799
+            for essai in main.TESTS:
+                fenetre.suivre_memoire(188, essai, 18)
+                lignes = fenetre.statut.text().split("\n")
+                self.assertEqual(len(lignes), 2)
+                for ligne in lignes:  # place à la taille d'ouverture : 510 pixels au moins
+                    self.assertLess(mesures.horizontalAdvance(ligne), 510, (langue, ligne))
 
     def test_rien_ne_s_ouvre_sans_accord(self):
         for accord in (False, True):

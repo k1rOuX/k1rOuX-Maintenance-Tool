@@ -2746,7 +2746,11 @@ class ResultatDuTestDeMemoire(unittest.TestCase):
         self.assertIn("Données vérifiées : 90 Go", lignes)
         self.assertEqual(sum(l.startswith("✅") for l in lignes), len(memoire.TESTS))
         self.assertIn("Non testés : 5,00 Go, laissés à Windows et à vos logiciels.", lignes)
-        self.assertNotIn("Memtest86+", texte)
+        # un seul conseil, avec les deux tests qui atteignent toute la mémoire
+        self.assertEqual([l for l in lignes if l.startswith("💡")], [
+            "💡 En cas de plantages inexpliqués, testez toute la mémoire avec Memtest86+ ou le "
+            "« Diagnostic de mémoire Windows »."])
+        self.assertNotIn("Pour confirmer l'erreur", texte)
 
     def test_erreurs(self):
         for fois, attendu in ((1, "une seule fois"), (4, "au même endroit")):

@@ -1117,7 +1117,7 @@ class MainWindow(QMainWindow):
         self.segments = BarreSegments()  # à la place de la barre pendant les mises à jour
         self.segments.hide()
         suivi.addWidget(self.segments)
-        self.etat_maj, self.mesure = None, ()
+        self.etat_maj, self.mesure, self.dessous = None, (), ""
         self.progression.hide()
         principal.addWidget(self.progression)
         # à la même place, une fois la maintenance terminée et jusqu'à l'action suivante
@@ -1728,7 +1728,7 @@ class MainWindow(QMainWindow):
         self.worker.sans_point.connect(self.demander_sans_point)
         self.worker.suivi_mesure.connect(self.suivre_mesure)
         self.worker.suivi_memoire.connect(self.suivre_memoire)
-        self.etat_maj, self.mesure = None, ()
+        self.etat_maj, self.mesure, self.dessous = None, (), ""
         self.segments.hide()
         self.barre.show()
         self.worker.etape.connect(self.suivre_etape)
@@ -2201,7 +2201,8 @@ class MainWindow(QMainWindow):
         texte = f"{texte}  ({minutes:02d}:{secondes:02d})"
         # sur deux lignes si la place manque, mais jamais coupé au milieu d'une information
         self.statut.setText("  ".join([texte, *("•\u00a0\u00a0" + m.replace(" ", "\u00a0")
-                                               for m in self.mesure)]))
+                                               for m in self.mesure)])
+                            + (self.dessous and "\n" + self.dessous))
 
     def suivre_mesure(self, etape, rang, degres):
         """Élément mesuré par WinSAT et température du disque, à droite de la durée."""
@@ -2215,13 +2216,14 @@ class MainWindow(QMainWindow):
         self.actualiser_statut()
 
     def suivre_memoire(self, cycle, essai, erreurs):
-        """Cycle, essai en cours et zones en erreur, à droite de la durée."""
-        self.mesure = [
-            t(self.langue, "mem_cycle", n=cycle),
-            t(self.langue, "perf_etape", n=TESTS.index(essai) + 1, total=len(TESTS),
-              nom=t(self.langue, "mem_t_" + essai)),
+        """Cycle à droite de la durée. Le résultat ouvre la deuxième ligne, avant l'essai en
+        cours, dont le nom change sans cesse de longueur : il reste ainsi à la même place."""
+        self.mesure = [t(self.langue, "mem_cycle", n=cycle)]
+        self.dessous = "  •  ".join((
             t(self.langue, "mem_zones", n=entier(self.langue, erreurs)) if erreurs
-            else t(self.langue, "mem_aucune")]
+            else t(self.langue, "mem_aucune"),
+            t(self.langue, "perf_etape", n=TESTS.index(essai) + 1, total=len(TESTS),
+              nom=t(self.langue, "mem_t_" + essai))))
         self.actualiser_statut()
 
     def ouvrir_memtest(self):
