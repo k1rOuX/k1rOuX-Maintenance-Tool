@@ -137,7 +137,8 @@ def lire_cle(ruche, chemin, seulement=None):
         contenu = [list(winreg.EnumValue(k, i)) for i in range(nombre)]
         noms = [winreg.EnumKey(k, i) for i in range(sous)]
     if seulement is not None:
-        return {"valeurs": [[n, d, g] for n, d, g in contenu if n == seulement], "cles": {}}
+        return {"valeurs": [[n, d, g] for n, d, g in contenu if n.lower() == seulement.lower()],
+                "cles": {}}
     return {"valeurs": [[n, d, g] for n, d, g in contenu],
             "cles": {n: lire_cle(ruche, f"{chemin}\\{n}") for n in noms}}
 

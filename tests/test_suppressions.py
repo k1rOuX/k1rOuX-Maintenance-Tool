@@ -605,6 +605,37 @@ class ValeursVides(Base):
         self.assertIn('"GalaxyClient"=""', orphelins.ligne_reg("GalaxyClient", "", 1))
 
 
+class NomsDuRegistre(Base):
+    """Windows ne distingue pas les majuscules : « WINDOWSINSTALLER » vaut « WindowsInstaller »."""
+
+    def test_programme_gere_par_windows_jamais_propose(self):
+        fiche = {"displayname": "Acme", "UninstallSTRING": r"C:\Acme\u.exe"}
+        for ajout, noms in (({}, ["Acme"]), ({"WINDOWSINSTALLER": 1}, []), ({"systemcomponent": 1}, []),
+                            ({"parentkeyname": "X"}, [])):
+            with self.subTest(ajout), \
+                    mock.patch.object(orphelins, "sous_cles", lambda ruche, chemin: ["Acme"] if (
+                        ruche, chemin) == ("HKCU", orphelins.CV + r"\Uninstall") else []), \
+                    mock.patch.object(orphelins, "valeurs", lambda _, chemin: demarrage.Valeurs(
+                        {**fiche, **ajout} if chemin.endswith("Acme") else {})), \
+                    mock.patch.object(orphelins, "introuvable", lambda commande, _: commande):
+                self.assertEqual([e["nom"] for e in orphelins.detecter()], noms)
+
+    def test_entree_revenue_sous_un_nom_ecrit_autrement(self):
+        """La restauration l'aurait remplacée."""
+        with mock.patch.object(orphelins, "valeurs",
+                               return_value=demarrage.Valeurs(ACME="nouveau")):
+            self.assertFalse(orphelins.absente(entree("Acme")))
+            self.assertTrue(orphelins.absente(entree("Autre")))
+
+    def test_sauvegarde_sous_le_vrai_nom(self):
+        registre = mock.Mock(QueryInfoKey=lambda _: (0, 2), EnumValue=lambda _, i: (
+            ("ACME", "a.exe", 1), ("Autre", "b.exe", 1))[i])
+        with mock.patch.object(orphelins, "cle"), \
+                mock.patch.object(orphelins, "winreg", registre, create=True):
+            self.assertEqual(orphelins.lire_cle("HKCU", "Run", "Acme"),
+                             {"valeurs": [["ACME", "a.exe", 1]], "cles": {}})
+
+
 class CheminsDApplications(Base):
     def test_app_paths_lus_une_seule_fois(self):
         """Windows partage cette clé entre les programmes 32 et 64 bits (depuis Windows 7)."""

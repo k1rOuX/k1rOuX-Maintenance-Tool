@@ -6,6 +6,7 @@ import functools
 import importlib.util
 import ipaddress
 import json
+import ntpath
 import os
 import re
 import socket
@@ -1295,7 +1296,7 @@ class MasquerMicrosoft(unittest.TestCase):
             return self.fichiers.get(chemin, ("", ""))[nom != "CompanyName"]
 
         def valeurs(ruche, chemin):
-            return self.registre.get((ruche, chemin), self.registre.get(chemin, {}))
+            return demarrage.Valeurs(self.registre.get((ruche, chemin), self.registre.get(chemin, {})))
 
         self.taches = [{"n": f"t{i}", "p": "\\Microsoft\\Windows\\", "c": commande, "g": suite,
                         "m": 1, "a": True, "k": "", **autres}
@@ -1414,6 +1415,61 @@ class MasquerMicrosoft(unittest.TestCase):
             "Faux": (self.MS, False), "Compte_3f2a1": (self.MS, True), "Copie_3f2a1": ("", False),
             "Muet": ("", False), "Spooler": (self.MS, True), "Autre": ("Acme", False),
             "Outil": ("", False)})
+
+    def test_noms_du_registre_sans_tenir_compte_des_majuscules(self):
+        """Le vrai service EventLog restait affiché : Windows y écrit « ServiceDLL »."""
+        services, hote = r"SYSTEM\CurrentControlSet\Services", self.S32 + "svchost.exe -k a -p"
+        dll = self.S32 + "wevtsvc.dll"
+        self.fichiers[dll] = (self.MS, "")
+        self.registre.update({
+            services + r"\EventLog\Parameters": {"ServiceDLL": r"%SystemRoot%\System32\wevtsvc.dll"},
+            services + r"\Acme\Parameters": {"SERVICEDLL": r"C:\Acme\a.dll"},
+            r"Software\Classes\CLSID\{X}": {"AppId": "{A}"},
+            r"Software\Classes\AppID\{A}": {"localservice": "EventLog"}})
+        with mock.patch.dict(os.environ, {"SystemRoot": r"C:\Windows"}), \
+                mock.patch.object(os.path, "expandvars", ntpath.expandvars):
+            self.assertEqual(self.detecter(services=[("EventLog", hote), ("Acme", hote)]),
+                             {"EventLog": (self.MS, True), "Acme": ("Acme", False)})
+            self.assertEqual(self.tache("", k="{X}"), (self.MS, True))
+            with mock.patch.object(demarrage, "valeurs", return_value=demarrage.Valeurs(
+                    ServiceDLL=dll)), mock.patch.object(systeme, "de_windows", return_value=True):
+                self.assertEqual(demarrage.lance(hote, "EventLog"), (dll, ""))  # pour « Détails »
+
+    def test_programme_desactive_sous_un_nom_ecrit_autrement(self):
+        """Il paraissait activé, et « Annuler » n'aurait pas remis son réglage d'origine."""
+        desactive = bytes([3]) + bytes(11)
+        self.registre.update({("HKCU", demarrage.CV + r"\Run"): {"Acme": r"C:\Acme\a.exe"},
+                              ("HKCU", demarrage.APPROUVE + "Run"): {"ACME": desactive}})
+
+        def valeurs(ruche, chemin):
+            return demarrage.Valeurs(self.registre.get((ruche, chemin), {}))
+
+        with mock.patch.object(demarrage, "valeurs", valeurs), \
+                mock.patch.object(demarrage, "lire_taches", return_value=[]), \
+                mock.patch.object(demarrage, "lire_services", return_value=[]), \
+                mock.patch.object(demarrage, "lire_memoire", return_value={}), \
+                mock.patch.object(demarrage, "sous_cles", return_value=[]), \
+                mock.patch.object(demarrage, "completer_editeurs"), \
+                mock.patch.object(os.path, "isdir", return_value=False):
+            (lu,), _ = demarrage.detecter()
+            self.assertEqual((lu["nom"], lu["actif"]), ("Acme", False))
+            self.assertEqual(demarrage.etat_initial(lu), desactive.hex())
+
+    def test_valeurs_gardent_les_vrais_noms(self):
+        lues = demarrage.Valeurs(ServiceDLL=1, Autre=2)
+        self.assertEqual((list(lues), lues["servicedll"], lues.get("AUTRE")),
+                         (["ServiceDLL", "Autre"], 1, 2))
+        self.assertTrue("serviceDll" in lues and "Absent" not in lues)
+        self.assertEqual((lues.get("Absent"), lues.get("Absent", 0)), (None, 0))
+        self.assertRaises(KeyError, lambda: lues["Absent"])
+        self.assertEqual(demarrage.Valeurs(a=1, A=2).get("A"), 2)  # le nom exact d'abord
+
+    @unittest.skipUnless(sys.platform == "win32", "vrai registre de Windows")
+    def test_vrai_service_eventlog(self):
+        if not demarrage.valeurs("HKLM", demarrage.SERVICES + r"\EventLog\Parameters"):
+            self.skipTest("service absent")
+        self.assertEqual(demarrage.nom_court(demarrage.bibliotheque_service("EventLog")),
+                         "wevtsvc.dll")
 
     def test_service_desactive_relu(self):
         """Enregistré par une version précédente, qui le croyait de Microsoft."""

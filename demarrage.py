@@ -72,13 +72,32 @@ def cle(ruche, chemin, ecriture=False):
     return winreg.OpenKey(racine, chemin, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY)
 
 
+class Valeurs(dict):
+    """{nom : donnée}, cherché comme le fait Windows : « ServiceDLL » et « ServiceDll » désignent la
+    même valeur. Une boucle donne les vrais noms, ceux qui servent à modifier ou à sauvegarder."""
+
+    def _nom(self, nom):
+        if super().__contains__(nom):
+            return nom
+        return next((n for n in self if n.lower() == nom.lower()), nom)
+
+    def __contains__(self, nom):
+        return super().__contains__(self._nom(nom))
+
+    def __getitem__(self, nom):
+        return super().__getitem__(self._nom(nom))
+
+    def get(self, nom, defaut=None):
+        return super().get(self._nom(nom), defaut)
+
+
 def valeurs(ruche, chemin):
     try:
         with cle(ruche, chemin) as k:
-            return {n: v for n, v, _ in (winreg.EnumValue(k, i)
-                                         for i in range(winreg.QueryInfoKey(k)[1]))}
+            return Valeurs((n, v) for n, v, _ in (winreg.EnumValue(k, i)
+                                                  for i in range(winreg.QueryInfoKey(k)[1])))
     except OSError:
-        return {}
+        return Valeurs()
 
 
 def cle_absente(ruche, chemin):
@@ -274,7 +293,8 @@ def completer_editeurs(elements):
     """Éditeur des applications du Store et des programmes du registre et des dossiers."""
     store = [e for e in elements if e["type"] == "store"]
     if store:
-        noms = interroger(LECTURE_EDITEURS_STORE, P=";".join({famille_paquet(e) for e in store}))
+        noms = Valeurs(interroger(LECTURE_EDITEURS_STORE,
+                                  P=";".join({famille_paquet(e) for e in store})))
         for e in store:
             nom = noms.get(famille_paquet(e)) or ""
             if not nom.startswith("ms-resource:"):
