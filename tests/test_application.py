@@ -2585,7 +2585,8 @@ class TestMemoire(unittest.TestCase):
     def suivi(self):
         """Note tout ce que le test raconte."""
         suivi, vus = memoire.Suivi(), []
-        for nom in ("avancer", "etape", "premiere_erreur", "cycle_fini", "rendu"):
+        for nom in ("avancer", "etape", "premiere_erreur", "cycle_fini", "rendu",
+                    "repris"):
             setattr(suivi, nom, lambda *valeurs, nom=nom: vus.append((nom, *valeurs)))
         return suivi, vus
 
@@ -2688,6 +2689,80 @@ class TestMemoire(unittest.TestCase):
         self.assertEqual((bilan.blocs, bilan.erreurs, bilan.complet), (2, 0, True))
         self.assertEqual([v[1] // memoire.MIO for v in vus if v[0] == "rendu"], [4, 2])
 
+    def rendre_puis_reprendre(self, zones, suivi=None, place=lambda manquant: manquant, **options):
+        """Quatre Mio rendus pendant le premier cycle, puis de nouveau libres."""
+        demandes = iter([4 * memoire.MIO])
+        with mock.patch.object(memoire, "PAUSE", 0):
+            return memoire.tester(zones, 0.5, suivi, attente=0, place=place,
+                                  manque=lambda: next(demandes, 0), **options)
+
+    def test_memoire_reprise_quand_elle_se_libere(self):
+        """Sans dépasser la taille de départ, et entre deux cycles seulement."""
+        zones, (suivi, vus) = self.zones(8), self.suivi()
+        try:
+            bilan = self.rendre_puis_reprendre(zones, suivi)
+            self.assertEqual(sum(map(len, zones)), 8 * memoire.MIO)
+        finally:
+            memoire.liberer(zones)
+        self.assertEqual([v for v in vus if v[0] in ("rendu", "repris")],
+                         [("rendu", 4 * memoire.MIO), ("repris", 4 * memoire.MIO)])
+        self.assertLess(vus.index(("cycle_fini", 1, 0)), vus.index(("repris", 4 * memoire.MIO)))
+        self.assertEqual((bilan.blocs, bilan.repris, bilan.erreurs), (8, 4, 0))
+        self.assertEqual(bilan.cycles_repris, bilan.cycles - 1)  # ni plus, ni autant que le reste
+
+    def test_rien_a_reprendre(self):
+        for place, pause in ((lambda manquant: 0, 0), (lambda manquant: manquant, 60)):
+            zones, demandes = self.zones(8), iter([4 * memoire.MIO])
+            try:
+                with mock.patch.object(memoire, "PAUSE", pause):
+                    bilan = memoire.tester(zones, 0.3, attente=0, place=place,
+                                           manque=lambda: next(demandes, 0))
+            finally:
+                memoire.liberer(zones)
+            self.assertEqual((bilan.blocs, bilan.repris, bilan.cycles_repris), (4, 0, 0))
+
+    def test_zone_reprise_sans_cycle_complet(self):
+        """Arrêt pendant le cycle de la reprise : cette mémoire n'est pas dite testée."""
+        zones, (suivi, vus) = self.zones(8), self.suivi()
+        try:
+            bilan = self.rendre_puis_reprendre(
+                zones, suivi, arret=lambda: any(v[0] == "repris" for v in vus))
+        finally:
+            memoire.liberer(zones)
+        self.assertEqual((bilan.blocs, bilan.repris, bilan.complet), (4, 0, False))
+
+    def test_erreurs_d_une_zone_rendue_puis_d_une_zone_reprise(self):
+        """Même adresse, mais pas la même mémoire : deux erreurs, et rien ne se reproduit."""
+        zones, adresses = self.zones(8), []
+
+        def abimer(blocs, essai):
+            if (len(blocs), essai) == (8, "retention" if adresses else "fixes") \
+                    and len(adresses) < 2:
+                adresses.append(blocs[-1])
+                ctypes.c_ubyte.from_address(blocs[-1]).value ^= 1
+
+        try:
+            bilan = self.rendre_puis_reprendre(zones, apres_ecriture=abimer)
+        finally:
+            memoire.liberer(zones)
+        self.assertEqual(len(adresses), 2)
+        self.assertEqual(bilan.erreurs, 2)
+
+    def test_zone_reprise_refusee_par_windows(self):
+        with mock.patch.object(memoire._verrou, "origine", (1, 2)), \
+                mock.patch.object(memoire._verrou, "verrouiller", return_value=0):
+            self.assertEqual(memoire.reprendre(4 * memoire.MIO), [])
+
+    def test_combien_reprendre(self):
+        mio, gio = memoire.MIO, memoire.GIO
+        for libre, manquant, attendu in (
+                (int(1.25 * gio), 768 * mio, 0),  # juste après avoir rendu : rien
+                (int(1.3 * gio), 200 * mio, 200 * mio),  # tout ce qui manque
+                (int(1.75 * gio), gio, 768 * mio),  # une bonne partie, 1 Gio reste libre
+                (8 * gio, 768 * mio, 768 * mio), (0, gio, 0)):
+            with mock.patch.object(memoire, "physique", return_value=(16 * gio, libre)):
+                self.assertEqual(memoire.a_reprendre(manquant), attendu, (libre, manquant))
+
     def test_combien_rendre(self):
         for libre, attendu in ((3 * memoire.GIO, 0), (200 * memoire.MIO, 824 * memoire.MIO)):
             with mock.patch.object(memoire, "physique", return_value=(8 * memoire.GIO, libre)):
@@ -2707,6 +2782,10 @@ class TestMemoire(unittest.TestCase):
         avant, zones = limites(), self.zones(16)
         try:
             self.assertEqual(memoire.verrouiller(zones), 16 * memoire.MIO)
+            zones.pop().close()
+            reprises = memoire.reprendre(2 * memoire.MIO)  # verrouillées elles aussi
+            self.assertEqual(sum(map(len, reprises)), 2 * memoire.MIO)
+            zones += reprises
             self.assertTrue(memoire.tester(zones, attente=0).complet)
         finally:
             memoire.liberer(zones)
@@ -2757,6 +2836,11 @@ class ResultatDuTestDeMemoire(unittest.TestCase):
             "💡 En cas de plantages inexpliqués, testez toute la mémoire avec Memtest86+ ou le "
             "« Diagnostic de mémoire Windows »."])
         self.assertNotIn("Pour confirmer l'erreur", texte)
+
+    def test_memoire_reprise(self):
+        texte = self.lancer(self.bilan(repris=575, cycles_repris=2))[2].replace("\u00a0", " ")
+        self.assertIn("Dont reprise      : 575,0 Mo, sur au moins 2 cycle(s)\n", texte)
+        self.assertNotIn("Dont reprise", self.lancer(self.bilan())[2])
 
     def test_erreurs(self):
         for fois, attendu in ((1, "une seule fois"), (4, "au même endroit")):
@@ -2814,6 +2898,8 @@ class ResultatDuTestDeMemoire(unittest.TestCase):
         suivi.rendu(256 << 20)
         self.assertTrue(lignes[1].startswith("🔴 Première erreur trouvée (essai\u00a0: données"))
         self.assertIn("256", lignes[2])
+        suivi.repris(256 << 20)
+        self.assertRegex(lignes[3], r"^🔵 De la mémoire s'est libérée.*256")
         self.assertEqual(etapes[-1], (59, "bits", 0))
 
 

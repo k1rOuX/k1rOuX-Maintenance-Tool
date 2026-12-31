@@ -3,6 +3,7 @@
 Seule la mémoire que Windows accepte de nous prêter est testée : une erreur signale
 un vrai problème, son absence ne prouve pas que toute la mémoire est saine."""
 import ctypes
+import itertools
 import mmap
 import os
 import sys
@@ -21,6 +22,7 @@ TESTS = ("fixes", "bits", "hasard", "copie", "retention")
 HASARDS = 4  # données aléatoires différentes, à chaque cycle
 INVERSE = bytes(range(255, -1, -1))
 RESERVE, MANQUE = GIO, GIO // 2  # laissé à Windows au départ ; en dessous, on lui en rend
+PAUSE = 30  # secondes sans rien reprendre après en avoir rendu ; plus longue à chaque reprise
 
 _libc = ctypes.cdll.msvcrt if sys.platform == "win32" else ctypes.CDLL(None)
 _memcmp = _libc.memcmp
@@ -59,6 +61,14 @@ def a_rendre():
     return RESERVE - libre if totale and libre < MANQUE else 0
 
 
+def a_reprendre(manquant):
+    """Octets à reprendre pendant le test, sur les `manquant` rendus plus tôt. Windows garde
+    autant de mémoire libre qu'au départ. Une petite partie seulement ne vaut pas la peine :
+    il faudrait sans doute la rendre aussitôt."""
+    possible = taille_a_tester(physique()[1])
+    return min(manquant, possible) if possible >= min(manquant, MANQUE) else 0
+
+
 def reserver(taille, morceau=256 * MIO):
     """Réserve par morceaux ; s'arrête sans erreur au premier refus."""
     zones = []
@@ -69,6 +79,16 @@ def reserver(taille, morceau=256 * MIO):
         except (OSError, MemoryError, ValueError):
             break
         taille -= n
+    return zones
+
+
+def reprendre(octets):
+    """Nouvelles zones, verrouillées comme les autres ; aucune si Windows le refuse."""
+    zones = reserver(octets)
+    if _verrou.origine and _verrou.verrouiller(zones) < sum(map(len, zones)):
+        for zone in zones:
+            zone.close()
+        return []
     return zones
 
 
@@ -140,6 +160,10 @@ class Verrou:
             if total < MIO:
                 return 0
         self.origine = bas.value, haut.value
+        return self.verrouiller(zones, arret)
+
+    def verrouiller(self, zones, arret=lambda: False):
+        """Dans la limite déjà relevée par `poser`."""
         verrouilles = 0
         for zone in zones:
             vue = (ctypes.c_char * len(zone)).from_buffer(zone)
@@ -181,6 +205,8 @@ class Bilan:
     cycles: int = 0
     complet: bool = False  # faux si le test a été arrêté
     relus: int = 0  # octets comparés
+    repris: int = 0  # parmi `blocs`, ceux rendus à Windows puis repris en cours de test
+    cycles_repris: int = 0  # cycles complets sur ces derniers, au moins
 
     @property
     def erreurs(self):
@@ -214,27 +240,36 @@ class Suivi:
     def rendu(self, octets):
         pass
 
+    def repris(self, octets):
+        pass
+
 
 def tester(zones, duree=0, suivi=None, arret=lambda: False, manque=lambda: 0,
-           apres_ecriture=lambda blocs, essai: None, attente=RETENTION):
+           place=lambda manquant: 0, apres_ecriture=lambda blocs, essai: None, attente=RETENTION):
     """Enchaîne les essais en boucle pendant au moins `duree` secondes, et au minimum un
     cycle complet. `manque` dit combien d'octets rendre à Windows : les dernières zones
-    sont alors fermées et retirées de la liste. Rend un Bilan."""
-    return _Test(zones, duree, suivi or Suivi(), arret, manque, apres_ecriture, attente).lancer()
+    sont alors fermées et retirées de la liste. `place` dit combien en reprendre plus tard,
+    sans dépasser la taille de départ. Rend un Bilan."""
+    return _Test(zones, duree, suivi or Suivi(), arret, manque, place, apres_ecriture,
+                 attente).lancer()
 
 
 class _Test:
-    def __init__(self, zones, duree, suivi, arret, manque, apres_ecriture, attente):
+    def __init__(self, zones, duree, suivi, arret, manque, place, apres_ecriture, attente):
         self.zones, self.duree, self.suivi, self.arret = zones, duree, suivi, arret
-        self.manque, self.apres_ecriture, self.attente = manque, apres_ecriture, attente
+        self.manque, self.place = manque, place
+        self.apres_ecriture, self.attente = apres_ecriture, attente
         self.bilan, self.essai, self.vues = Bilan(), "", []
+        self.maximum = sum(map(len, zones))
+        self.arrivees = []  # par zone : (numéro, cycles déjà terminés à son arrivée)
+        self.numeros = itertools.count()
+        self.reprises, self.pas_avant = 0, 0
         self.depart = time.monotonic()
 
     # ---------- déroulement ----------
 
     def lancer(self):
-        self.vues = [(ctypes.c_char * len(zone)).from_buffer(zone) for zone in self.zones]
-        self.reperer()
+        self.accueillir(self.zones)
         deroulement = [("fixes", self.fixes), ("bits", self.bits),
                        *[("hasard", self.hasard)] * HASARDS,
                        ("copie", self.copie), ("retention", self.retention)]
@@ -252,10 +287,11 @@ class _Test:
                     if self.ecoule() >= self.duree:
                         return self.finir()
                     self.suivi.cycle_fini(self.bilan.cycles, self.bilan.erreurs)
+                    self.reprendre()
         except Arrete:
             return self.bilan
         finally:
-            self.bilan.blocs = len(self.blocs)
+            self.compter()
             self.vues.clear()  # sinon la mémoire ne peut pas être rendue
 
     def finir(self):
@@ -273,21 +309,62 @@ class _Test:
     def raconter(self):
         self.suivi.etape(self.bilan.cycles + 1, self.essai, self.bilan.erreurs)
 
+    def accueillir(self, zones):
+        for zone in zones:
+            self.vues.append((ctypes.c_char * len(zone)).from_buffer(zone))
+            self.arrivees.append((next(self.numeros), self.bilan.cycles))
+        self.reperer()
+
     def reperer(self):
-        self.blocs = [ctypes.addressof(vue) + debut
-                      for vue in self.vues for debut in range(0, len(vue), MIO)]
+        """Adresse de chaque bloc, et son nom : une zone reprise peut recevoir l'adresse d'une
+        zone rendue, sans être la même mémoire."""
+        self.noms = {ctypes.addressof(vue) + debut: (numero, debut)
+                     for vue, (numero, _) in zip(self.vues, self.arrivees)
+                     for debut in range(0, len(vue), MIO)}
+        self.blocs = list(self.noms)
+
+    def compter(self):
+        """Une zone reprise ne compte que si elle a passé au moins un cycle complet."""
+        reprises = [(len(vue) // MIO, self.bilan.cycles - arrivee)
+                    for vue, (_, arrivee) in zip(self.vues, self.arrivees) if arrivee]
+        comptees = [(blocs, cycles) for blocs, cycles in reprises if cycles]
+        self.bilan.repris = sum(blocs for blocs, _ in comptees)
+        self.bilan.cycles_repris = min((cycles for _, cycles in comptees), default=0)
+        self.bilan.blocs = (len(self.blocs) - sum(blocs for blocs, _ in reprises)
+                            + self.bilan.repris)
 
     def rendre(self):
         """D'autres logiciels manquent de mémoire : leur en laisser, sauf la dernière zone."""
         voulu, rendu = self.manque(), 0
         while rendu < voulu and len(self.zones) > 1:
             self.vues.pop()
+            self.arrivees.pop()
             zone = self.zones.pop()
             rendu += len(zone)
             zone.close()
         if rendu:
             self.reperer()
+            self.pas_avant = time.monotonic() + PAUSE * (1 + self.reprises)
             self.suivi.rendu(rendu)
+
+    def reprendre(self):
+        """Entre deux cycles : la mémoire rendue est de nouveau libre. Rien n'est repris s'il
+        ne reste pas le temps d'un cycle complet."""
+        manquant = self.maximum - sum(map(len, self.zones))
+        if (not manquant or time.monotonic() < self.pas_avant
+                or self.ecoule() * (1 + 1 / self.bilan.cycles) > self.duree):
+            return
+        octets = self.place(manquant)
+        if not octets:
+            return
+        zones = reprendre(octets)
+        if not zones:  # refusé : nouvel essai plus tard
+            self.pas_avant = time.monotonic() + PAUSE
+            return
+        self.zones += zones
+        self.accueillir(zones)
+        self.reprises += 1
+        self.suivi.repris(sum(map(len, zones)))
 
     # ---------- parcours de la mémoire ----------
 
@@ -351,6 +428,7 @@ class _Test:
 
     def noter(self, mauvais):
         premiere = not self.bilan.fautes
+        mauvais = {self.noms[bloc] for bloc in mauvais}
         self.bilan.fautes.update(mauvais)
         self.bilan.essais.setdefault(self.essai, set()).update(mauvais)
         if premiere:

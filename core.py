@@ -637,6 +637,9 @@ class SuiviMemoire(memoire.Suivi):
     def rendu(self, octets):
         self.core.log("🔵 " + t(self.core.langue, "mem_rendu", taille=self.core._taille(octets)))
 
+    def repris(self, octets):
+        self.core.log("🔵 " + t(self.core.langue, "mem_repris", taille=self.core._taille(octets)))
+
 
 class CoreMaintenance(Diagnostic):
     def __init__(self, log=print, progress=lambda valeur: None, langue="fr"):
@@ -898,7 +901,7 @@ class CoreMaintenance(Diagnostic):
             self.log(t(self.langue, "mem_debut", taille=self._taille(reservee), n=minutes))
             fixee = memoire.verrouiller(zones, self.arret) >= reservee
             bilan = memoire.tester(zones, minutes * 60, SuiviMemoire(self), self.arret,
-                                   memoire.a_rendre)
+                                   memoire.a_rendre, memoire.a_reprendre)
         finally:
             memoire.liberer(zones)
         self.erreur_memoire = bool(bilan.erreurs)
@@ -932,6 +935,10 @@ class CoreMaintenance(Diagnostic):
                  f"{'Go' if self.langue == 'fr' else 'GB'}")
         valeurs = [("mem_testee", t(self.langue, "mem_sur", taille=self._taille(testee),
                                     totale=self._taille(totale))),
+                   *([("mem_reprise", t(self.langue, "mem_reprise_n",
+                                        taille=self._taille(bilan.repris * memoire.MIO),
+                                        n=entier(self.langue, bilan.cycles_repris)))]
+                     if bilan.repris else []),
                    ("mem_cycles", t(self.langue, "mem_fois", n=entier(self.langue, bilan.cycles))
                     if bilan.cycles > 1 else str(bilan.cycles)),
                    ("mem_relus", lisible(self.langue, relus))]
