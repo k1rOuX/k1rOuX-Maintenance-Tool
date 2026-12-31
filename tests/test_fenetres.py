@@ -13,7 +13,7 @@ if sys.platform != "win32":
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QObject, QPoint, QSettings, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter, QPalette
+from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter, QPalette, QTextDocument
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
@@ -1003,28 +1003,100 @@ class SuppressionDeFichiers(unittest.TestCase):
                 self.assertIn("\\…\\", lignes[2])
                 self.assertEqual("C:\\a.iso" in lignes, affiches == 3)
 
-    def test_copie_en_ligne_annoncee_avant(self):
-        """Mis en valeur comme dans les fenêtres de choix, et absent quand il ne sert à rien."""
-        vus = []
-
-        def repondre(boite):
-            vus.append([z.text() for z in boite.findChildren(QLabel) if z.objectName() == "consigne"])
-            return QMessageBox.No
+    def choisir_deux(self, en_ligne, langue="fr", cocher=False, mesurer=None):
+        """Coche les deux fichiers ; rend la fenêtre de choix, la question et le résultat."""
+        local, nuage = r"C:\Users\Exemple\Videos\a.mkv", r"C:\Users\Exemple\OneDrive\b & c.zip"
+        vus = {}
 
         def choisir(dialogue):
             dialogue.show()
-            dialogue.findChild(QListWidget).item(0).setCheckState(Qt.Checked)
+            liste = dialogue.findChild(QListWidget)
+            vus["icones"] = [liste.item(i).icon().pixmap(16).toImage() for i in range(2)]
+            vus["liste"] = [z.text() for z in dialogue.findChildren(QLabel) if z.objectName() == "consigne"]
+            for i in range(2):
+                liste.item(i).setCheckState(Qt.Checked)
+            dialogue.hide()
             return QDialog.Accepted
+
+        def repondre(boite):
+            boite.show()
+            supprimer = boite.button(QMessageBox.Yes)
+            vus.update(boite=boite, avant=supprimer.isEnabled(), case=boite.checkBox(),
+                       texte=boite.findChild(QLabel, "qt_msgbox_label"),
+                       consigne=boite.findChild(QLabel, "consigne"))
+            if vus["case"] and cocher:
+                vus["case"].click()
+            vus["apres"] = supprimer.isEnabled()
+            if mesurer:
+                QApplication.processEvents()
+                mesurer(**vus)
+            boite.hide()
+            return QMessageBox.Yes if vus["apres"] else QMessageBox.No
 
         parent = Fenetre()
         self.addCleanup(parent.deleteLater)
-        parent.fichiers = [(7, os.path.join(tempfile.gettempdir(), "a.iso"))]
-        for en_ligne in (True, False):
-            with mock.patch.object(main.QDialog, "exec_", choisir), \
-                    mock.patch.object(main.parcours, "copie_en_ligne", return_value=en_ligne), \
-                    mock.patch.object(QMessageBox, "exec_", repondre):
-                main.MainWindow.choisir_fichiers(parent)
-        self.assertEqual(vus, [["⚠️ " + langues.t("fr", "suppr_en_ligne", n=1)], []])
+        parent.langue, parent.fichiers = langue, [(9, local), (7, nuage)]
+        with mock.patch.object(main.QDialog, "exec_", choisir), \
+                mock.patch.object(main.parcours, "copies_en_ligne",
+                                  return_value={nuage} if en_ligne else set()), \
+                mock.patch.object(QMessageBox, "exec_", repondre):
+            vus["resultat"] = main.MainWindow.choisir_fichiers(parent)
+        return vus, local, nuage
+
+    def test_fichier_en_ligne_jamais_supprime_sans_accord(self):
+        vus, local, nuage = self.choisir_deux(True)
+        self.assertEqual((vus["avant"], vus["apres"], vus["resultat"]), (False, False, None))
+        self.assertFalse(vus["case"].isChecked())
+        self.assertIs(vus["boite"].defaultButton(), vus["boite"].button(QMessageBox.No))
+        self.assertEqual(vus["case"].text().replace("\n", " "), langues.t("fr", "suppr_accord_un"))
+        self.assertEqual(vus["consigne"].text(), "⚠️ " + langues.t("fr", "suppr_en_ligne_un"))
+        vus = self.choisir_deux(True, cocher=True)[0]
+        self.assertEqual((vus["avant"], vus["apres"]), (False, True))
+        self.assertEqual(vus["resultat"][0], [local, nuage])
+        self.assertEqual(vus["resultat"][3], {nuage})
+
+    def test_nuage_devant_les_seuls_fichiers_en_ligne(self):
+        vus, local, nuage = self.choisir_deux(True)
+        vide, dessin = vus["icones"]
+        self.assertEqual({vide.pixelColor(x, y).alpha() for x in range(16) for y in range(16)}, {0})
+        self.assertGreater(dessin.pixelColor(8, 9).alpha(), 200)
+        self.assertEqual(vus["liste"], [f"⚠️ {langues.t('fr', 'suppr_nuage')}\n"
+                                        f"{langues.t('fr', 'suppr_liberer')}"])
+        # dans la question, en premier : la liste des chemins est limitée
+        document = QTextDocument()
+        document.setHtml(vus["texte"].text())
+        lignes = document.toPlainText().splitlines()[2:]
+        self.assertEqual([l.lstrip("\ufffc ") for l in lignes], [nuage, local])
+        self.assertEqual(vus["texte"].toolTip().splitlines(), [nuage, local])
+
+    def test_rien_de_plus_sans_fichier_en_ligne(self):
+        vus, local, nuage = self.choisir_deux(False)
+        self.assertEqual((vus["liste"], vus["case"], vus["consigne"]), ([], None, None))
+        self.assertTrue(all(image.isNull() for image in vus["icones"]))
+        self.assertEqual(vus["texte"].text().splitlines()[2:], [local, nuage])
+        self.assertEqual(vus["resultat"][3], set())
+
+    def test_question_tient_dans_toutes_les_langues(self):
+        """La case ne passe pas seule à la ligne, et elle remettait les marges de l'avis."""
+        def mesurer(boite, case, consigne, **_):
+            self.assertGreaterEqual(consigne.contentsRect().left(), 8, langue)
+            largeurs = map(case.fontMetrics().horizontalAdvance, case.text().split("\n"))
+            self.assertLessEqual(max(largeurs), questions.LARGEUR, langue)
+            self.assertGreaterEqual(case.width(), case.sizeHint().width(), langue)
+            self.assertGreaterEqual(case.height(), case.sizeHint().height(), langue)
+            self.assertLess(boite.width(), questions.LARGEUR + 200, langue)
+
+        application = QApplication.instance()
+        habituelle = application.font("QMessageBox")
+        self.addCleanup(application.setFont, habituelle, "QMessageBox")
+        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        main.appliquer_theme("cx")
+        plus_grande = application.font()
+        plus_grande.setPointSizeF(plus_grande.pointSizeF() * 1.3)
+        for langue in ("fr", "en", *langues.AUTRES):
+            for police in (habituelle, plus_grande):
+                application.setFont(police, "QMessageBox")
+                self.choisir_deux(True, langue, mesurer=mesurer)
 
 
 class AProposRefermee(unittest.TestCase):

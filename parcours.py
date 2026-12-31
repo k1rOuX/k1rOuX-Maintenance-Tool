@@ -1,12 +1,17 @@
 """Parcours d'une arborescence, avec plusieurs lectures en parallèle sur SSD."""
 import contextlib
 import ctypes
+import functools
 import heapq
 import os
 import queue
 import stat
 import threading
 import time
+try:
+    import winreg
+except ImportError:  # hors Windows
+    winreg = None
 
 import suppression
 
@@ -15,6 +20,11 @@ REPARSE_POINT = 0x400  # jonctions et liens symboliques Windows
 # à télécharger à l'ouverture (0x40000) ou à la lecture (0x400000)
 EN_LIGNE = 0x1000 | 0x40000 | 0x400000
 ABSENT = 0x40000  # même un dossier : l'ouvrir contacterait le service en ligne
+# dossiers des services en ligne, déclarés à Windows (OneDrive et d'autres)
+DECLARES = r"Software\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager"
+# Dropbox et Google Drive peuvent utiliser un dossier ordinaire, que rien ne distingue pour
+# Windows, sauf ce sous-dossier caché qu'ils y créent (celui de Google n'est pas documenté)
+MARQUES = (".dropbox.cache", ".tmp.driveupload", ".tmp.drivedownload")
 
 
 @contextlib.contextmanager
@@ -45,13 +55,43 @@ def est_lien(infos):
         getattr(infos, "st_file_attributes", 0) & REPARSE_POINT and not synchronise(infos))
 
 
-def copie_en_ligne(chemin):
-    """Vrai si supprimer ce fichier le supprime aussi du service en ligne."""
-    try:
-        with fichiers_en_ligne_visibles():
-            return synchronise(os.lstat(chemin))
-    except OSError:
-        return False
+def dossiers_declares():
+    """Dossiers que les services en ligne ont déclarés à Windows, pour tous les comptes."""
+    dossiers = set()
+    if winreg is None:
+        return dossiers
+    acces = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+    with contextlib.suppress(OSError), \
+            winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, DECLARES, 0, acces) as services:
+        for i in range(winreg.QueryInfoKey(services)[0]):
+            with contextlib.suppress(OSError), winreg.OpenKey(  # un service sans dossier
+                    services, winreg.EnumKey(services, i) + r"\UserSyncRoots", 0, acces) as k:
+                for j in range(winreg.QueryInfoKey(k)[1]):
+                    dossier = str(winreg.EnumValue(k, j)[1])
+                    if os.path.isabs(dossier):
+                        dossiers.add(os.path.normcase(os.path.normpath(dossier)))
+    return dossiers
+
+
+def copies_en_ligne(chemins):
+    """Parmi ces fichiers, ceux que leur suppression supprime aussi du service en ligne."""
+    declares = dossiers_declares()
+
+    @functools.lru_cache(maxsize=None)
+    def dossier_en_ligne(dossier):
+        parent = os.path.dirname(dossier)
+        return (os.path.normcase(dossier) in declares
+                or any(os.path.lexists(os.path.join(dossier, m)) for m in MARQUES)
+                or parent != dossier and dossier_en_ligne(parent))
+
+    def fichier_en_ligne(chemin):
+        with contextlib.suppress(OSError):
+            if synchronise(os.lstat(chemin)):
+                return True
+        return dossier_en_ligne(os.path.dirname(os.path.normpath(chemin)))
+
+    with fichiers_en_ligne_visibles():
+        return set(filter(fichier_en_ligne, chemins))
 
 
 class Releve:

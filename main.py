@@ -17,7 +17,7 @@ from html import escape
 from ctypes import wintypes
 from datetime import datetime
 
-from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
+from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, QSize, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
@@ -2006,7 +2006,7 @@ class MainWindow(QMainWindow):
         return coches
 
     def choisir_fichiers(self):
-        """Retourne (chemins, corbeille, proposés), ou None sans confirmation."""
+        """Retourne (chemins, corbeille, proposés, en ligne), ou None sans confirmation."""
         dialogue = QDialog(self)
         dialogue.setWindowTitle(t(self.langue, "titre_delete"))
         affichage.dimensionner(dialogue, 950, 600)
@@ -2014,13 +2014,23 @@ class MainWindow(QMainWindow):
         avis = QLabel(t(self.langue, "avis_suppr"))
         avis.setWordWrap(True)
         disposition.addWidget(avis)
+        en_ligne = parcours.copies_en_ligne([c for _, c in self.fichiers])
         liste = affichage.ListeACocher(chemins=True)
+        if en_ligne:
+            consigne = QLabel(f"⚠️ {t(self.langue, 'suppr_nuage')}\n{t(self.langue, 'suppr_liberer')}")
+            consigne.setObjectName("consigne")
+            consigne.setWordWrap(True)
+            disposition.addWidget(consigne)
+            liste.setIconSize(QSize(16, 16))
+            nuage, vide = icones.repere(icones.nuage), icones.repere()
         for octets, chemin in self.fichiers:
             item = QListWidgetItem(
                 f"{taille_lisible(octets, self.langue):>10}    {chemin}", liste)
             item.setData(Qt.UserRole, chemin)
             item.setData(Qt.UserRole + 1, str(octets))  # texte : dépasse 32 bits
             item.setToolTip(chemin)
+            if en_ligne:
+                item.setIcon(nuage if chemin in en_ligne else vide)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Unchecked)
         disposition.addWidget(liste)
@@ -2056,13 +2066,17 @@ class MainWindow(QMainWindow):
         chemins = [i.data(Qt.UserRole) for i in coches()]
         question = t(self.langue, "confirmer_corbeille" if corbeille.isChecked()
                      else "confirmer_suppr", n=len(chemins), taille=taille())
-        en_ligne = sum(map(parcours.copie_en_ligne, chemins))
+        # relu : la fenêtre a pu rester ouverte longtemps
+        en_ligne = en_ligne.intersection(chemins) | parcours.copies_en_ligne(chemins)
+        n, un = len(en_ligne), "_un" if len(en_ligne) == 1 else ""
         if not oui_non(self, self.windowTitle(), question, self.langue,
                        icone=QMessageBox.Warning, chemins=chemins, non="annuler",
-                       avis=t(self.langue, "suppr_en_ligne", n=en_ligne) if en_ligne else "",
+                       avis=t(self.langue, "suppr_en_ligne" + un, n=n) if n else "",
+                       accord=t(self.langue, "suppr_accord" + un, n=n) if n else "",
+                       en_ligne=en_ligne,
                        oui="bouton_corbeille" if corbeille.isChecked() else "bouton_definitif"):
             return None
-        return chemins, corbeille.isChecked(), self.fichiers
+        return chemins, corbeille.isChecked(), self.fichiers, en_ligne
 
     def choisir_nettoyage(self):
         """Retourne les catégories cochées et confirmées, ou None."""

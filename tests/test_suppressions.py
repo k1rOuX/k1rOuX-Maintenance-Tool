@@ -62,7 +62,7 @@ class GrosFichiers(Base):
     def test_seuls_les_fichiers_choisis(self):
         choisi = creer(self.dossier, "choisi.bin")
         autre = creer(self.dossier, "autre.bin")
-        self.coeur.selection = ([choisi], False, [(7, choisi), (7, autre)])
+        self.coeur.selection = ([choisi], False, [(7, choisi), (7, autre)], set())
         succes, resume = self.coeur.delete_files()
         self.assertTrue(succes)
         # définitif : le journal le dit, et ne parle pas d'échecs quand il n'y en a pas
@@ -72,7 +72,7 @@ class GrosFichiers(Base):
 
     def test_corbeille_sans_suppression_definitive(self):
         fichier = creer(self.dossier, "a.bin")
-        self.coeur.selection = ([fichier], True, [(7, fichier)])
+        self.coeur.selection = ([fichier], True, [(7, fichier)], set())
         with mock.patch.object(core, "vers_corbeille", return_value="corbeille") as corbeille, \
                 mock.patch.object(suppression, "effacer") as effacer:
             self.coeur.delete_files()
@@ -81,7 +81,7 @@ class GrosFichiers(Base):
 
     def test_fichier_protege_conserve(self):
         fichier = creer(self.dossier, "a.bin")
-        self.coeur.selection = ([fichier], False, [(7, fichier)])
+        self.coeur.selection = ([fichier], False, [(7, fichier)], set())
         with mock.patch.object(core, "supprimable", return_value=False):
             succes, resume = self.coeur.delete_files()
         self.assertFalse(succes)
@@ -98,7 +98,7 @@ class GrosFichiers(Base):
         fichiers = [creer(self.dossier, n) for n in ("a.bin", "b.bin")]
         for langue in ("fr", "en", *langues.AUTRES):
             self.coeur.langue = langue
-            self.coeur.selection = (fichiers, False, [(7, f) for f in fichiers])
+            self.coeur.selection = (fichiers, False, [(7, f) for f in fichiers], set())
             with mock.patch.object(suppression, "effacer", side_effect=[occupe, refus]):
                 lignes = self.coeur.delete_files()[1].splitlines()
             self.assertEqual(lignes, [
@@ -124,7 +124,7 @@ class IssueDeLaCorbeille(Base):
         lignes = []
         self.coeur.log, self.coeur.langue = lignes.append, langue
         self.coeur.partiel, self.coeur.etat = False, None
-        self.coeur.selection = (list(fichiers), True, [(7, f) for f in fichiers])
+        self.coeur.selection = (list(fichiers), True, [(7, f) for f in fichiers], set())
 
         def vers_corbeille(chemin):
             if fichiers[chemin] == "echec":

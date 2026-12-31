@@ -1,5 +1,6 @@
 """Tests sans interface : python -m unittest discover -s tests"""
 import ast
+import contextlib
 import ctypes
 import ipaddress
 import json
@@ -515,16 +516,93 @@ class FichiersEnLigne(unittest.TestCase):
 
     def test_jamais_supprimes_en_ligne_seulement(self):
         coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
-        for attributs, etiquette, supprime in ((0x401620, self.NUAGE, False),
-                                               (0x420, 0xA000000C, False),
-                                               (0x420, self.NUAGE, True), (0x20, 0, True)):
+        for attributs, etiquette, accord, supprime in (
+                (0x401620, self.NUAGE, True, False), (0x420, 0xA000000C, True, False),
+                (0x420, self.NUAGE, True, True), (0x20, 0, False, True),
+                (0x420, self.NUAGE, False, False)):  # devenu en ligne depuis la question
             infos = SimpleNamespace(st_mode=stat.S_IFREG, st_size=1, st_reparse_tag=etiquette,
                                     st_file_attributes=attributs)
-            coeur.selection = (["D:\\a.bin"], False, [(1, "D:\\a.bin")])
-            with mock.patch.object(core.os, "lstat", return_value=infos), \
+            coeur.selection = (["D:\\a.bin"], False, [(1, "D:\\a.bin")],
+                               {"D:\\a.bin"} if accord else set())
+
+            def lstat(chemin, infos=infos, **_):  # aucun autre fichier n'existe
+                if chemin != "D:\\a.bin":
+                    raise FileNotFoundError(chemin)
+                return infos
+
+            with mock.patch.object(core.os, "lstat", lstat), \
                     mock.patch.object(core.suppression, "effacer") as effacer:
-                self.assertEqual(coeur.delete_files()[0], supprime)
-            self.assertEqual(effacer.called, supprime)
+                succes, resume = coeur.delete_files()
+            self.assertEqual((succes, effacer.called), (supprime, supprime))
+            # où le retrouver : seulement s'il était en ligne et a été supprimé
+            self.assertEqual("🔵 " + langues.t("fr", "suppr_retrouver_un") in resume,
+                             supprime and accord)
+
+    def test_reconnus_dans_un_dossier_ordinaire(self):
+        """Dropbox et Google Drive : Windows ne distingue pas leurs fichiers. OneDrive : dossier
+        déclaré à Windows, pour un fichier pas encore marqué."""
+        with tempfile.TemporaryDirectory() as base:
+            chemins = {}
+            for nom in ("Dropbox", "Mon Drive", "OneDrive", "Videos"):
+                sous = os.path.join(base, nom, "Films", "2024")
+                os.makedirs(sous)
+                chemins[nom] = os.path.join(sous, "a.iso")
+                open(chemins[nom], "w").close()
+            os.mkdir(os.path.join(base, "Dropbox", ".dropbox.cache"))
+            os.mkdir(os.path.join(base, "Mon Drive", ".tmp.driveupload"))
+            declares = {os.path.normcase(os.path.join(base, "OneDrive"))}
+            with mock.patch.object(parcours, "dossiers_declares", return_value=declares):
+                vus = parcours.copies_en_ligne(list(chemins.values()))
+        self.assertEqual(vus, set(chemins.values()) - {chemins["Videos"]})
+
+    def test_dossiers_declares_a_windows(self):
+        cles = {"": ["OneDrive!S-1!Personal", "sans dossier", "Autre!S-2"],
+                "OneDrive!S-1!Personal\\UserSyncRoots": [os.path.abspath("OneDrive") + os.sep],
+                "Autre!S-2\\UserSyncRoots": ["", "relatif"]}
+
+        class Cle(contextlib.nullcontext):
+            pass
+
+        def ouvrir(parent, nom, *_):
+            nom = "" if nom == parcours.DECLARES else nom
+            if nom not in cles:
+                raise FileNotFoundError(nom)
+            return Cle(cles[nom])
+
+        faux = mock.Mock(OpenKey=ouvrir, KEY_READ=1, KEY_WOW64_64KEY=2,
+                         QueryInfoKey=lambda c: (len(c), len(c), 0),
+                         EnumKey=lambda c, i: c[i], EnumValue=lambda c, i: ("S-1", c[i], 1))
+        with mock.patch.object(parcours, "winreg", faux):
+            self.assertEqual(parcours.dossiers_declares(),
+                             {os.path.normcase(os.path.abspath("OneDrive"))})
+        faux.OpenKey = mock.Mock(side_effect=OSError)  # aucun service sur ce PC
+        with mock.patch.object(parcours, "winreg", faux):
+            self.assertEqual(parcours.dossiers_declares(), set())
+
+    def test_nettoyage_les_laisse_en_place(self):
+        """Pendant la mesure et le nettoyage, Windows doit montrer ce qui les distingue."""
+        visibles = []
+
+        @contextlib.contextmanager
+        def montrer():
+            visibles.append(1)
+            yield
+            visibles.pop()
+
+        vus = []
+        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+        coeur.selection = {"temp"}
+        dossiers = {"temp": (["T"], 24)}
+        with mock.patch.object(parcours, "fichiers_en_ligne_visibles", montrer), \
+                mock.patch.object(coeur, "_vider", lambda *_: vus.append(len(visibles))), \
+                mock.patch.object(coeur, "_peser", lambda *_: vus.append(len(visibles)) or 0), \
+                mock.patch.object(coeur, "_dossiers_nettoyage", return_value=dossiers), \
+                mock.patch.object(coeur, "_processus", return_value=""), \
+                mock.patch.object(core, "dossiers_temp", return_value=(["T"], [])):
+            coeur.clean_temp()
+            coeur.measure_cleanup()
+            coeur.purge_caches()
+        self.assertEqual(vus, [1, 1, 1])
 
     def test_visibles_puis_remis(self):
         """Le réglage de Windows ne vaut que pendant la lecture."""
@@ -839,7 +917,7 @@ La vérification des fichiers est terminée.
             coeur = self.coeur()
             arrets = iter([False, True])
             coeur.arret = lambda: next(arrets)
-            coeur.selection = (chemins, False, [(0, c) for c in chemins])
+            coeur.selection = (chemins, False, [(0, c) for c in chemins], set())
             with mock.patch.object(core, "supprimable", return_value=True):
                 succes, message = coeur.delete_files()
         self.assertFalse(succes)

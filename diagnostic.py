@@ -5,6 +5,7 @@ import sys
 import time
 import codes_arret
 import gravite
+import parcours
 import systeme
 from erreurs import phrase_utile
 from concurrent.futures import ThreadPoolExecutor
@@ -380,7 +381,8 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
         def peser(element):
             chemins, age = element
             limite = time.time() - age * 3600 if age else float("inf")
-            return sum(self._peser(d, limite, non_lus) for d in chemins)
+            with parcours.fichiers_en_ligne_visibles():
+                return sum(self._peser(d, limite, non_lus) for d in chemins)
 
         # catégories mesurées en même temps, liste des processus lue une seule fois
         try:
@@ -466,8 +468,9 @@ ForEach-Object { '{0}|{1}' -f $_.Name,$_.ConfigManagerErrorCode }
                     continue
                 limite = time.time() - age * 3600 if age else float("inf")
                 compte = {"supprimes": 0, "ignores": 0, "octets": 0}
-                for d in chemins:
-                    self._vider(d, limite, compte)
+                with parcours.fichiers_en_ligne_visibles():  # reconnus, et laissés en place
+                    for d in chemins:
+                        self._vider(d, limite, compte)
                 total += compte["octets"]
                 ignores += compte["ignores"]
                 lignes.append(f"• {nom} : {self._taille(compte['octets'])}")

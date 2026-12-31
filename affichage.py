@@ -5,7 +5,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QMimeData, QObject, QRect, QSize, Qt
 from PyQt5.QtGui import (
     QFont, QFontDatabase, QGuiApplication, QIcon, QMouseEvent, QPainter, QPixmap, QTextCharFormat,
-    QTextCursor, QTextDocument, QTextDocumentFragment, QTextFormat)
+    QTextCursor, QTextDocument, QTextDocumentFragment, QTextFormat, QTextLayout, QTextOption)
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QHBoxLayout, QListWidget, QMenu, QScroller,
     QScrollerProperties, QStyle, QStyledItemDelegate, QStyleOptionMenuItem, QTextEdit, QToolTip,
@@ -228,6 +228,21 @@ def abreger(chemin, largeur, mesurer):
             else:
                 bloques.add(cote)
     return court or morceaux[-1]
+
+
+def replier(texte, largeur, police):
+    """Texte coupé en lignes : une case à cocher ne le fait pas elle-même. Qt trouve les
+    coupures, aussi dans les langues sans espaces."""
+    mise, lignes = QTextLayout(texte, police), []
+    option = QTextOption()
+    option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+    mise.setTextOption(option)
+    mise.beginLayout()
+    while (ligne := mise.createLine()).isValid():
+        ligne.setLineWidth(largeur)
+        lignes.append(texte[ligne.textStart():ligne.textStart() + ligne.textLength()].strip())
+    mise.endLayout()
+    return "\n".join(lignes)
 
 
 class LigneChemin(LigneACocher):

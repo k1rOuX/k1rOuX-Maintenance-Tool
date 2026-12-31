@@ -1,6 +1,6 @@
 """Icônes du panneau de gauche : celles de Windows, et celles que l'application dessine."""
-from PyQt5.QtCore import QPointF, QRectF, Qt
-from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen
+from PyQt5.QtCore import QBuffer, QPointF, QRectF, Qt
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import QLabel
 
 ICONES = {
@@ -101,6 +101,50 @@ def lien_rompu(peintre):
     for x1, y1, x2, y2 in ((7.2, 7.2, 5.4, 3.4), (7.2, 7.2, 3.4, 5.4),
                            (12.8, 12.8, 14.6, 16.6), (12.8, 12.8, 16.6, 14.6)):
         peintre.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+
+
+def nuage(peintre):
+    """Nuage : celui de Windows est presque blanc, invisible sur un fond clair."""
+    forme = QPainterPath()
+    for x, y, rayon in ((5.6, 11.6, 3.6), (10.6, 8.6, 5), (14.8, 11.8, 3.4)):
+        rond = QPainterPath()
+        rond.addEllipse(QPointF(x, y), rayon, rayon)
+        forme = forme.united(rond)
+    base = QPainterPath()
+    base.addRect(QRectF(5.6, 10, 9.2, 5.2))
+    peintre.setPen(Qt.NoPen)
+    peintre.setBrush(QColor("#3b8ee8"))
+    peintre.drawPath(forme.united(base))
+
+
+def image(dessin=None, cote=64):
+    """Dessin de l'application en image ; sans dessin, image vide de la même taille."""
+    pixels = QPixmap(cote, cote)
+    pixels.fill(Qt.transparent)
+    if dessin:
+        peintre = QPainter(pixels)
+        peintre.setRenderHint(QPainter.Antialiasing)
+        peintre.scale(cote / 20, cote / 20)
+        dessin(peintre)
+        peintre.end()
+    return pixels
+
+
+def repere(dessin=None):
+    """Pour une ligne de liste, sans se teinter quand elle est sélectionnée."""
+    icone, pixels = QIcon(), image(dessin)
+    for mode in (QIcon.Normal, QIcon.Selected):
+        icone.addPixmap(pixels, mode)
+    return icone
+
+
+def balise(dessin=None, cote=14):
+    """Le même repère, à placer dans un texte."""
+    tampon = QBuffer()
+    tampon.open(QBuffer.WriteOnly)
+    image(dessin).save(tampon, "PNG")
+    donnees = bytes(tampon.data().toBase64()).decode()
+    return f'<img src="data:image/png;base64,{donnees}" width="{cote}" height="{cote}" style="vertical-align:middle">'
 
 
 DESSINS = {"disks": disque, "restore": bouee, "drivers": puce, "memory": barrette, "perf": jauge,

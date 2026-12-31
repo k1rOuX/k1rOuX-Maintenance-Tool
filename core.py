@@ -732,7 +732,8 @@ class CoreMaintenance(Diagnostic):
 
         for i, dossier in enumerate(uniques, 1):
             self.log(t(self.langue, "nettoyage", d=dossier))
-            self._vider(dossier, limite, compte)
+            with parcours.fichiers_en_ligne_visibles():  # donc reconnus, et laissés en place
+                self._vider(dossier, limite, compte)
             self.progress(int(100 * i / len(uniques)))
 
         if not uniques:
@@ -1435,7 +1436,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         return True, "\n".join(lignes)
 
     def delete_files(self):
-        chemins, corbeille, proposes = self.selection
+        # annonces : fichiers que l'utilisateur accepte de voir disparaître aussi en ligne
+        chemins, corbeille, proposes, annonces = self.selection
         faits, erreurs = set(), []
         bilan = {"corbeille": [], "direct": [], "garde": [], "inconnu": []}  # tailles
         for i, chemin in enumerate(chemins, 1):
@@ -1447,7 +1449,8 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                 # revérifié au dernier moment : fichier ordinaire, non protégé, présent ici
                 if (not supprimable(chemin) or not stat.S_ISREG(infos.st_mode)
                         or parcours.est_lien(infos)
-                        or getattr(infos, "st_file_attributes", 0) & parcours.EN_LIGNE):
+                        or getattr(infos, "st_file_attributes", 0) & parcours.EN_LIGNE
+                        or parcours.copies_en_ligne([chemin]) - set(annonces)):
                     raise OSError("protégé")
                 if corbeille:
                     issue = vers_corbeille(chemin)
@@ -1486,6 +1489,10 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         else:
             lignes = [phrase("suppr_ok", bilan["direct"])] if faits else []
         lignes = lignes or [t(self.langue, "suppr_aucun")]
+        en_ligne = len(faits & set(annonces))
+        if en_ligne:
+            cle = "suppr_retrouver_un" if en_ligne == 1 else "suppr_retrouver"
+            lignes.append("🔵 " + t(self.langue, cle, n=en_ligne))
         lignes += self._echecs_fichiers(erreurs)
         if restants:
             lignes.append(t(self.langue, "suppr_arret", n=restants))
