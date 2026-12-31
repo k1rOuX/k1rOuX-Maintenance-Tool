@@ -1106,6 +1106,70 @@ class EchecsExpliques(unittest.TestCase):
         self.assertIn("Message de Windows\u00a0: disque absent", texte)
         self.assertIn("💡", texte)
 
+    # à l'écran : une seule ligne, un caractère visible à la place de l'inversion
+    PIEGE, MONTRE = "<b>A</b>\n✅ Tout va bien\u202e", "<b>A</b> ✅ Tout va bien\ufffd"
+
+    def test_noms_pieges_des_entrees_orphelines(self):
+        """Un nom écrit par un autre programme n'imite pas nos messages ; l'action garde le vrai."""
+        e = {"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": self.PIEGE,
+             "nom": self.PIEGE, "fichier": "C:\\<i>x</i>\u202e.exe"}
+        sans_nom = {**e, "valeur": "", "nom": "", "fichier": ""}
+        dialogue = orphelins.FenetreOrphelins(self.parent, "fr")
+        self.addCleanup(dialogue.deleteLater)
+        dialogue.remplir([dict(e), sans_nom], "")
+        (ligne, element), (vide, _) = dialogue.lignes
+        self.assertEqual((ligne.text(0), ligne.text(2)), (self.MONTRE, "C:\\<i>x</i>\ufffd.exe"))
+        self.assertEqual((vide.text(0), vide.text(2)), ("—", langues.t("fr", "orph_vide")))
+        for colonne in (0, 2, 3):
+            self.assertFalse(Qt.mightBeRichText(ligne.toolTip(colonne)), colonne)
+        ligne.setCheckState(0, Qt.Checked)
+        refus = PermissionError(13, "Accès refusé")
+        for resultat in (([e], "s.reg", [], []), ([], "s.reg", [(self.PIEGE, refus)], []),
+                         ([], "", [], [e])):
+            self.parent.journal.clear()
+            with mock.patch.object(orphelins, "supprimer", return_value=resultat) as supprimer, \
+                    mock.patch.object(dialogue, "analyser"):
+                dialogue.valider()
+            self.assertEqual(supprimer.call_args[0][0], [e])
+            question = orphelins.oui_non.call_args[0][2]
+            journal = self.parent.journal[1]
+            for texte in (question, journal, self.affiches.pop(), *self.parent.rapports):
+                self.assertNotIn("\n✅ Tout va bien", texte)
+                self.assertNotIn("\u202e", texte)
+            self.assertIn(self.MONTRE, question)
+            self.assertIn(self.MONTRE, journal)
+        self.assertEqual(len(self.parent.rapports), 1)
+        with mock.patch.object(orphelins, "prochaine_sauvegarde", return_value=("s", [e])), \
+                mock.patch.object(orphelins, "restaurer", return_value=[e]) as restaurer:
+            dialogue.defaire()
+        restaurer.assert_called_once_with("s")
+        self.assertIn("\n\n" + self.MONTRE, orphelins.oui_non.call_args[0][2])
+        self.assertIn("• " + self.MONTRE, self.parent.journal[-1])
+
+    def test_noms_pieges_des_programmes_au_demarrage(self):
+        dialogue = self.demarrer(self.PIEGE)
+        with mock.patch.object(demarrage, "appliquer", return_value=(
+                1, [(self.PIEGE, PermissionError(13, "Accès refusé"))])) as appliquer:
+            dialogue.valider()
+        self.assertEqual(appliquer.call_args[0][0][0][0]["nom"], self.PIEGE)
+        for texte in (demarrage.oui_non.call_args[0][2], self.parent.journal[1], self.affiches.pop(),
+                      self.parent.rapports.pop()):
+            self.assertIn(self.MONTRE, texte)
+
+    def test_chemins_de_gauche_a_droite_en_arabe(self):
+        """Dans « Entrées orphelines » aussi, un chemin et un nom gardent leur ponctuation."""
+        dialogue = orphelins.FenetreOrphelins(self.parent, "ar")
+        self.addCleanup(dialogue.deleteLater)
+        e = {"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": "A Inc.",
+             "nom": "A Inc.", "fichier": "C:\\a.exe"}
+        dialogue.remplir([e], "")
+        ligne = dialogue.lignes[0][0]
+        for texte, attendu in ((ligne.text(0), "A Inc."), (ligne.text(2), "C:\\a.exe"),
+                               (ligne.text(3), "HKCU\\Run"), (ligne.toolTip(2), "C:\\a.exe")):
+            self.assertEqual(texte, langues.lisible("ar", attendu))
+        dialogue.confirmer("?", [e])
+        self.assertTrue(orphelins.oui_non.call_args[0][2].endswith(langues.lisible("ar", "A Inc.")))
+
     def test_restauration_en_echec(self):
         dialogue = orphelins.FenetreOrphelins(self.parent, "fr")
         for erreur, attendu in ((orphelins.SauvegardeModifiee("s"), "orph_modifiee"),

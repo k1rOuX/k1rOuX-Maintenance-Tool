@@ -5,8 +5,8 @@ s'affichent pas à l'écran. cadre.py ajoute ensuite la barre de titre, les coin
 l'ombre de Windows 11, aux mêmes mesures que sur un vrai PC : la machine de GitHub ne les
 montre pas de la même façon.
 
-Dans le dossier de sortie : « readme », les images des deux README, à copier telles quelles dans
-captures/, et « controle », des vues à plusieurs échelles, thèmes et langues.
+Dans le dossier de sortie : « readme », les images des deux README, badges compris, à copier telles
+quelles dans captures/, et « controle », des vues à plusieurs échelles, thèmes et langues.
 
 Rien n'est modifié sur le système : les réglages vont dans un dossier temporaire, et tout
 programme, écriture ailleurs, changement du registre ou accès au réseau est refusé et signalé.
@@ -637,7 +637,12 @@ def une_image(nom, sortie, temporaire):
 def tout(sortie):
     for dossier in ("readme", "controle"):
         os.makedirs(os.path.join(sortie, dossier), exist_ok=True)
+    import dessiner_badges
+    from version import VERSION
     rapport, echecs = [], 0
+    for nom in dessiner_badges.ecrire(os.path.join(sortie, "readme", "badges"), VERSION):
+        rapport.append(f"Prête : readme/badges/{nom}")
+    print("\n".join(rapport), flush=True)
     for nom, (echelle, *_) in liste_des_images().items():
         with tempfile.TemporaryDirectory(prefix="captures_") as temporaire:
             commande = [sys.executable, os.path.abspath(__file__), "--sortie", sortie,

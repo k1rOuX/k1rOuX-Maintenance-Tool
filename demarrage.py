@@ -702,6 +702,16 @@ def propre(texte):
     return CACHES.sub("\ufffd", " ".join(str(texte).split()))
 
 
+def nom_affiche(e):
+    """Pour l'affichage seulement : une action vise toujours le vrai nom, e["nom"]."""
+    return propre(e["nom"]) or "—"
+
+
+def sans_piege(echecs):
+    """[(nom, erreur)] prêt à être expliqué dans une fenêtre et dans le journal."""
+    return [(propre(nom) or "—", erreur) for nom, erreur in echecs]
+
+
 def bulle(texte):
     """Texte entier au survol. Sans la coupure invisible, Qt lirait « <b> » comme du HTML."""
     return re.sub("([<&])", rf"\1{COUPURE}", propre(texte))
@@ -865,7 +875,7 @@ class FenetreDetails(QDialog):
         super().__init__(parent)
         self.langue, self.element, self.lecture, self.fichier = langue, e, lecture, ""
         self.couleurs, self.infos, self.empreinte, self.termine = couleurs, {}, None, False
-        self.setWindowTitle(f"{t(langue, 'details')} — {propre(e['nom'])}")
+        self.setWindowTitle(f"{t(langue, 'details')} — {nom_affiche(e)}")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         affichage.dimensionner(self, 720, 510)
         disposition = QVBoxLayout(self)
@@ -962,7 +972,7 @@ class FenetreDetails(QDialog):
         nom = self.paragraphe()
         nom.setLineHeight(0, QTextBlockFormat.SingleHeight)
         curseur.setBlockFormat(nom)
-        curseur.insertText(lisible(self.langue, propre(self.element["nom"])),
+        curseur.insertText(lisible(self.langue, nom_affiche(self.element)),
                            self.forme("texte", gras=True, taille=12))
         suite = self.paragraphe()
         suite.setTopMargin(3)
@@ -1143,7 +1153,7 @@ class FenetreDemarrage(QDialog):
         self.arbre.setSortingEnabled(False)
         for e in elements:
             sensible = probable_securite(e)
-            ligne = QTreeWidgetItem([("⚠️ " if sensible else "") + brut(e["nom"]),
+            ligne = QTreeWidgetItem([("⚠️ " if sensible else "") + brut(e["nom"] or "—"),
                                      brut(e["editeur"] or "—"), t(self.langue, "src_" + e["type"]),
                                      brut(e["fichier"] or "—")])
             ligne.setToolTip(0, t(self.langue, "sensible") if sensible else "")
@@ -1199,7 +1209,8 @@ class FenetreDemarrage(QDialog):
                        if e["type"] != "lecture" and (ligne.checkState(0) == Qt.Checked) != e["actif"]]
         if not changements:
             return
-        recap = "\n".join(f"{'☑' if a else '☐'} {propre(e['nom'])}" for e, a in changements)
+        recap = "\n".join(f"{'☑' if a else '☐'} {lisible(self.langue, nom_affiche(e))}"
+                          for e, a in changements)
         if self.confirmer(t(self.langue, "recap") + "\n\n" + recap):
             self.terminer(appliquer, changements)
 
@@ -1228,6 +1239,7 @@ class FenetreDemarrage(QDialog):
             if travail.erreur:
                 raise travail.erreur
             total, echecs = travail.resultat
+            echecs = sans_piege(echecs)
         except originaux.Abimes:
             self.annoncer(["❌ " + t(self.langue, "demarrage_abime")])
         except (OSError, erreurs.SauvegardeImpossible) as e:

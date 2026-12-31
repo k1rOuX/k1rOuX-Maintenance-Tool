@@ -3,6 +3,7 @@ import ast
 import contextlib
 import ctypes
 import functools
+import importlib.util
 import ipaddress
 import json
 import os
@@ -1950,11 +1951,38 @@ class Lisezmoi(unittest.TestCase):
                  "| ![a](captures/a.png) | ![b](captures/b.png) |\n\n## Téléchargement\n\nTexte\n")
         self.assertEqual(extras.sans_captures(texte), "## Téléchargement\n\nTexte\n")
 
-    def test_badge_version_a_jour(self):
-        # image fixe du dépôt : à mettre à jour avec version.py
+    def test_badges_a_jour(self):
+        """Images fixes du dépôt : à redessiner après un changement de version.py."""
+        captures = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "captures")
+        description = importlib.util.spec_from_file_location(
+            "dessiner_badges", os.path.join(captures, "dessiner_badges.py"))
+        script = importlib.util.module_from_spec(description)
+        description.loader.exec_module(script)
+        for nom, attendu in script.badges(VERSION).items():
+            with open(os.path.join(captures, "badges", nom), encoding="utf-8") as f:
+                self.assertEqual(f.read(), attendu,
+                                 f"{nom} : lancer captures/dessiner_badges.py, puis publier l'image")
+        with tempfile.TemporaryDirectory() as dossier:
+            self.assertEqual(sorted(script.ecrire(dossier, "1.43.1")), sorted(os.listdir(dossier)))
+            with open(os.path.join(dossier, "version.svg"), encoding="utf-8") as f:
+                image = f.read()
+        self.assertIn(">v1.43.1<", image)
+        self.assertIn('width="104"', image)  # plus large que v1.43 (93)
+
+    def test_images_sans_certificat(self):
+        """Un certificat d'origine, invisible à l'affichage, avait été ajouté à trois badges."""
         racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(racine, "captures", "badges", "version.svg"), encoding="utf-8") as f:
-            self.assertIn(f">v{VERSION}<", f.read())
+        examinees = 0
+        for dossier, sous_dossiers, fichiers in os.walk(racine):
+            sous_dossiers[:] = [d for d in sous_dossiers if d in ("captures", "badges")]
+            for nom in fichiers:
+                if not nom.lower().endswith((".svg", ".png", ".gif", ".ico", ".jpg", ".jpeg")):
+                    continue
+                examinees += 1
+                with open(os.path.join(dossier, nom), "rb") as f:
+                    self.assertFalse(b"c2pa." in f.read(), f"{nom} : image à refaire")
+        self.assertGreater(examinees, 15)
 
     def test_badges_retires(self):
         texte = "[![Version](https://x/v.svg)](https://x)\n[Lire](README_FR.md)\n"

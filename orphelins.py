@@ -20,8 +20,9 @@ except ImportError:  # hors Windows
 
 import affichage
 import erreurs
-from demarrage import CV, CV32, cle, cle_absente, sous_cles, valeurs
-from langues import t
+from demarrage import (CV, CV32, bulle, cle, cle_absente, nom_affiche, propre, sans_piege, sous_cles,
+                       valeurs)
+from langues import lisible, t
 from questions import oui_non
 
 DOSSIER = os.path.join(erreurs.DOSSIER, "sauvegardes_registre")
@@ -417,13 +418,18 @@ class FenetreOrphelins(QDialog):
         self.analyse.start()
 
     def remplir(self, elements, erreur):
+        def brut(texte, prete=propre):  # écrit par un autre programme
+            return lisible(self.langue, prete(texte))
+
         for e in elements:
             emplacement = f"{e['ruche']}\\{e['chemin']}"
-            ligne = QTreeWidgetItem([e["nom"], t(self.langue, "orph_" + e["type"]),
-                                     e["fichier"] or t(self.langue, "orph_vide"), emplacement.replace(CV, "…").replace(CV32, "…")])
-            ligne.setToolTip(0, e["nom"])
-            ligne.setToolTip(2, e["fichier"] or t(self.langue, "orph_vide"))
-            ligne.setToolTip(3, emplacement)
+            vide = "" if e["fichier"] else t(self.langue, "orph_vide")
+            ligne = QTreeWidgetItem([brut(nom_affiche(e)), t(self.langue, "orph_" + e["type"]),
+                                     vide or brut(e["fichier"]),
+                                     brut(emplacement.replace(CV, "…").replace(CV32, "…"))])
+            ligne.setToolTip(0, brut(nom_affiche(e), bulle))
+            ligne.setToolTip(2, vide or brut(e["fichier"], bulle))
+            ligne.setToolTip(3, brut(emplacement, bulle))
             ligne.setCheckState(0, Qt.Unchecked)  # rien n'est coché d'office
             self.arbre.addTopLevelItem(ligne)
             self.lignes.append((ligne, e))
@@ -445,7 +451,8 @@ class FenetreOrphelins(QDialog):
         self.boutons[0].setEnabled(bool(self.coches()))
 
     def confirmer(self, texte, entrees):
-        noms = "\n".join(e["nom"] for e in entrees[:15]) + ("\n…" if len(entrees) > 15 else "")
+        noms = "\n".join([lisible(self.langue, nom_affiche(e)) for e in entrees[:15]]
+                         + ["…"] * (len(entrees) > 15))
         return oui_non(self, self.windowTitle(), f"{texte}\n\n{noms}".strip(), self.langue)
 
     def annoncer(self, message, popup=None):
@@ -458,7 +465,7 @@ class FenetreOrphelins(QDialog):
     def par_type(self, entrees):
         lignes = []
         for type_ in EMPLACEMENTS:
-            noms = [e["nom"] for e in entrees if e["type"] == type_]
+            noms = [nom_affiche(e) for e in entrees if e["type"] == type_]
             if noms:
                 lignes.append(f"▸ {t(self.langue, 'orph_' + type_)} ({len(noms)})")
                 lignes += [f"   • {nom}" for nom in noms]
@@ -472,7 +479,7 @@ class FenetreOrphelins(QDialog):
             lignes.append(t(self.langue, "rapport"))
         if laissees:
             lignes.append("🔵 " + t(self.langue, "orph_laissees", n=len(laissees)))
-            lignes += [f"   • {e['nom']}" for e in laissees[:limite]]
+            lignes += [f"   • {nom_affiche(e)}" for e in laissees[:limite]]
             if limite and len(laissees) > limite:
                 lignes.append("   …")
         return lignes
@@ -485,6 +492,7 @@ class FenetreOrphelins(QDialog):
             return
         try:
             faites, fichier, echecs, laissees = supprimer(choisis)
+            echecs = sans_piege(echecs)
         except (OSError, ValueError, TypeError, erreurs.SauvegardeImpossible) as e:
             sans_copie = isinstance(e, erreurs.SauvegardeImpossible)
             origine = e.__cause__ if sans_copie else e
@@ -512,7 +520,7 @@ class FenetreOrphelins(QDialog):
         if not sauvegarde:
             return
         nom, entrees = sauvegarde
-        if not self.confirmer(t(self.langue, "orph_confirmer_restaurer", nom=nom), entrees):
+        if not self.confirmer(t(self.langue, "orph_confirmer_restaurer", nom=propre(nom)), entrees):
             return
         try:
             remises = restaurer(nom)
