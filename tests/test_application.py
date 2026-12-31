@@ -2737,12 +2737,18 @@ class ResultatDuTestDeMemoire(unittest.TestCase):
         return memoire.Bilan(**{"blocs": 3072, "cycles": 3, "complet": True, "relus": 90 << 30,
                                 **fautes, **options})
 
+    def test_un_seul_cycle(self):
+        """Rien n'a été répété : le nombre seul."""
+        texte = self.lancer(self.bilan(cycles=1))[2]
+        self.assertIn("Cycles complets   : 1\n", texte)
+
     def test_sans_erreur(self):
         coeur, succes, texte = self.lancer(self.bilan())
         self.assertEqual((succes, coeur.partiel, coeur.erreur_memoire), (True, False, False))
         lignes = texte.replace("\u00a0", " ").split("\n")
         self.assertEqual(lignes[0], "Aucune erreur trouvée")
         self.assertIn("Mémoire testée    : 3,00 Go sur 8,00 Go installés", lignes)
+        self.assertIn("Cycles complets   : 3 (chaque essai répété au moins 3 fois)", lignes)
         self.assertIn("Données vérifiées : 90 Go", lignes)
         self.assertEqual(sum(l.startswith("✅") for l in lignes), len(memoire.TESTS))
         self.assertIn("Non testés : 5,00 Go, laissés à Windows et à vos logiciels.", lignes)

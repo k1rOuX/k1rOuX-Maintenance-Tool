@@ -932,7 +932,8 @@ class CoreMaintenance(Diagnostic):
                  f"{'Go' if self.langue == 'fr' else 'GB'}")
         valeurs = [("mem_testee", t(self.langue, "mem_sur", taille=self._taille(testee),
                                     totale=self._taille(totale))),
-                   ("mem_cycles", entier(self.langue, bilan.cycles)),
+                   ("mem_cycles", t(self.langue, "mem_fois", n=entier(self.langue, bilan.cycles))
+                    if bilan.cycles > 1 else str(bilan.cycles)),
                    ("mem_relus", lisible(self.langue, relus))]
         if bilan.erreurs:
             valeurs.append(("mem_repete", t(self.langue, "mem_repete_oui" if bilan.repete

@@ -43,6 +43,15 @@ COULEURS = {"texte": "#eeeeee", "discret": "#999999", "bord": "#444444", "zone":
             "info": "#64b5f6", "alerte": "#ffb74d", "ok": "#81c784"}
 
 
+def garder_apparence(test):
+    """À appeler avant de changer de thème : tout est rétabli après le test."""
+    test.addCleanup(application.setStyleSheet, application.styleSheet())
+    test.addCleanup(application.setPalette, application.palette())
+    # Python détruirait une fenêtre d'un test précédent pendant que Qt les parcourt toutes
+    test.addCleanup(gc.collect)
+    gc.collect()
+
+
 class Fenetre(QWidget):
     """Ce que les fenêtres de choix lisent dans la fenêtre principale."""
     langue = "fr"
@@ -319,8 +328,7 @@ class ToucheEntree(unittest.TestCase):
 
     def test_serveur_qui_ne_repond_pas_grise_en_entier(self):
         """Ce qu'il bloque restait en blanc, comme s'il pouvait être choisi."""
-        self.addCleanup(application.setStyleSheet, application.styleSheet())
-        self.addCleanup(application.setPalette, application.palette())
+        garder_apparence(self)
         choix = [dict(c, ms=None if c["id"] == "quad9" else 9) for c in self.fenetre.dns["choix"]]
         vus = {}
 
@@ -769,8 +777,7 @@ class BoutonParDefaut(unittest.TestCase):
         return dialogue, boutons
 
     def test_couleur_du_theme(self):
-        self.addCleanup(application.setStyleSheet, application.styleSheet())
-        self.addCleanup(application.setPalette, application.palette())
+        garder_apparence(self)
         with mock.patch.object(main, "enregistrer_image", return_value=""):
             for theme, couleurs in main.THEMES.items():
                 main.appliquer_theme(theme)
@@ -1599,7 +1606,7 @@ class SuppressionDeFichiers(unittest.TestCase):
         application = QApplication.instance()
         habituelle = application.font("QMessageBox")
         self.addCleanup(application.setFont, habituelle, "QMessageBox")
-        self.addCleanup(application.setStyleSheet, application.styleSheet())
+        garder_apparence(self)
         main.appliquer_theme("cx")
         plus_grande = application.font()
         plus_grande.setPointSizeF(plus_grande.pointSizeF() * 1.3)
@@ -1987,11 +1994,7 @@ class VraieFenetre(unittest.TestCase):
         self.addCleanup(dossier.cleanup)
         self.reglages = QSettings(os.path.join(dossier.name, "r.ini"), QSettings.IniFormat)
         self.addCleanup(main.orienter, "fr")
-        self.addCleanup(application.setStyleSheet, application.styleSheet())
-        self.addCleanup(application.setPalette, application.palette())
-        # Python détruirait une fenêtre d'un test précédent pendant que Qt les parcourt toutes
-        self.addCleanup(gc.collect)
-        gc.collect()
+        garder_apparence(self)
         for remplacement in (
                 mock.patch.object(main, "preferences", lambda: self.reglages),
                 mock.patch.object(main, "enregistrer_image", return_value=""),
@@ -2757,8 +2760,7 @@ class HistoriqueDesPerformances(unittest.TestCase):
 
     def test_liste_complete_et_lignes_assez_hautes(self):
         self.remplir()
-        self.addCleanup(application.setStyleSheet, application.styleSheet())
-        self.addCleanup(application.setPalette, application.palette())
+        garder_apparence(self)
         main.appliquer_theme("cx")
         dialogue = self.ouvrir()
         dialogue.boutons["voir_liste"].click()
