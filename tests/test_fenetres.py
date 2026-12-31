@@ -117,6 +117,41 @@ class ToucheEntree(unittest.TestCase):
     def test_memoire(self):
         self.verifier(main.MainWindow.choisir_duree_memoire)
 
+    def choisir_la_duree(self, geste):
+        """Fait le geste dans la fenêtre, puis « Lancer le test » : rend les minutes."""
+        def ouvrir(dialogue):
+            dialogue.show()
+            geste(dialogue.findChild(main.Minutes), dialogue.findChildren(QRadioButton))
+            self.assertTrue(dialogue.isVisible())
+            next(b for b in dialogue.findChildren(QPushButton)
+                 if b.text() == "Lancer le test").click()
+            return dialogue.result()
+        with mock.patch.object(self, "ouvrir", ouvrir):
+            return main.MainWindow.choisir_duree_memoire(self.fenetre)
+
+    def test_memoire_duree_au_choix(self):
+        def taper(texte, touche=None):
+            def geste(duree, cases):
+                cases[3].click()  # le nombre est prêt à être remplacé
+                QTest.keyClicks(duree, texte)
+                if touche:  # valide le nombre, sans fermer la fenêtre
+                    QTest.keyClick(duree, touche)
+            return geste
+
+        for geste, attendu in (
+                (lambda duree, cases: None, 5), (lambda duree, cases: cases[2].click(), 30),
+                (lambda duree, cases: cases[3].click(), 60),
+                (taper("90"), 90), (taper("90", Qt.Key_Return), 90), (taper("7", Qt.Key_Enter), 7),
+                (taper("720"), 720), (taper("999"), 99), (taper("0"), 60), (taper("abc"), 60),
+                # les boutons choisissent aussi cette durée
+                (lambda duree, cases: duree.boutons[1].click(), 65),
+                (lambda duree, cases: duree.boutons[0].click(), 55),
+                (lambda duree, cases: (duree.setValue(63), duree.boutons[0].click()), 60),
+                (lambda duree, cases: (duree.setValue(1), duree.boutons[1].click()), 5),
+                (lambda duree, cases: (duree.setValue(3), duree.boutons[0].click()), 1),
+                (lambda duree, cases: (duree.setValue(718), duree.boutons[1].click()), 720)):
+            self.assertEqual(self.choisir_la_duree(geste), attendu)
+
     def test_dns(self):
         # un serveur choisi, sinon « Appliquer » est grisé et l'essai ne prouve rien
         self.preparer = lambda dialogue: next(

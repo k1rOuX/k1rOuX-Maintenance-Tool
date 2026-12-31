@@ -619,8 +619,12 @@ class SuiviMesure:
 class SuiviMemoire(memoire.Suivi):
     """Pendant le test de la mémoire : la barre, l'essai en cours et le journal."""
 
-    def __init__(self, core):
+    def __init__(self, core, minutes=5):
         self.core, self.avancer = core, core.progress
+        # une ligne au journal toutes les cinq minutes ; plus rarement au-delà d'une heure,
+        # pour qu'il reste court
+        self.pas = next((pas for pas in (5, 10, 15, 30) if minutes <= 12 * pas), 60)
+        self.debut, self.point = time.monotonic(), self.pas
 
     def etape(self, cycle, essai, erreurs):
         self.core.suivi_memoire(cycle, essai, erreurs)
@@ -631,8 +635,14 @@ class SuiviMemoire(memoire.Suivi):
             langue, "mem_premiere", essai=t(langue, "mem_t_" + essai))))
 
     def cycle_fini(self, cycle, erreurs):  # les suivants se lisent sous le journal
+        langue, minutes = self.core.langue, int(time.monotonic() - self.debut) // 60
         if cycle == 1 and not erreurs:
-            self.core.log(t(self.core.langue, "mem_cycle_ok"))
+            self.core.log(t(langue, "mem_cycle_ok"))
+        elif minutes >= self.point:
+            self.core.log(t(langue, "mem_point_ko" if erreurs else "mem_point_ok", n=minutes,
+                            cycles=entier(langue, cycle), erreurs=entier(langue, erreurs)))
+        if minutes >= self.point:
+            self.point = (minutes // self.pas + 1) * self.pas
 
     def rendu(self, octets):
         self.core.log("🔵 " + t(self.core.langue, "mem_rendu", taille=self.core._taille(octets)))
@@ -900,7 +910,7 @@ class CoreMaintenance(Diagnostic):
         try:
             self.log(t(self.langue, "mem_debut", taille=self._taille(reservee), n=minutes))
             fixee = memoire.verrouiller(zones, self.arret) >= reservee
-            bilan = memoire.tester(zones, minutes * 60, SuiviMemoire(self), self.arret,
+            bilan = memoire.tester(zones, minutes * 60, SuiviMemoire(self, minutes), self.arret,
                                    memoire.a_rendre, memoire.a_reprendre)
         finally:
             memoire.liberer(zones)

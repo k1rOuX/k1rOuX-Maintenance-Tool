@@ -20,7 +20,7 @@ from datetime import datetime
 from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, QSize, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat
 from PyQt5.QtWidgets import (
-    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QSpinBox, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -276,6 +276,45 @@ class ChoixEtapes(QPushButton):
         super().leaveEvent(event)
 
 
+class Minutes(QSpinBox):
+    """Durée tapée, ou réglée avec les boutons − et +, faciles à toucher du doigt."""
+
+    def __init__(self, valeur, maximum):
+        super().__init__()
+        self.setRange(1, maximum)
+        self.setValue(valeur)
+        self.setLocale(QLocale.c())  # mêmes chiffres que dans le reste de l'application
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setButtonSymbols(QSpinBox.NoButtons)
+        self.setAlignment(Qt.AlignCenter)
+        self.boutons = [QPushButton(signe) for signe in "−+"]
+        for bouton, pas in zip(self.boutons, (self.stepDown, self.stepUp)):
+            bouton.setAutoDefault(False)  # la touche Entrée reste au bouton coloré
+            bouton.setAutoRepeat(True)
+            bouton.setFixedWidth(30)
+            bouton.setStyleSheet("padding:4px 0;")
+            bouton.clicked.connect(pas)
+
+    def stepBy(self, pas):
+        """De 5 en 5, en passant par les multiples de 5."""
+        avant = self.value()
+        self.setValue(((avant // 5 + pas) if pas > 0 else -(-avant // 5) + pas) * 5)
+
+    def keyPressEvent(self, evenement):
+        # Entrée valide le nombre, sans déclencher aussi le bouton coloré (« Annuler »)
+        if evenement.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.interpretText()
+            self.selectAll()
+        else:
+            super().keyPressEvent(evenement)
+
+    def wheelEvent(self, evenement):
+        if self.hasFocus():  # sinon la molette changerait la durée sans qu'on le voie
+            super().wheelEvent(evenement)
+        else:
+            evenement.ignore()
+
+
 class Pastille(QPushButton):
     """Case du tableau de bord : titre et état, cliquable pour (re)lancer l'analyse."""
 
@@ -355,6 +394,7 @@ VALIDITE = 3600  # secondes : au-delà, la maintenance relit les disques, erreur
 FERMABLES = LECTURES | {"space", "preview", "updates", "dnstool"}  # la fenêtre peut se fermer pendant
 LONGUES = {"dism", "sfc", "upgrade", "winsxs", "memory"}  # alerte de fin, comme tout ce qui dépasse 60 s
 MAINTENANCE = {"clean", "purge", "bin", "dns", "chkdsk", "dism", "sfc", "winsxs"}
+DUREE_MAX = 720  # minutes, pour le test de la mémoire : une nuit
 ARRET_IMMEDIAT = (["space"], ["preview"], ["memory"], ["perf"])  # sans attendre la fin
 CRITIQUES = {"dism", "sfc", "winsxs"}  # à ne jamais interrompre
 SANS_VEILLE = CRITIQUES | {"upgrade", "memory", "perf"}  # la mise en veille couperait l'opération
@@ -616,6 +656,10 @@ def appliquer_theme(theme):
         f"QPushButton#categorie:checked {{ background:{accent}; color:{perso.texte_sur(accent)};"
         f" border-color:{accent}; }}"
         f"QRadioButton:disabled, QLabel:disabled {{ color:{discret}; }}"
+        f"QSpinBox {{ background:{zone}; border:1px solid {bord}; border-radius:6px;"
+        f" padding:2px 8px; selection-background-color:{accent};"
+        f" selection-color:{perso.texte_sur(accent)}; }}"
+        f"QSpinBox:focus {{ border-color:{accent}; }}"
         f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
         f"QPushButton#groupe:hover {{ color:{texte}; }}"
@@ -1784,6 +1828,16 @@ class MainWindow(QMainWindow):
         for _, case in choix:
             disposition.addWidget(case)
         choix[0][1].setChecked(True)
+        libre, duree = QRadioButton(t(self.langue, "mem_duree_libre")), Minutes(60, DUREE_MAX)
+        ligne = QHBoxLayout()
+        moins, plus = duree.boutons
+        for element in (libre, moins, duree, plus, QLabel(t(self.langue, "mem_duree_unite", n=DUREE_MAX))):
+            ligne.addWidget(element)
+        ligne.addStretch()
+        disposition.addLayout(ligne)
+        libre.clicked.connect(lambda: (duree.setFocus(), duree.selectAll()))
+        duree.lineEdit().textEdited.connect(lambda: libre.setChecked(True))
+        duree.valueChanged.connect(lambda: libre.setChecked(True))
         boutons = QDialogButtonBox()
         boutons.addButton(t(self.langue, "mem_lancer"), QDialogButtonBox.AcceptRole)
         annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
@@ -1793,7 +1847,7 @@ class MainWindow(QMainWindow):
         annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
         if dialogue.exec_() != QDialog.Accepted:
             return None
-        return next(minutes for minutes, case in choix if case.isChecked())
+        return next((minutes for minutes, case in choix if case.isChecked()), duree.value())
 
     def choisir_dns(self):
         """Fenêtre de choix des DNS : {"id", "ipv6"}, ou None si annulé.

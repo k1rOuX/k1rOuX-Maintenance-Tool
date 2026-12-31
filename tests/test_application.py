@@ -2903,6 +2903,32 @@ class ResultatDuTestDeMemoire(unittest.TestCase):
         self.assertEqual(etapes[-1], (59, "bits", 0))
 
 
+    def points(self, duree, cycle=8, erreurs=0):
+        """Lignes du journal pendant un test de `duree` minutes, un cycle toutes les `cycle` s."""
+        lignes, horloge = [], [1000.0]
+        with mock.patch.object(core.time, "monotonic", lambda: horloge[0]):
+            suivi = core.SuiviMemoire(core.CoreMaintenance(log=lignes.append, langue="fr"), duree)
+            for n in range(1, duree * 60 // cycle + 1):
+                horloge[0] += cycle
+                if horloge[0] - 1000 < duree * 60:
+                    suivi.cycle_fini(n, erreurs)
+        return [ligne.replace("\u00a0", " ") for ligne in lignes]
+
+    def test_un_point_de_temps_en_temps(self):
+        self.assertEqual(len(self.points(5)), 1)  # seulement la fin du premier cycle
+        self.assertEqual(self.points(15)[1:], ["5 min : 38 cycles terminés, aucune erreur.",
+                                               "10 min : 75 cycles terminés, aucune erreur."])
+        self.assertEqual(len(self.points(30)), 1 + 5)
+        for duree in (45, 60, 61, 90, 120, 180, 181, 360, 361, 720):
+            self.assertLessEqual(len(self.points(duree)), 1 + 12, duree)
+            self.assertGreaterEqual(len(self.points(duree)), 1 + 6, duree)
+        # beaucoup de mémoire, cycles de 7 minutes : l'heure réelle, et jamais deux fois la même
+        self.assertEqual([l.split(" min")[0] for l in self.points(30, 420)[1:]],
+                         ["14", "21", "28"])
+        self.assertEqual(self.points(15, erreurs=3)[0],
+                         "5 min : 38 cycles terminés, 3 zone(s) en erreur.")
+
+
 class MiseEnLignes(unittest.TestCase):
     def test_une_phrase_par_ligne(self):
         self.assertEqual(core.par_phrases("Fini. Lancez 1.5 Go ; puis rien."),
