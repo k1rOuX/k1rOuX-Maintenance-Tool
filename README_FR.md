@@ -48,6 +48,8 @@ Le dernier `.exe` se trouve sur la [page des versions](../../releases/latest). S
 
 **Alerte SmartScreen :** le `.exe` n'est pas encore signé, Windows peut donc afficher « Windows a protégé votre ordinateur ». Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**. Ne le téléchargez que depuis ce dépôt.
 
+**Où le placer :** de préférence dans un dossier à lui, sous `C:\Program Files`. Les autres programmes ne peuvent pas l'y modifier sans droits administrateur.
+
 ## Prérequis
 
 - Windows 10 ou 11 (la couleur de la barre de titre nécessite Windows 11)
@@ -66,13 +68,13 @@ Pendant la maintenance, le bas de la fenêtre indique l'étape en cours, par exe
 
 | Étape | Rôle |
 |---|---|
-| Point de restauration | Crée un point de restauration et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |
-| Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont déjà été lus depuis l'ouverture |
+| Point de restauration | Crée un point de restauration, qui permet de ramener Windows à cet état mais ne sauvegarde pas vos documents, et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |
+| Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont été lus sans échec il y a moins d'une heure |
 | Erreurs récentes de Windows | Résume les erreurs importantes des 7 derniers jours, sans rien modifier ; sautée de la même façon |
 | Pilotes en problème | Liste les périphériques signalés en erreur ou désactivés, sans rien modifier ; sautée de la même façon |
 | Nettoyage temporaire | Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h |
-| Vider la corbeille | Suppression définitive, après confirmation |
-| Vider le cache DNS | `ipconfig /flushdns` |
+| Vider la corbeille | Suppression définitive, sur tous les disques, après une confirmation qui indique le nombre d'éléments et la taille |
+| Vider le cache DNS | Efface les adresses retenues (`ipconfig /flushdns`), utile si un site ne s'ouvre plus. Ne touche ni à l'historique ni aux mots de passe |
 | Vérifier le disque (CHKDSK) | Analyse `C:` sans redémarrage (`chkdsk C: /scan`) |
 | Vérifier l'image Windows (DISM) | Vérifie l'image Windows et ne la répare que si nécessaire |
 | Vérifier les fichiers système (SFC) | Vérifie les fichiers système |
@@ -89,11 +91,11 @@ DISM analyse d'abord l'image et ne lance la réparation (`RestoreHealth`) que si
 
 Quand une opération échoue, le journal l'explique en quelques lignes, avec un conseil. La réponse technique de Windows figure seulement dans le journal enregistré.
 
-Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au prochain redémarrage. Sauvegardez d'abord vos données. Les secteurs défectueux déjà connus de Windows sont signalés, quelle que soit sa langue ; si le bilan de CHKDSK n'est pas reconnu, « — » s'affiche.
+Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le disque au prochain redémarrage (`chkdsk /f /r`). Le PC est inutilisable pendant ce temps, parfois plusieurs heures. Sauvegardez d'abord vos données. Les secteurs défectueux déjà connus de Windows sont signalés, quelle que soit sa langue ; si le bilan de CHKDSK n'est pas reconnu, « — » s'affiche.
 
 ### Nettoyage du disque
 
-- **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer.
+- **Espace disque** : plus gros dossiers et fichiers de `C:`. Plusieurs lectures en parallèle sur SSD. Un bouton permet ensuite de choisir des fichiers à supprimer. Les fichiers présents seulement en ligne (OneDrive ou service semblable) ne prennent pas de place sur le disque : ils ne sont ni comptés ni proposés, et leur nombre est indiqué.
 - **Composants Windows** : supprime les anciennes versions de composants (WinSxS). L'option `/ResetBase`, décochée par défaut et soumise à confirmation, libère plus d'espace mais empêche de désinstaller les mises à jour déjà installées.
 
 ### Logiciels
@@ -105,19 +107,24 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 ### Réseau
 
 - **Diagnostic réseau** : test de la passerelle, d'Internet et du DNS, avec un résumé qui indique où se situe la panne (câble ou Wi-Fi, box, fournisseur d'accès, DNS) et signale une connexion instable. Chaque DNS configuré (IPv4 et IPv6) est interrogé ; s'ils sont tous muets alors que d'autres répondent, l'appli propose d'en changer : liste adaptée au pays, classée par type de protection et testée en direct, réglage d'origine enregistré et restaurable. S'il échoue, un bouton propose une réparation douce (cache DNS et adresse IP). Seulement si elle ne suffit pas, une réinitialisation de Winsock et TCP/IP est proposée, après confirmation et enregistrement de la configuration ; un redémarrage est nécessaire.
-- **Changer de DNS** : disponible même quand tout fonctionne. Vos serveurs actuels sont testés, puis vous choisissez dans la même liste que le diagnostic réseau ; le réglage d'origine est enregistré et restaurable.
+- **Changer de DNS** : disponible même quand tout fonctionne. Vos serveurs actuels sont testés, puis vous choisissez dans la même liste que le diagnostic réseau. Pour chaque service, l'appli affiche tout ce qu'il annonce bloquer (sites malveillants, faux sites, publicités…), ou qu'il ne bloque rien. Le réglage d'origine est enregistré et restaurable.
 
 ### Suppression de fichiers
 
 - Rien n'est coché au départ, et une confirmation est demandée.
 - La corbeille est proposée par défaut. Décochée, la suppression est **définitive**.
+- Si un fichier est trop gros pour la corbeille, Windows demande s'il faut le supprimer définitivement. Le journal indique ensuite ce qui s'est vraiment passé pour chaque fichier : corbeille, suppression définitive ou fichier conservé.
+- Supprimer un fichier synchronisé avec OneDrive ou un service semblable le supprime aussi en ligne et sur vos autres appareils. Un nuage signale ces fichiers dans la liste, et la confirmation demande de cocher une case avant de les supprimer. Le journal rappelle ensuite où les retrouver en cas d'erreur.
+- Sont reconnus : OneDrive, les services qui déclarent leur dossier à Windows, Dropbox et Google Drive. Un autre service qui utilise un dossier ordinaire peut ne pas l'être.
 - Les dossiers système ne sont pas proposés, y compris `Windows.old`, qui permet de revenir à la version précédente de Windows (Windows le supprime de lui-même, 10 jours après la mise à niveau). Un gros fichier peut néanmoins être un document ou les données d'un logiciel : ne cochez que ce que vous reconnaissez.
 
 ### Programmes au démarrage
 
-- Décochez un élément, puis cliquez sur **Appliquer**. Le changement se vérifie après redémarrage.
+- Décochez un élément, puis cliquez sur **Appliquer**. Rien n'est désinstallé : l'élément ne se lance plus avec Windows. Le changement se vérifie après redémarrage.
 - **Annuler mes changements** rétablit l'état d'origine.
-- **Détails** (ou double-clic) : description, éditeur, signature numérique, emplacement de la déclaration et fichier lancé. **Ouvrir le dossier** montre ce fichier sans l'exécuter ; **Rechercher sur le Web** envoie seulement le nom de l'élément et du fichier.
+- **Masquer les éléments Microsoft**, cochée à l'ouverture, ne cache que les programmes reconnus comme ceux de Microsoft à leur emplacement dans Windows ou à leur signature numérique. Dans le doute, l'élément reste affiché.
+- **Détails** (ou double-clic) : ce qu'est l'élément, quand il se lance, son logiciel, son éditeur et sa signature numérique, avec une phrase qui dit ce qu'elle prouve. Dessous, les détails techniques : droits, dernier lancement d'une tâche, emplacement de la déclaration, commande, fichier, version, taille, date et empreinte SHA-256 (calculée sur votre PC).
+- Dans cette fenêtre, **Ouvrir le dossier** montre le fichier sans l'exécuter ; **Rechercher sur le Web** envoie seulement le nom de l'élément et du fichier ; **Voir sur VirusTotal** ouvre l'avis des antivirus sur ce fichier, sans jamais l'envoyer : seule son empreinte est transmise. Un fichier inconnu de VirusTotal ne prouve rien, et une alerte isolée peut être une erreur.
 - Le signe ⚠️ indique un logiciel de sécurité ou un pilote probable. Un élément sans ce signe peut aussi être important.
 - La détection ne couvre pas tout (pilotes, extensions de l'Explorateur). L'outil Autoruns de Microsoft Sysinternals est plus complet.
 
@@ -125,15 +132,15 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 
 - **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Affiche la température, l'usure des SSD, les heures d'utilisation, le volume écrit, les démarrages, les arrêts brutaux et les secteurs défectueux (erreurs de support en NVMe). Une valeur non fournie est omise ou remplacée par « — » ; les boîtiers USB et les modes RAID les masquent souvent.
 - **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours. Les codes d'écran bleu courants sont nommés avec une piste probable, qui oriente sans prouver la cause ; en cas d'overclocking, revenez d'abord aux réglages d'origine. Les erreurs de disque sont détaillées disque par disque avec un conseil adapté ; celles d'un disque absent (clé USB retirée) sont signalées comme information, sauf secteur défectueux ou système de fichiers endommagé.
-- **Santé de la batterie** (PC portables seulement) : capacité actuelle comparée à la capacité d'origine et nombre de cycles de charge, d'après `powercfg /batteryreport`. En dessous de 80 %, la batterie est signalée usée ; sous 60 %, un remplacement est à envisager. Lecture seule.
+- **Santé de la batterie** (PC portables seulement) : capacité actuelle comparée à la capacité d'origine et nombre de cycles de charge, d'après `powercfg /batteryreport`. En dessous de 80 %, la batterie est signalée usée ; sous 60 %, un remplacement est à envisager. Ne modifie rien sur le PC.
 - **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
 - **Mesure des performances** : note le processeur, la mémoire et le disque système (sur 9,9, avec les débits mesurés) à l'aide de WinSAT, l'outil intégré à Windows. Compter 1 à 3 minutes ; un PC portable doit être sur secteur. La note graphique n'est pas affichée, Windows ne la mesurant plus.
-  - **Historique** : chaque mesure est gardée, et celles que Windows a conservées sont reprises. Quatre courbes montrent l'évolution du processeur, de la mémoire et du disque ; un clic en agrandit une, avec l'espace libre, la température et l'usure du disque au moment de la mesure. La liste complète s'enregistre dans un fichier CSV.
+  - **Historique** : chaque mesure est gardée, et celles que Windows a conservées sont reprises. Quatre courbes montrent l'évolution du processeur, de la mémoire et du disque ; un clic en agrandit une, avec l'espace libre, la température et l'usure du disque au moment de la mesure. Sur cette courbe agrandie, une case montre chaque mesure au lieu de la valeur médiane du jour, et **−** et **+** règlent la période affichée ; ces réglages n'apparaissent que s'il y a assez de mesures. La liste complète s'enregistre dans un fichier CSV.
   - **Comparaison** : la référence vient de vos trois premiers jours de mesure, et repart de zéro si le matériel change. Une baisse de plus de 20 % invite à refaire la mesure ; elle n'est signalée 🟠 que si la suivante la confirme.
   - **Pendant la mesure** : l'étape en cours et la température du disque système sont affichées. La mesure s'arrête à la demande, ou si ce disque atteint la limite critique qu'il indique lui-même.
-- **Test de la mémoire** : pendant 5, 15 ou 30 minutes au choix, enchaîne en boucle sur la mémoire libre des motifs fixes, des bits baladeurs, des données aléatoires, des copies de blocs et un essai de rétention, avec plusieurs cœurs. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire occupée par Windows et vos logiciels.
+- **Test de la mémoire** : pendant 5, 15 ou 30 minutes au choix, enchaîne en boucle cinq essais sur la mémoire libre, avec plusieurs cœurs : tout à 0 puis tout à 1, un seul bit différent à la fois, données aléatoires, copie de blocs et conservation des données. La mémoire est parcourue dans les deux sens, pour repérer aussi une case abîmée par l'écriture d'une voisine, et Windows est invité à la garder hors du disque pendant le test. L'essai en cours et les erreurs trouvées s'affichent sous le journal ; le bilan donne le résultat de chaque essai et la mémoire non testée. Une erreur signale un vrai problème ; son absence ne garantit rien pour la mémoire laissée à Windows et à vos logiciels. Après une erreur, deux boutons aident à la confirmer : le site de Memtest86+, un logiciel libre qui démarre sur une clé USB, et le Diagnostic de mémoire Windows.
 - **Redémarrage en attente** : signalé au lancement et avant DISM ou SFC.
-- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés. La maintenance ne vide que les fichiers temporaires. Seuls les deux dossiers temporaires habituels de Windows sont vidés (`%LOCALAPPDATA%\Temp` et `C:\Windows\Temp`). Si la variable `TEMP` désigne un autre emplacement, ou si l'un de ces dossiers est remplacé par une jonction, il n'est pas nettoyé et l'application le signale.
+- **Nettoyage** : mesure d'abord l'espace récupérable, puis vide seulement ce que vous cochez (fichiers temporaires, téléchargements de Windows Update, caches d'Edge, Chrome et Firefox). Rien n'est coché par défaut. Les navigateurs doivent être fermés : la fenêtre indique ceux qui sont encore ouverts. La maintenance ne vide que les fichiers temporaires. Seuls les deux dossiers temporaires habituels de Windows sont vidés (`%LOCALAPPDATA%\Temp` et `C:\Windows\Temp`). Si la variable `TEMP` désigne un autre emplacement, ou si l'un de ces dossiers est remplacé par une jonction, il n'est pas nettoyé et l'application le signale.
 - **Informations système** : version de Windows, matériel, mémoire, réseau et sécurité.
 
 ## Rapport, maintenance planifiée et aide
@@ -141,20 +148,21 @@ Si CHKDSK signale un problème, un bouton propose de planifier `chkdsk /f /r` au
 - **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session, et l'ouvre.
 - **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
 - **Fermer pendant une analyse** : la fenêtre peut se fermer pendant une simple lecture (disques, erreurs, réseau…), même si Windows ne répond plus. Pendant une opération qui modifie le PC, elle reste ouverte jusqu'à la fin.
-- **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, si le PC est allumé et votre session ouverte. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
+- **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, quand votre session est ouverte, même sur batterie. Si le PC est éteint à ce moment-là, elle se fait dès que possible ensuite. Si l'application est déjà ouverte, elle n'est pas faite. Dans ce cas, ou si un résultat est à regarder, Windows affiche une notification et le journal le rappelle à la prochaine ouverture. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
 - **À propos** (⚙️) : version, README et journal d'erreurs. **Effacer** supprime ce journal après confirmation ; **Ouvrir le dossier** montre son fichier.
 
 ## Confort
 
 - **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité. L'espace libre est lu immédiatement ; les trois autres restent grises tant que rien n'est vérifié. Un clic lance ou relance l'analyse.
-- **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture (lecture seule). Désactivable dans ⚙️.
+- **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture, sans rien modifier. Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 11 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
-- **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. L'icône n'apparaît dans la zone de notification que pendant 15 secondes ; un clic sur elle ou sur la notification ramène la fenêtre au premier plan.
+- **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. Un clic sur la notification ramène la fenêtre au premier plan. Aucune icône ne s'ajoute près de l'horloge, sauf si Windows n'affiche pas la notification sans elle : l'icône y reste alors 15 secondes au plus.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
-- **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours ; vider seulement le cache DNS ne la change pas) et redémarrage en attente.
+- **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours ; elle change après une maintenance menée à son terme ou une maintenance mensuelle, pas après une opération lancée seule) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.
-- **Journal** : bouton **Effacer** ; `Ctrl` + molette change la taille du texte. Les longs chemins de l'analyse du disque y sont abrégés ; le chemin entier s'affiche au survol et figure dans le texte copié et dans le journal enregistré.
+- **Journal** : bouton **Effacer** ; **A−** et **A+**, en bas du journal, ou `Ctrl` + molette changent la taille du texte, gardée pour la prochaine fois. Les longs chemins de l'analyse du disque y sont abrégés ; le chemin entier s'affiche au survol et figure dans le texte copié et dans le journal enregistré.
 - **Échelle de Windows** : toute la fenêtre suit le réglage de Windows (125 %, 150 %, 250 %…). Dans le nettoyage, les mises à jour et la suppression de fichiers, un appui sur le texte coche la ligne, à la souris comme au doigt.
+- **Écran tactile** : glissez le doigt pour faire défiler le journal, le panneau latéral, les listes et les textes. Rien n'est coché ni lancé tant que le doigt glisse. Pour sélectionner du texte, utilisez la souris ou le pavé tactile.
 - **Panneau latéral** : cinq groupes, *Nettoyage*, *Logiciels*, *Réseau*, *Diagnostic* et *Vérification et réparation*. Ils sont fermés à l'ouverture ; cliquez sur un titre pour l'ouvrir ou le refermer. Le bouton **Point de restauration** reste toujours visible sous *Lancer la maintenance*.
 - **Export / import des réglages** (⚙️) : thème et couleurs personnalisées, étapes cochées, notifications, analyse au démarrage, taille du texte du journal, logiciels exclus des mises à jour, dans un fichier `.json`. La langue, l'accord pour la recherche de nouvelles versions et l'historique ne sont pas transférés.
 - **Niveaux de gravité** : les problèmes détectés sont marqués 🔴 critique, 🟠 à surveiller ou 🔵 information, avec un conseil.
@@ -199,17 +207,29 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 
 Une valeur n'apparaît qu'une fois enregistrée.
 
+```
+HKEY_LOCAL_MACHINE\Software\k1rOuX\MaintenanceTool
+```
+
+| Sous-clé | Contenu |
+|---|---|
+| `Origine\` | État d'origine des programmes au démarrage et réglages DNS d'origine, pour chaque compte Windows |
+| `Sauvegardes\` | Empreintes qui vérifient les sauvegardes des entrées orphelines |
+
+**Ne supprimez pas ces deux sous-clés** si vous voulez pouvoir annuler ou restaurer. Un programme sans droits administrateur ne peut pas les modifier ; les autres comptes du PC peuvent les lire.
+
 ### Fichiers
 
 Dossier `%LOCALAPPDATA%\k1rOuX\` :
 
 | Fichier | Contenu |
 |---|---|
-| `demarrage_original.json` | État d'origine des programmes au démarrage modifiés. **Ne le supprimez pas** si vous voulez pouvoir annuler. |
-| `dns_precedent.json` | Vos réglages DNS d'origine. **Ne le supprimez pas** si vous voulez pouvoir les restaurer. |
-| `*_copie.json` | Copies de ces deux fichiers, utilisées si l'un d'eux est abîmé |
+| `historique_performances.json` | Historique des mesures de performances |
+| `demarrage_original.json`, `dns_precedent.json` | Réglages d'origine enregistrés par une version antérieure à la v1.44. La v1.44 les reprend à son premier lancement, puis ne lit plus ces fichiers. |
+| `*_copie.json` | Copies de ces trois fichiers, utilisées si l'un d'eux est abîmé |
 | `*_abime_*.json` | Fichiers trouvés abîmés, mis de côté au lieu d'être écrasés |
-| `network_*.txt` | Configuration réseau enregistrée avant une réinitialisation. Contient vos adresses IP et MAC. |
+| `network_*.txt` | Configuration réseau enregistrée avant une réinitialisation, facile à relire. Contient vos adresses IP et MAC. |
+| `network_*_netsh.txt` | La même configuration, dans un fichier que Windows peut relire. Pour la remettre : `netsh exec "chemin du fichier"` dans un Terminal administrateur. Contient vos adresses IP. |
 | `coche_*.png` | Images des cases cochées selon le thème, recréées par l'application |
 | `erreurs.log` | Erreurs de l'application ; au-delà de 500 Ko, les plus anciennes passent dans `erreurs.log.ancien` |
 | `maintenance_auto.log` | Résultat de la dernière maintenance planifiée |
@@ -219,9 +239,9 @@ Le journal n'est enregistré que si vous cliquez sur **Enregistrer le journal**,
 
 ### Réinitialisation
 
-Fermez l'application, puis supprimez la clé `MaintenanceTool` avec `regedit`. Les paramètres sont propres à chaque compte Windows.
+Fermez l'application, puis supprimez la clé `HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool` avec `regedit`. Les paramètres sont propres à chaque compte Windows.
 
-Les empreintes qui vérifient les sauvegardes du registre sont dans `HKEY_LOCAL_MACHINE\Software\k1rOuX\MaintenanceTool\Sauvegardes`. Ne les supprimez pas si vous voulez pouvoir restaurer.
+Ne supprimez pas la clé du même nom dans `HKEY_LOCAL_MACHINE` : elle sert à annuler et à restaurer (voir plus haut).
 
 ## Questions fréquentes
 
@@ -275,7 +295,8 @@ La maintenance s'interrompt et vous demande quoi faire : continuer sans point, o
 | `icones.py` | Icônes du panneau latéral |
 | `affichage.py` | Échelle de Windows, taille des fenêtres, listes à cocher, menus et journal |
 | `version_exe.py` | Informations de version du `.exe` |
-| `memoire.py` | Test rapide de la mémoire libre |
+| `notification.py` | Notifications de Windows, sans icône près de l'horloge |
+| `memoire.py` | Test de la mémoire libre |
 | `performances.py` | Mesure des performances (WinSAT) |
 | `historique.py` | Historique des mesures : enregistrement et comparaison |
 | `courbes.py` | Fenêtre de l'historique des performances |
@@ -283,8 +304,9 @@ La maintenance s'interrompt et vous demande quoi faire : continuer sans point, o
 | `smart.py` | Lecture directe de la santé des disques (NVMe, SMART) |
 | `diagnostic.py` | Diagnostic et nettoyage avec aperçu |
 | `erreurs.py` | Journal d'erreurs et explication des échecs |
-| `originaux.py` | Réglages d'origine (démarrage, DNS), enregistrés en double |
-| `systeme.py` | Chemins complets des programmes de Windows |
+| `originaux.py` | Réglages d'origine (démarrage, DNS), protégés dans le registre ; fichier de l'historique, en double |
+| `suppression.py` | Suppression sûre : un lien n'est jamais suivi |
+| `systeme.py` | Programmes et dossiers de Windows, désignés sans risque de détournement |
 | `suivi_maj.py` | Suivi des mises à jour de logiciels |
 | `barre_segmentee.py` | Barre d'avancement : une case par logiciel |
 | `tailles.py` | Poids des téléchargements |
@@ -299,9 +321,9 @@ Ce programme est un logiciel libre, distribué selon les termes de la licence pu
 
 ## Politique de signature du code
 
-**État :** la candidature auprès de SignPath Foundation n'est pas encore acceptée ; les versions actuelles ne sont **pas signées**.
+**État :** les versions actuelles ne sont **pas signées**. Une demande à SignPath Foundation est envisagée.
 
-Après acceptation : signature du code fournie gratuitement par [SignPath.io](https://about.signpath.io/), certificat délivré par [SignPath Foundation](https://signpath.org/).
+Si elle est acceptée : signature du code fournie gratuitement par [SignPath.io](https://about.signpath.io/), certificat délivré par [SignPath Foundation](https://signpath.org/).
 
 Rôles dans l'équipe :
 
@@ -310,4 +332,4 @@ Rôles dans l'équipe :
 
 ## Confidentialité
 
-Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau, *Changer de DNS* et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. Le test réseau contacte par ping votre box, Cloudflare et, si besoin, une seconde adresse publique, et envoie une question DNS de test (pour un site de Microsoft, puis pour `example.com` si le serveur ne répond pas) à vos serveurs DNS et à quelques serveurs publics (Cloudflare, Google, plus Yandex en Russie ou AliDNS en Chine) ; les autres services de la liste ne sont interrogés que si les vôtres ne répondent pas. *Changer de DNS* envoie cette même question à vos serveurs et à tous les services qu'il propose. Après un changement ou une restauration des DNS, les serveurs en place sont testés comme dans le test réseau. Si vos serveurs semblent muets, l'application demande aussi à Windows de chercher un nom tiré au hasard sous `microsoft.com`, qui ne contient aucune information sur vous ou votre PC. À l'ouverture de la fenêtre de choix des mises à jour, l'application demande aux serveurs des éditeurs la taille de chaque installateur, sans le télécharger. Dans *Programmes au démarrage*, le bouton *Rechercher sur le Web* des détails ouvre dans votre navigateur une recherche Google avec le nom de l'élément et celui de son fichier, jamais son emplacement. La réparation DISM, si elle est nécessaire, peut télécharger des fichiers depuis Windows Update. L'historique des performances (dates, vitesses, noms du processeur et du disque) reste sur votre PC, dans `%LOCALAPPDATA%\k1rOuX`, et s'efface depuis sa fenêtre. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.
+Ce programme ne transfère aucune information vers d'autres systèmes en réseau, sauf demande expresse de l'utilisateur ou de la personne qui l'installe ou l'exploite. Il ne contient aucune télémétrie. Le test réseau, *Changer de DNS* et la recherche de mises à jour de logiciels (`winget`) n'utilisent le réseau que lorsque vous les lancez. Le test réseau contacte par ping votre box, Cloudflare et, si besoin, une seconde adresse publique, et envoie une question DNS de test (pour un site de Microsoft, puis pour `example.com` si le serveur ne répond pas) à vos serveurs DNS et à quelques serveurs publics (Cloudflare, Google, plus Yandex en Russie ou AliDNS en Chine) ; les autres services de la liste ne sont interrogés que si les vôtres ne répondent pas. *Changer de DNS* envoie cette même question à vos serveurs et à tous les services qu'il propose. Après un changement ou une restauration des DNS, les serveurs en place sont testés comme dans le test réseau. Si vos serveurs semblent muets, l'application demande aussi à Windows de chercher un nom tiré au hasard sous `microsoft.com`, qui ne contient aucune information sur vous ou votre PC. À l'ouverture de la fenêtre de choix des mises à jour, l'application demande aux serveurs des éditeurs la taille de chaque installateur, sans le télécharger. Dans *Programmes au démarrage*, le bouton *Rechercher sur le Web* des détails ouvre dans votre navigateur une recherche Google avec le nom de l'élément et celui de son fichier, jamais son emplacement. Au même endroit, *Voir sur VirusTotal* ouvre la page de ce fichier sur `virustotal.com` avec son empreinte (SHA-256), un code calculé sur votre PC et affiché dans cette fenêtre. Rien n'est envoyé avant ce clic ; ni le fichier, ni son nom, ni son emplacement ne le sont. Pour vérifier une signature numérique, à l'ouverture de *Programmes au démarrage* ou de ses détails, Windows peut demander à l'autorité qui a délivré le certificat s'il est toujours valable, sans envoyer le fichier ni son nom. Après une erreur du *Test de la mémoire*, le bouton *Site de Memtest86+* ouvre `memtest.org` dans votre navigateur, une fois la question acceptée ; l'application n'y envoie et n'y télécharge rien. La réparation DISM, si elle est nécessaire, peut télécharger des fichiers depuis Windows Update. L'historique des performances (dates, vitesses, noms du processeur et du disque) reste sur votre PC, dans `%LOCALAPPDATA%\k1rOuX`, et s'efface depuis sa fenêtre. La recherche d'une nouvelle version de l'application ne contacte GitHub que si vous l'acceptez au premier lancement, l'activez dans ⚙️ ou cliquez sur le bouton dans *À propos* ; seule la version de l'application est envoyée, avec les informations propres à toute requête web (comme votre adresse IP). Rien n'est téléchargé ni installé automatiquement.

@@ -616,6 +616,28 @@ class SuiviMesure:
                           debut=degres(self.premiere), haut=degres(self.haute))]
 
 
+class SuiviMemoire(memoire.Suivi):
+    """Pendant le test de la mémoire : la barre, l'essai en cours et le journal."""
+
+    def __init__(self, core):
+        self.core, self.avancer = core, core.progress
+
+    def etape(self, cycle, essai, erreurs):
+        self.core.suivi_memoire(cycle, essai, erreurs)
+
+    def premiere_erreur(self, essai):
+        langue = self.core.langue
+        self.core.log(gravite.marque(gravite.CRITIQUE, t(
+            langue, "mem_premiere", essai=t(langue, "mem_t_" + essai))))
+
+    def cycle_fini(self, cycle, erreurs):  # les suivants se lisent sous le journal
+        if cycle == 1 and not erreurs:
+            self.core.log(t(self.core.langue, "mem_cycle_ok"))
+
+    def rendu(self, octets):
+        self.core.log("🔵 " + t(self.core.langue, "mem_rendu", taille=self.core._taille(octets)))
+
+
 class CoreMaintenance(Diagnostic):
     def __init__(self, log=print, progress=lambda valeur: None, langue="fr"):
         self.langue = langue
@@ -634,6 +656,8 @@ class CoreMaintenance(Diagnostic):
         self.selection = None   # identifiants cochés, None : tous
         self.arret = lambda: False  # arrêt demandé par l'interface
         self.suivi_mesure = lambda etape, rang, degres: None  # pendant la mesure des performances
+        self.suivi_memoire = lambda cycle, essai, erreurs: None  # pendant le test de la mémoire
+        self.erreur_memoire = None  # vrai ou faux après un test de la mémoire
         self.processus = set()  # commandes en cours
         self.abandonne = False  # fenêtre fermée pendant une lecture
         self.log = log
@@ -861,37 +885,91 @@ class CoreMaintenance(Diagnostic):
         return anciennes + [mesure]
 
     def memory_test(self):
-        """Test rapide de la mémoire libre. Ne modifie rien sur le PC."""
+        """Test de la mémoire libre. Ne modifie rien sur le PC."""
         totale, libre = memoire.physique()
         zones = memoire.reserver(memoire.taille_a_tester(libre))
         if not zones:
             self.partiel = True
             return False, t(self.langue, "mem_insuffisante")
-        testee = self._taille(sum(len(z) for z in zones))
+        reservee = sum(map(len, zones))
         minutes = self.selection or 5  # durée choisie dans la fenêtre de lancement
+        debut = time.monotonic()
         try:
-            self.log(t(self.langue, "mem_debut", taille=testee, n=minutes))
-            erreurs, echecs, cycles, complet = memoire.tester(
-                zones, minutes * 60, self.progress, self.arret, self._cycle_memoire)
+            self.log(t(self.langue, "mem_debut", taille=self._taille(reservee), n=minutes))
+            fixee = memoire.verrouiller(zones, self.arret) >= reservee
+            bilan = memoire.tester(zones, minutes * 60, SuiviMemoire(self), self.arret,
+                                   memoire.a_rendre)
         finally:
             memoire.liberer(zones)
-        if erreurs:
-            essais = ", ".join(t(self.langue, "mem_t_" + e)
-                               for e in memoire.TESTS if e in echecs)
-            return False, "\n".join([
-                gravite.marque(gravite.CRITIQUE, t(self.langue, "mem_erreurs",
-                                                   n=erreurs, essais=essais)),
-                "💡 " + par_phrases(t(self.langue, "mem_conseil"))])
-        if not complet:
+        self.erreur_memoire = bool(bilan.erreurs)
+        if not bilan.complet and not bilan.erreurs:
             self.partiel = self.annule = True
             return False, t(self.langue, "mem_arrete")
-        return True, "\n".join([
-            t(self.langue, "mem_ok", taille=testee, totale=self._taille(totale), cycles=cycles),
-            par_phrases(t(self.langue, "mem_limite"))])
+        materiel = self._erreurs_materielles(time.monotonic() - debut) if bilan.complet else 0
+        alertes = [gravite.marque(gravite.SURVEILLER, t(self.langue, "mem_whea", n=materiel))
+                   ] if materiel else []
+        if bilan.erreurs:
+            titre = [gravite.marque(gravite.CRITIQUE, t(
+                self.langue, "mem_erreurs", n=entier(self.langue, bilan.erreurs),
+                total=entier(self.langue, bilan.blocs)))]
+            suite = ["💡 " + par_phrases(t(self.langue, "mem_conseil")), "",
+                     "▸ " + t(self.langue, "mem_confirmer"),
+                     *("• " + t(self.langue, cle)
+                       for cle in ("mem_notre", "mem_autre", "mem_microsoft"))]
+        else:
+            self.partiel = bool(materiel)
+            titre = [t(self.langue, "mem_aucune")]
+            suite = ["💡 " + t(self.langue, "mem_limite")]
+        if not fixee:
+            suite.insert(0, "🔵 " + t(self.langue, "mem_non_fixee"))
+        return not (bilan.erreurs or materiel), "\n".join(
+            [*titre, *alertes, *self._bilan_memoire(bilan, totale), *suite])
 
-    def _cycle_memoire(self, cycle, erreurs):
-        self.log(t(self.langue, "mem_cycle_ko" if erreurs else "mem_cycle_ok",
-                   n=cycle, e=erreurs))
+    def _bilan_memoire(self, bilan, totale):
+        """Ce qui a été testé, et le résultat de chaque essai."""
+        testee = bilan.blocs * memoire.MIO
+        relus = (f"{entier(self.langue, round(bilan.relus / memoire.GIO))} "
+                 f"{'Go' if self.langue == 'fr' else 'GB'}")
+        valeurs = [("mem_testee", t(self.langue, "mem_sur", taille=self._taille(testee),
+                                    totale=self._taille(totale))),
+                   ("mem_cycles", entier(self.langue, bilan.cycles)),
+                   ("mem_relus", lisible(self.langue, relus))]
+        if bilan.erreurs:
+            valeurs.append(("mem_repete", t(self.langue, "mem_repete_oui" if bilan.repete
+                                            else "mem_repete_non")))
+        lignes = ["▸ " + t(self.langue, "mem_bilan")]
+        lignes += [f"{t(self.langue, cle):<18}: {valeur}" for cle, valeur in valeurs]
+        lignes.append("▸ " + t(self.langue, "mem_essais"))
+        for essai in memoire.TESTS:
+            nom = t(self.langue, "mem_t_" + essai)
+            nom = nom[0].upper() + nom[1:]
+            touches = len(bilan.essais.get(essai, ()))
+            if touches:
+                lignes.append("❌ " + t(self.langue, "mem_essai_ko", nom=nom,
+                                       n=entier(self.langue, touches)))
+            elif bilan.cycles:  # arrêté pendant le premier cycle : tous n'ont pas été faits
+                lignes.append("✅ " + nom)
+        if totale > testee:
+            lignes.append(t(self.langue, "mem_non_testee", taille=self._taille(totale - testee)))
+        return lignes
+
+    def _erreurs_materielles(self, secondes):
+        """Erreurs notées par Windows (WHEA) pendant le test ; 0 aussi si elles sont illisibles."""
+        script = """try { $n = @(Get-WinEvent -FilterHashtable @{LogName='System'
+ProviderName='Microsoft-Windows-WHEA-Logger'; Level=1,2,3
+StartTime=(Get-Date).AddSeconds(-DUREE)} -ErrorAction Stop).Count
+} catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $_; exit 1 }; $n = 0 }
+'whea|{0}' -f $n""".replace("DUREE", str(int(secondes) + 1))
+        try:
+            code, sortie = self._powershell(script)
+        except (OSError, SansReponse) as e:
+            noter(f"Erreurs matérielles pendant le test de la mémoire : {e!r}")
+            return 0
+        lu = re.search(r"^whea\|(\d+)\s*$", sortie, re.M)
+        if code or not lu:
+            noter(f"Erreurs matérielles pendant le test de la mémoire (code {code}) : {sortie[:500]}")
+            return 0
+        return int(lu[1])
 
     def _brut(self, commande):
         """Sortie complète et intacte d'une commande (octets), pour une sauvegarde."""

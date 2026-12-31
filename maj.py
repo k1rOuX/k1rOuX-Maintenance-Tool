@@ -15,6 +15,7 @@ from version import VERSION
 DEPOT = "k1rOuX/k1rOuX-Maintenance-Tool"
 PAGE = f"https://github.com/{DEPOT}"
 PAGE_TELECHARGEMENT = f"{PAGE}/releases/latest"
+PAGE_MEMTEST = "https://www.memtest.org/"
 API = f"https://api.github.com/repos/{DEPOT}/releases/latest"
 
 

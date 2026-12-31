@@ -51,6 +51,7 @@ from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
 from notification import Notification
+from memoire import TESTS
 from performances import PARTS
 from version import VERSION
 from langues import ARABE, entier, ligne_arabe, lisible, nombre, t
@@ -707,6 +708,7 @@ class Worker(QThread):
     maj_etat = pyqtSignal(object)
     sans_point = pyqtSignal(list)
     suivi_mesure = pyqtSignal(str, int, object)
+    suivi_memoire = pyqtSignal(int, str, int)
 
     def __init__(self, cles, langue, selection=None):
         super().__init__()
@@ -723,6 +725,7 @@ class Worker(QThread):
         self.activer_protection = False
         self.fichiers = None
         self.categories = None
+        self.erreur_memoire = None  # vrai ou faux après un test de la mémoire
         self.continuer, self.repondu = False, threading.Event()
         self.abandon = False  # arrêt choisi faute de point de restauration
         self.cores = []  # pour arrêter leurs commandes si la fenêtre se ferme
@@ -840,6 +843,7 @@ class Worker(QThread):
         core.activer_protection = self.activer_protection
         core.suivi = self.maj_etat.emit
         core.suivi_mesure = self.suivi_mesure.emit
+        core.suivi_memoire = self.suivi_memoire.emit
         for rang, cle in enumerate(self.cles, 1):
             if self.isInterruptionRequested():
                 break
@@ -861,6 +865,7 @@ class Worker(QThread):
             if core.categories is not None:
                 self.categories = core.categories
             self.erreurs = core.erreurs_disque
+            self.erreur_memoire = core.erreur_memoire
             if core.reseau is not None:
                 self.reseau = core.reseau
                 self.dns = core.dns
@@ -1061,6 +1066,18 @@ class MainWindow(QMainWindow):
         self.bouton_reseau.clicked.connect(lambda: self.lancer([self.suite_reseau]))
         self.bouton_reseau.hide()
         principal.addWidget(self.bouton_reseau)
+        # deux façons de confirmer une erreur de mémoire, côte à côte
+        self.confirmer_memoire = QWidget()
+        cote_a_cote = QHBoxLayout(self.confirmer_memoire)
+        cote_a_cote.setContentsMargins(0, 0, 0, 0)
+        self.site_memtest, self.diagnostic_memoire = QPushButton(), QPushButton()
+        self.site_memtest.setObjectName("principal")
+        self.site_memtest.clicked.connect(self.ouvrir_memtest)
+        self.diagnostic_memoire.clicked.connect(self.ouvrir_diagnostic_memoire)
+        for bouton in (self.site_memtest, self.diagnostic_memoire):
+            cote_a_cote.addWidget(bouton, 1)
+        self.confirmer_memoire.hide()
+        principal.addWidget(self.confirmer_memoire)
         self.dns = None  # propositions du dernier diagnostic
         self.restaurer_dns = QPushButton()
         self.restaurer_dns.clicked.connect(lambda: self.lancer(["dnsrestore"]))
@@ -1349,6 +1366,8 @@ class MainWindow(QMainWindow):
         self.titre_journal.setText(t(self.langue, "journal").upper())
         self.reparer.setText(t(self.langue, "op_repair"))
         self.restaurer_dns.setText(t(self.langue, "op_dnsrestore"))
+        self.site_memtest.setText(t(self.langue, "mem_site"))
+        self.diagnostic_memoire.setText(t(self.langue, "mem_windows"))
         if self.suite_reseau:
             self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
         self.maj.setText(t(self.langue, "op_upgrade"))
@@ -1699,6 +1718,7 @@ class MainWindow(QMainWindow):
         self.worker.pastille.connect(self.noter_etat)
         self.worker.detail.connect(self.noter_resultat)
         self.annuler.setText(t(self.langue, "perf_arreter" if cles == ["perf"]
+                               else "mem_arreter" if cles == ["memory"]
                                else "annuler_analyse" if cles in ARRET_IMMEDIAT else "arret"))
         self.worker.critique.connect(self.proteger)
         self.worker.rapport.connect(self.rapports.append)
@@ -1707,6 +1727,7 @@ class MainWindow(QMainWindow):
         self.worker.maj_etat.connect(self.suivre_maj)
         self.worker.sans_point.connect(self.demander_sans_point)
         self.worker.suivi_mesure.connect(self.suivre_mesure)
+        self.worker.suivi_memoire.connect(self.suivre_memoire)
         self.etat_maj, self.mesure = None, ()
         self.segments.hide()
         self.barre.show()
@@ -1758,7 +1779,7 @@ class MainWindow(QMainWindow):
             avis = QLabel(texte)
             avis.setWordWrap(True)
             disposition.addWidget(avis)
-        choix = [(minutes, QRadioButton(t(self.langue, "mem_minutes", n=minutes)))
+        choix = [(minutes, QRadioButton(t(self.langue, f"mem_duree_{minutes}", n=minutes)))
                  for minutes in (5, 15, 30)]
         for _, case in choix:
             disposition.addWidget(case)
@@ -2193,6 +2214,37 @@ class MainWindow(QMainWindow):
                 self.langue, f"{degres}\u00a0°C")))
         self.actualiser_statut()
 
+    def suivre_memoire(self, cycle, essai, erreurs):
+        """Cycle, essai en cours et zones en erreur, à droite de la durée."""
+        self.mesure = [
+            t(self.langue, "mem_cycle", n=cycle),
+            t(self.langue, "perf_etape", n=TESTS.index(essai) + 1, total=len(TESTS),
+              nom=t(self.langue, "mem_t_" + essai)),
+            t(self.langue, "mem_zones", n=entier(self.langue, erreurs)) if erreurs
+            else t(self.langue, "mem_aucune")]
+        self.actualiser_statut()
+
+    def ouvrir_memtest(self):
+        # en arabe, une marque invisible aligne aussi à droite une ligne en lettres latines
+        puce = "\u200f•  " if self.langue == "ar" else "•  "
+        if oui_non(self, self.windowTitle(), t(self.langue, "confirmer_memtest"), self.langue,
+                   detail=t(self.langue, "avis_memtest_rien") + "\n\n" + "\n".join(
+                       puce + t(self.langue, "avis_memtest_" + cle)
+                       for cle in ("cle", "secure", "bitlocker")),
+                   oui="mem_ouvrir_site", non="annuler"):
+            maj.ouvrir(maj.PAGE_MEMTEST)
+
+    def ouvrir_diagnostic_memoire(self):
+        """L'outil de Windows demande lui-même quand redémarrer."""
+        if not oui_non(self, self.windowTitle(), t(self.langue, "confirmer_mdsched"), self.langue,
+                       detail=t(self.langue, "avis_mdsched"), oui="mem_ouvrir", non="annuler"):
+            return
+        try:
+            subprocess.Popen([systeme.outil("mdsched")])
+        except OSError as e:
+            erreurs.noter(f"Diagnostic de mémoire Windows : {e!r}")
+            self.ajouter_log("⚠️ " + t(self.langue, "mem_windows_non"))
+
     def ouvrir_historique(self):
         """« Nouvelle mesure » ferme la fenêtre : le résultat s'affiche dans le journal."""
         if FenetreHistorique(self, self.langue, couleurs_fenetre()).exec_() == QDialog.Accepted:
@@ -2275,6 +2327,7 @@ class MainWindow(QMainWindow):
             self.taches.setVisible(not libre)
         self.reparer.setEnabled(libre)
         self.bouton_reseau.setEnabled(libre)
+        self.confirmer_memoire.setEnabled(libre)
         self.restaurer_dns.setEnabled(libre)
         self.maj.setEnabled(libre)
         self.nettoyer.setEnabled(libre)
@@ -2333,6 +2386,8 @@ class MainWindow(QMainWindow):
             if self.suite_reseau:
                 self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
             self.bouton_reseau.setVisible(bool(self.suite_reseau))
+        if self.worker.erreur_memoire is not None:
+            self.confirmer_memoire.setVisible(self.worker.erreur_memoire)
         if self.worker.maj is not None:
             self.maj.setVisible(self.worker.maj)
             self.paquets, self.a_cibler = self.worker.paquets, self.worker.a_cibler

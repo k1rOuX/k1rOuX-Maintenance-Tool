@@ -1,5 +1,6 @@
 """Tests sans interface : python -m unittest discover -s tests"""
 import ast
+import collections
 import contextlib
 import ctypes
 import functools
@@ -2571,8 +2572,8 @@ class CartesDeconnectees(unittest.TestCase):
 
 
 class TestMemoire(unittest.TestCase):
-    def zones(self):
-        return memoire.reserver(4 * memoire.MIO, morceau=2 * memoire.MIO)
+    def zones(self, taille=4):
+        return memoire.reserver(taille * memoire.MIO, morceau=2 * memoire.MIO)
 
     def essayer(self, **options):
         zones = self.zones()
@@ -2581,56 +2582,229 @@ class TestMemoire(unittest.TestCase):
         finally:
             memoire.liberer(zones)  # aucune vue ne doit retenir la mémoire
 
+    def suivi(self):
+        """Note tout ce que le test raconte."""
+        suivi, vus = memoire.Suivi(), []
+        for nom in ("avancer", "etape", "premiere_erreur", "cycle_fini", "rendu"):
+            setattr(suivi, nom, lambda *valeurs, nom=nom: vus.append((nom, *valeurs)))
+        return suivi, vus
+
     def test_taille_prudente(self):
-        gio = 1024 * memoire.MIO
-        self.assertEqual(memoire.taille_a_tester(10 * gio), 8 * gio)
-        self.assertEqual(memoire.taille_a_tester(3 * gio), 2 * gio)
-        self.assertEqual(memoire.taille_a_tester(gio), 0)
+        gio = memoire.GIO
+        for libre, attendue in ((3 * gio, 2 * gio), (8 * gio, 6.4 * gio), (26 * gio, 24 * gio),
+                                (60 * gio, 58 * gio), (gio, 0)):
+            self.assertEqual(memoire.taille_a_tester(libre), int(attendue) // memoire.MIO
+                             * memoire.MIO)
 
     def test_memoire_saine(self):
-        avancement, cycles = [], []
-        resultat = self.essayer(avancer=avancement.append,
-                                cycle_fini=lambda *c: cycles.append(c))
-        self.assertEqual(resultat, (0, set(), 1, True))
-        self.assertEqual((avancement[-1], cycles), (100, [(1, 0)]))
+        suivi, vus = self.suivi()
+        bilan = self.essayer(suivi=suivi)
+        self.assertEqual((bilan.erreurs, bilan.essais, bilan.cycles, bilan.complet, bilan.blocs),
+                         (0, {}, 1, True, 4))
+        # par bloc : trois relectures par inversion, la copie (une moitié, deux fois), la rétention
+        self.assertEqual(bilan.relus, (3 * (2 + memoire.HASARDS) + 1 + 2) * 4 * memoire.MIO)
+        self.assertEqual(vus[-1], ("avancer", 100))
+        etapes = [v[2] for v in vus if v[0] == "etape"]
+        self.assertEqual(list(dict.fromkeys(etapes)), list(memoire.TESTS))
 
     def test_chaque_essai_detecte_un_octet_modifie(self):
         for cible in memoire.TESTS:
+            suivi, vus = self.suivi()
+
             def abimer(blocs, essai):
                 if essai == cible:
                     ctypes.c_ubyte.from_address(blocs[1] + 10).value ^= 0xFF
 
-            erreurs, echecs, _, _ = self.essayer(apres_ecriture=abimer)
-            self.assertGreater(erreurs, 0, cible)
-            self.assertEqual(echecs, {cible})
+            bilan = self.essayer(apres_ecriture=abimer, suivi=suivi)
+            self.assertEqual(set(bilan.essais), {cible})
+            self.assertEqual([v for v in vus if v[0] == "premiere_erreur"],
+                             [("premiere_erreur", cible)])  # dite une seule fois
+            self.assertEqual([v[3] for v in vus if v[0] == "etape"][-1], bilan.erreurs)
+
+    def test_erreur_isolee_ou_repetee(self):
+        def abimer(blocs, essai):
+            if essai == "bits" or toujours:
+                ctypes.c_ubyte.from_address(blocs[0]).value ^= 1
+
+        for toujours in (False, True):
+            bilan = self.essayer(apres_ecriture=abimer)
+            self.assertGreaterEqual(bilan.erreurs, 1)
+            self.assertEqual(bilan.repete, toujours)
+
+    def test_case_abimee_par_une_voisine_avant_ou_apres_elle(self):
+        """Écrire toujours dans le même sens réécrit la case abîmée avant de la relire : la
+        moitié de ces défauts passait inaperçue jusqu'à la v1.43."""
+        vrai = ctypes.memmove
+        loin, milieu = 3 * memoire.MIO, memoire.MIO // 2
+        for victime, voisine, sens in ((100, loin, 0), (100, loin, 1), (loin, 100, 0),
+                                       (loin, 100, 1), (5, milieu, 1), (milieu, 5, 0)):
+            with self.subTest(victime=victime, voisine=voisine, sens=sens):
+                zones = memoire.reserver(4 * memoire.MIO)
+                vue = (ctypes.c_ubyte * len(zones[0])).from_buffer(zones[0])
+                base = ctypes.addressof(vue)
+
+                def copier(cible, source, n):
+                    debut = cible - base
+                    avant = vue[voisine] & 1
+                    vrai(cible, source, n)
+                    if debut <= voisine < debut + n and avant != vue[voisine] & 1 == sens \
+                            and not (debut <= victime < debut + n and victime > voisine):
+                        vue[victime] ^= 1
+
+                with mock.patch.object(memoire.ctypes, "memmove", copier), \
+                        mock.patch.object(memoire.os, "cpu_count", return_value=1):
+                    bilan = memoire.tester(zones, attente=0)
+                del vue, copier
+                memoire.liberer(zones)
+                self.assertIn("fixes", bilan.essais)
 
     def test_cycles_repetes_jusqu_a_la_duree(self):
-        erreurs, _, cycles, complet = self.essayer(duree=0.5)
-        self.assertEqual((erreurs, complet), (0, True))
-        self.assertGreater(cycles, 1)
+        suivi, vus = self.suivi()
+        bilan = self.essayer(duree=0.5, suivi=suivi)
+        self.assertEqual((bilan.erreurs, bilan.complet), (0, True))
+        self.assertGreater(bilan.cycles, 1)
+        self.assertIn(("cycle_fini", 1, 0), vus)
 
     def test_arret_demande(self):
-        self.assertEqual(self.essayer(arret=lambda: True), (0, set(), 0, False))
+        bilan = self.essayer(arret=lambda: True)
+        self.assertEqual((bilan.erreurs, bilan.cycles, bilan.complet), (0, 0, False))
 
     def test_arret_pendant_la_retention(self):
         demande = []
-        resultat = self.essayer(attente=30, arret=lambda: bool(demande),
-                                apres_ecriture=lambda _, essai: essai == "retention"
-                                and demande.append(1))
-        self.assertFalse(resultat[3])
+        bilan = self.essayer(attente=30, arret=lambda: bool(demande),
+                             apres_ecriture=lambda _, essai: essai == "retention"
+                             and demande.append(1))
+        self.assertFalse(bilan.complet)
 
-    def test_duree_choisie_et_messages(self):
-        coeur = core.CoreMaintenance(log=lambda _: None, langue="fr")
+    def test_memoire_rendue_quand_le_pc_en_manque(self):
+        zones, (suivi, vus) = self.zones(8), self.suivi()
+        demandes = iter([3 * memoire.MIO, 0, 100 * memoire.MIO])
+        try:
+            bilan = memoire.tester(zones, suivi=suivi, attente=0,
+                                   manque=lambda: next(demandes, 0))
+            self.assertEqual(len(zones), 1)  # la dernière zone est toujours gardée
+        finally:
+            memoire.liberer(zones)
+        self.assertEqual((bilan.blocs, bilan.erreurs, bilan.complet), (2, 0, True))
+        self.assertEqual([v[1] // memoire.MIO for v in vus if v[0] == "rendu"], [4, 2])
+
+    def test_combien_rendre(self):
+        for libre, attendu in ((3 * memoire.GIO, 0), (200 * memoire.MIO, 824 * memoire.MIO)):
+            with mock.patch.object(memoire, "physique", return_value=(8 * memoire.GIO, libre)):
+                self.assertEqual(memoire.a_rendre(), attendu)
+        with mock.patch.object(memoire, "physique", return_value=(0, 0)):  # inconnu
+            self.assertEqual(memoire.a_rendre(), 0)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows seulement")
+    def test_verrou_pose_puis_retire(self):
+        verrou = memoire._verrou
+
+        def limites():
+            bas, haut = ctypes.c_size_t(), ctypes.c_size_t()
+            verrou.k32.GetProcessWorkingSetSize(verrou.moi, ctypes.byref(bas), ctypes.byref(haut))
+            return bas.value, haut.value
+
+        avant, zones = limites(), self.zones(16)
+        try:
+            self.assertEqual(memoire.verrouiller(zones), 16 * memoire.MIO)
+            self.assertTrue(memoire.tester(zones, attente=0).complet)
+        finally:
+            memoire.liberer(zones)
+        for apres, initiale in zip(limites(), avant):  # à quelques pages près
+            self.assertLess(abs(apres - initiale), memoire.MIO)
+
+
+class ResultatDuTestDeMemoire(unittest.TestCase):
+    """Le journal, à partir d'un bilan donné."""
+
+    def lancer(self, bilan, whea="whea|0", fixee=True, langue="fr"):
+        coeur = core.CoreMaintenance(log=lambda _: None, langue=langue)
         coeur.selection = 15
-        for retour, attendu in (((0, set(), 3, True), True),
-                                ((2, {"copie"}, 1, True), False)):
-            with mock.patch.object(memoire, "physique", return_value=(8 << 30, 4 << 30)), \
-                    mock.patch.object(memoire, "reserver", return_value=[bytearray(8)]), \
-                    mock.patch.object(memoire, "liberer"), \
-                    mock.patch.object(memoire, "tester", return_value=retour) as essai:
-                succes, texte = coeur.memory_test()
-            self.assertEqual((succes, essai.call_args[0][1]), (attendu, 900))
-        self.assertIn("copie de blocs", texte)
+        coeur._executer = mock.Mock(return_value=(0, whea))
+        zones = [bytearray(1024)]
+        with mock.patch.object(memoire, "physique", return_value=(8 << 30, 4 << 30)), \
+                mock.patch.object(memoire, "reserver", return_value=zones), \
+                mock.patch.object(memoire, "verrouiller", return_value=1024 * fixee), \
+                mock.patch.object(memoire, "liberer"), \
+                mock.patch.object(memoire, "tester", return_value=bilan) as essai:
+            succes, texte = coeur.memory_test()
+        self.assertEqual(essai.call_args[0][1], 900)  # la durée choisie
+        return coeur, succes, texte
+
+    def bilan(self, fois=0, **options):
+        fautes = {"fautes": collections.Counter({1: fois, 2: 1}),
+                  "essais": {"hasard": {1, 2}, "copie": {1}}} if fois else {}
+        return memoire.Bilan(**{"blocs": 3072, "cycles": 3, "complet": True, "relus": 90 << 30,
+                                **fautes, **options})
+
+    def test_sans_erreur(self):
+        coeur, succes, texte = self.lancer(self.bilan())
+        self.assertEqual((succes, coeur.partiel, coeur.erreur_memoire), (True, False, False))
+        lignes = texte.replace("\u00a0", " ").split("\n")
+        self.assertEqual(lignes[0], "Aucune erreur trouvée")
+        self.assertIn("Mémoire testée    : 3,00 Go sur 8,00 Go installés", lignes)
+        self.assertIn("Données vérifiées : 90 Go", lignes)
+        self.assertEqual(sum(l.startswith("✅") for l in lignes), len(memoire.TESTS))
+        self.assertIn("Non testés : 5,00 Go, laissés à Windows et à vos logiciels.", lignes)
+        self.assertNotIn("Memtest86+", texte)
+
+    def test_erreurs(self):
+        for fois, attendu in ((1, "une seule fois"), (4, "au même endroit")):
+            coeur, succes, texte = self.lancer(self.bilan(fois))
+            self.assertEqual((succes, coeur.erreur_memoire), (False, True))
+            lignes = texte.replace("\u00a0", " ").split("\n")
+            self.assertEqual(lignes[0], "🔴 Erreurs de mémoire dans 2 zone(s) de 1 Mo sur 3 072")
+            self.assertIn("❌ Données aléatoires : 2 zone(s) en erreur", lignes)
+            self.assertIn("❌ Copie de blocs : 1 zone(s) en erreur", lignes)
+            self.assertIn("✅ Tout à 0, puis tout à 1", lignes)
+            self.assertIn(attendu, texte)
+            titre = lignes.index("▸ Pour confirmer l'erreur")
+            self.assertEqual(lignes[titre - 1], "")  # une ligne vide avant, pour bien la voir
+            self.assertEqual([l[:2] for l in lignes[titre + 1:]], ["• "] * 3)
+
+    def test_arrete(self):
+        coeur, succes, texte = self.lancer(self.bilan(cycles=0, complet=False))
+        self.assertEqual((succes, coeur.partiel, coeur.annule), (False, True, True))
+        self.assertIn("arrêté", texte)
+        # une erreur déjà trouvée est toujours dite ; un essai pas fait n'est pas dit réussi
+        coeur, succes, texte = self.lancer(self.bilan(1, cycles=0, complet=False))
+        self.assertFalse(coeur.annule)
+        self.assertNotIn("✅", texte)
+        self.assertEqual(texte.count("❌"), 2)
+
+    def test_erreurs_materielles_de_windows(self):
+        coeur, succes, texte = self.lancer(self.bilan(), whea="whea|3")
+        self.assertEqual((succes, coeur.partiel, coeur.erreur_memoire), (False, True, False))
+        self.assertIn("🟠 Windows a noté 3", texte)
+        with mock.patch.object(core, "noter") as noter:
+            _, succes, texte = self.lancer(self.bilan(), whea="accès refusé")
+        self.assertTrue(succes)
+        noter.assert_called_once()
+
+    def test_memoire_mal_reservee(self):
+        self.assertIn("🔵 Windows n'a pas permis", self.lancer(self.bilan(), fixee=False)[2])
+        self.assertNotIn("🔵", self.lancer(self.bilan())[2])
+
+    def test_toutes_les_langues(self):
+        for langue in ("fr", "en", *langues.AUTRES):
+            for bilan in (self.bilan(), self.bilan(2)):
+                texte = self.lancer(bilan, langue=langue)[2]
+                self.assertEqual(texte.count("▸"), 3 if bilan.erreurs else 2, langue)
+
+    def test_journal_pendant_le_test(self):
+        lignes, etapes = [], []
+        coeur = core.CoreMaintenance(log=lignes.append, langue="fr")
+        coeur.suivi_memoire = lambda *valeurs: etapes.append(valeurs)
+        suivi = core.SuiviMemoire(coeur)
+        for cycle in range(1, 60):
+            suivi.etape(cycle, "bits", 0)
+            suivi.cycle_fini(cycle, 0)
+        self.assertEqual(len(lignes), 1)  # pas une ligne par cycle
+        suivi.premiere_erreur("hasard")
+        suivi.rendu(256 << 20)
+        self.assertTrue(lignes[1].startswith("🔴 Première erreur trouvée (essai\u00a0: données"))
+        self.assertIn("256", lignes[2])
+        self.assertEqual(etapes[-1], (59, "bits", 0))
 
 
 class MiseEnLignes(unittest.TestCase):

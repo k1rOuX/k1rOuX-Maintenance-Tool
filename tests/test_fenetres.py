@@ -401,7 +401,7 @@ class ToucheEntree(unittest.TestCase):
 class Coeur:
     """Remplace CoreMaintenance : note les étapes lancées, sans toucher au PC."""
     partiel, annule, etat, rapport = False, False, None, ""
-    categories = erreurs_disque = reseau = dns = dns_restaurable = None
+    categories = erreurs_disque = reseau = dns = dns_restaurable = erreur_memoire = None
     maj_disponibles = gros_fichiers = None
     paquets, a_cibler = [], set()
 
@@ -1665,6 +1665,77 @@ class DateDeMaintenance(unittest.TestCase):
             self.assertEqual("maintenance" in reglages, faite)
 
 
+class TestDeMemoireDansLaFenetre(unittest.TestCase):
+    """Essai en cours sous le journal, puis deux façons de confirmer une erreur."""
+
+    def setUp(self):
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        reglages = QSettings(os.path.join(dossier.name, "r.ini"), QSettings.IniFormat)
+        reglages.setValue("notifications", "non")
+        reglages.setValue("langue", "fr")
+        for remplacement in (mock.patch.object(main, "preferences", lambda: reglages),
+                             mock.patch.object(main.extras, "planifie", return_value=False)):
+            remplacement.start()
+            self.addCleanup(remplacement.stop)
+        self.fenetre = main.MainWindow()
+        self.addCleanup(self.fenetre.deleteLater)
+        self.addCleanup(self.fenetre.verification.wait)
+        self.fenetre.action_notif.setChecked(False)
+
+    def finir(self, erreur, cle="memory"):
+        self.fenetre.worker = main.Worker([cle], "fr")
+        self.fenetre.worker.erreur_memoire = erreur
+        self.fenetre.debut, self.fenetre.lus = main.time.monotonic(), None
+        self.fenetre.afficher_bilan([])
+        return not self.fenetre.confirmer_memoire.isHidden()
+
+    def test_boutons_seulement_apres_une_erreur(self):
+        self.assertTrue(self.fenetre.confirmer_memoire.isHidden())
+        self.assertFalse(self.finir(False))
+        self.assertTrue(self.finir(True))
+        self.assertTrue(self.finir(None, "disks"))  # une autre opération n'y change rien
+        self.assertFalse(self.finir(False))  # corrigée depuis
+
+    def test_etape_en_cours(self):
+        self.fenetre.worker = main.Worker(["memory"], "fr")
+        self.fenetre.etat_maj, self.fenetre.lus = None, None
+        self.fenetre.etape_nom, self.fenetre.etape_debut = "Test", main.time.monotonic()
+        for erreurs, fin in ((0, "Aucune erreur trouvée"), (3, "3 zone(s) en erreur")):
+            self.fenetre.suivre_memoire(2, "hasard", erreurs)
+            texte = self.fenetre.statut.text().replace("\u00a0", " ")
+            self.assertTrue(texte.endswith(
+                "•  Cycle 2  •  Étape 3 sur 5 : données aléatoires  •  " + fin), texte)
+
+    def test_rien_ne_s_ouvre_sans_accord(self):
+        for accord in (False, True):
+            with mock.patch.object(main, "oui_non", return_value=accord) as question, \
+                    mock.patch.object(main.maj, "ouvrir") as page, \
+                    mock.patch.object(main.subprocess, "Popen") as outil:
+                self.fenetre.site_memtest.click()
+                self.fenetre.diagnostic_memoire.click()
+            self.assertEqual(question.call_count, 2)
+            self.assertIn("BitLocker", question.call_args_list[0][1]["detail"])
+            self.assertEqual((page.call_count, outil.call_count), (accord, accord))
+        page.assert_called_once_with("https://www.memtest.org/")
+        outil.assert_called_once_with([main.systeme.outil("mdsched")])
+
+    def test_outil_de_windows_introuvable(self):
+        with mock.patch.object(main, "oui_non", return_value=True), \
+                mock.patch.object(main.erreurs, "noter"), \
+                mock.patch.object(main.subprocess, "Popen", side_effect=OSError):
+            self.fenetre.diagnostic_memoire.click()
+        self.assertIn("menu Démarrer", self.fenetre.journal.toPlainText())
+
+    def test_les_deux_boutons_tiennent_dans_toutes_les_langues(self):
+        for langue in ("fr", "en", *langues.AUTRES):
+            self.fenetre.langue = langue
+            self.fenetre.traduire()
+            self.fenetre.confirmer_memoire.show()
+            voulue = self.fenetre.confirmer_memoire.minimumSizeHint().width()
+            self.assertLess(voulue, 680, langue)  # largeur du journal, fenêtre habituelle
+
+
 class DateApresUnArret(unittest.TestCase):
     def test_la_date_du_dernier_resultat_reste(self):
         for cle in ("perf", "space", "memory"):
@@ -2213,7 +2284,8 @@ class FinDeMaintenance(VraieFenetre):
         fenetre = self.ouvrir()
         fenetre.worker, fenetre.debut = mock.Mock(cles=["clean"], erreurs=None, maj=None,
                                                   dns_restaurable=None, reseau=None,
-                                                  fichiers=None, abandon=False), time.monotonic()
+                                                  erreur_memoire=None, fichiers=None,
+                                                  abandon=False), time.monotonic()
         fenetre.afficher_bilan([("Nettoyage temporaire", True, "✅")])
         self.assertFalse(fenetre.fin_maintenance.isVisibleTo(fenetre))
         self.assertNotIn("BILAN", fenetre.journal.texte_entier())
