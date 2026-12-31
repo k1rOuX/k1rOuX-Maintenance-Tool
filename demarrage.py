@@ -1,14 +1,19 @@
 """Programmes au démarrage : détection, désactivation réversible et fenêtre."""
+import contextlib
 import ctypes
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from urllib.parse import quote_plus
 
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
+from PyQt5.QtCore import QMimeData, Qt, QThread, pyqtSignal
+from PyQt5.QtGui import (QColor, QFont, QFontMetrics, QTextBlockFormat, QTextCharFormat, QTextCursor,
+                         QTextLength, QTextTableFormat)
 from PyQt5.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                              QMessageBox, QPushButton, QTextEdit, QTreeWidget,
                              QTreeWidgetItem, QVBoxLayout)
@@ -18,8 +23,10 @@ except ImportError:  # hors Windows
     winreg = None
 
 import affichage
+from core import taille_lisible
 import erreurs
-from langues import t
+from historique import date
+from langues import lisible, par_phrases, t
 import maj
 import originaux
 import systeme
@@ -31,7 +38,12 @@ SERVICES = r"SYSTEM\CurrentControlSet\Services"
 APPROUVE = CV + r"\Explorer\StartupApproved" + "\\"
 STORE = (r"Software\Classes\Local Settings\Software\Microsoft\Windows"
          r"\CurrentVersion\AppModel\SystemAppData")
+WINLOGON = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon"
 HOTES = {"rundll32.exe", "cmd.exe", "powershell.exe", "wscript.exe", "cscript.exe", "mshta.exe"}
+# outils de Windows qui lancent le programme écrit dans la commande : leur signature et leur
+# éditeur ne disent rien de lui
+RELAIS = HOTES | {"svchost.exe", "dllhost.exe", "regsvr32.exe", "msiexec.exe", "conhost.exe",
+                  "explorer.exe", "pwsh.exe"}
 SENSIBLE = re.compile(r"defender|antivirus|security|firewall|eset|kaspersky|bitdefender|avast|\bavg\b|"
                       r"malwarebytes|norton|mcafee|sophos|nvidia|\bamd\b|intel|realtek|synaptics|"
                       r"\belan|driver|vpn", re.I)
@@ -81,15 +93,36 @@ def executable(commande):
     return (m.group(1) or m.group(2)) if m else texte
 
 
+def fiche_version(chemin):
+    """Informations de version du fichier, ou None s'il n'en contient pas."""
+    version = ctypes.windll.version
+    taille = version.GetFileVersionInfoSizeW(chemin, None)
+    if not taille:
+        return None
+    tampon = ctypes.create_string_buffer(taille)
+    return tampon if version.GetFileVersionInfoW(chemin, 0, taille, tampon) else None
+
+
+def numero_version(chemin):
+    """Le numéro que montre l'Explorateur : « 1.2.3.4 »."""
+    try:
+        tampon = fiche_version(chemin)
+        ptr, n = ctypes.c_void_p(), ctypes.c_uint()
+        if not tampon or not ctypes.windll.version.VerQueryValueW(
+                tampon, "\\", ctypes.byref(ptr), ctypes.byref(n)) or n.value < 16:
+            return ""
+        haut, bas = (ctypes.c_uint32 * 4).from_address(ptr.value)[2:]
+        return f"{haut >> 16}.{haut & 0xFFFF}.{bas >> 16}.{bas & 0xFFFF}"
+    except (AttributeError, OSError):
+        return ""
+
+
 def editeur(chemin, champ="CompanyName"):
     """Texte inscrit dans le fichier (information déclarative, non vérifiée)."""
     try:
-        version = ctypes.windll.version
-        taille = version.GetFileVersionInfoSizeW(chemin, None)
-        if not taille:
+        version, tampon = ctypes.windll.version, fiche_version(chemin)
+        if not tampon:
             return ""
-        tampon = ctypes.create_string_buffer(taille)
-        version.GetFileVersionInfoW(chemin, 0, taille, tampon)
         ptr, n = ctypes.c_void_p(), ctypes.c_uint()
         if not version.VerQueryValueW(tampon, "\\VarFileInfo\\Translation",
                                       ctypes.byref(ptr), ctypes.byref(n)) or not n.value:
@@ -197,7 +230,7 @@ def detecter():
         for chemin in (CV + r"\RunOnce", CV + r"\Policies\Explorer\Run"):
             for nom, commande in valeurs(ruche, chemin).items():
                 liste.append(element("lecture", nom, commande, True, ruche=ruche, chemin=chemin))
-    winlogon = valeurs("HKLM", r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon")
+    winlogon = valeurs("HKLM", WINLOGON)
     for nom in ("Shell", "Userinit"):
         if nom in winlogon:
             liste.append(element("lecture", nom, winlogon[nom].rstrip(","), True, chemin="Winlogon"))
@@ -390,17 +423,28 @@ def composant(classe):
     return ""
 
 
-LECTURE_TACHE = ("$t=Get-ScheduledTask -TaskName $env:TN -TaskPath $env:TP; $a=$t.Actions[0]; "
+# le nom d'un compte dépend de la langue de Windows, pas son identifiant
+SID = ("function sid($n) { if ($n -match '^S-1-') { $n } elseif ($n) { try { "
+       "([Security.Principal.NTAccount]$n).Translate([Security.Principal.SecurityIdentifier]).Value "
+       "} catch { '' } } }; ")
+LECTURE_TACHE = (SID + "$t=Get-ScheduledTask -TaskName $env:TN -TaskPath $env:TP; $a=$t.Actions[0]; "
+                 "$p=$t.Principal; $c=if ($p.UserId) { $p.UserId } else { $p.GroupId }; "
+                 "$d=try { (Get-ScheduledTaskInfo -InputObject $t).LastRunTime.ToString("
+                 "'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } catch { '' }; "
                  "ConvertTo-Json -Compress @{description=\"$($t.Description)\"; "
-                 "commande=\"$($a.Execute) $($a.Arguments)\"; classe=\"$($a.ClassId)\"}")
-LECTURE_SERVICE = ("$s=Get-CimInstance Win32_Service | Where-Object Name -eq $env:N; "
+                 "commande=\"$($a.Execute) $($a.Arguments)\"; classe=\"$($a.ClassId)\"; "
+                 "declencheurs=\"$($t.Triggers | Where-Object Enabled | ForEach-Object "
+                 "{ $_.CimClass.CimClassName })\"; derniere=\"$d\"; "
+                 "compte=\"$c\"; sid=\"$(sid $c)\"; niveau=\"$($p.RunLevel)\"}")
+LECTURE_SERVICE = (SID + "$s=Get-CimInstance Win32_Service | Where-Object Name -eq $env:N; "
                    "ConvertTo-Json -Compress @{titre=\"$($s.DisplayName)\"; "
-                   "description=\"$($s.Description)\"}")
+                   "description=\"$($s.Description)\"; etat=\"$($s.State)\"; "
+                   "compte=\"$($s.StartName)\"; sid=\"$(sid $s.StartName)\"}")
 LECTURE_STORE = ("$p=Get-AppxPackage | Where-Object PackageFamilyName -eq $env:P | "
                  "Select-Object -First 1; "
                  "$m=try { (Get-AppxPackageManifest $p).Package.Properties } catch { $null }; "
                  "ConvertTo-Json -Compress @{titre=\"$($m.DisplayName)\"; "
-                 "description=\"$($p.Name)\"; dossier=\"$($p.InstallLocation)\"; "
+                 "description=\"$($p.Name)\"; dossier=\"$($p.InstallLocation)\"; version=\"$($p.Version)\"; "
                  "editeur=\"$($m.PublisherDisplayName)\"}")
 LECTURE_EDITEURS_STORE = (
     "$v=$env:P -split ';'; $r=@{}; "
@@ -422,6 +466,36 @@ def interroger(script, **variables):
         return {}
 
 
+def moment_lu(texte):
+    """Date écrite par nos scripts, ou None. Windows donne 1999 à une tâche jamais lancée."""
+    try:
+        moment = datetime.strptime(texte, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    return moment if moment.year > 2000 else None
+
+
+def droits(lu):
+    """Avec quels droits une tâche ou un service se lance : clé de texte, nom du compte, ou ""."""
+    sid, compte = lu.get("sid", ""), lu.get("compte", "")
+    nom = compte.rpartition("\\")[2].replace(" ", "").lower()
+    if sid == "S-1-5-18" or nom in ("system", "localsystem"):
+        return "droits_systeme"
+    if sid in ("S-1-5-19", "S-1-5-20") or sid.startswith("S-1-5-80-") \
+            or nom in ("localservice", "networkservice"):
+        return "droits_limites"
+    if lu.get("niveau") in ("Highest", "1"):
+        return "droits_max"
+    return "droits_compte" if lu.get("niveau") else compte
+
+
+def est_relais(fichier, commande):
+    """Un outil de Windows, lancé avec le nom d'un autre programme."""
+    commande = os.path.expandvars(commande)
+    return (os.path.basename(fichier.replace("\\", "/")).lower() in RELAIS
+            and commande.strip('" ') != executable(commande))
+
+
 def details(e):
     """Lecture seule, sans rien exécuter. Retourne (informations, fichier ou dossier)."""
     infos = {"editeur": e["editeur"]}
@@ -430,6 +504,9 @@ def details(e):
         lu = interroger(LECTURE_TACHE, TN=e["nom"], TP=e["chemin"])
         infos["emplacement"] = e["chemin"] + e["nom"]
         infos["description"] = texte_indirect(lu.get("description", ""))
+        infos["declencheurs"] = set(lu.get("declencheurs", "").split())
+        infos["droits"] = droits(lu)
+        infos["derniere"] = moment_lu(lu.get("derniere", ""))
         lancee = lu.get("commande", "").strip()
         if not lancee and lu.get("classe"):
             infos["composant"] = lu["classe"]
@@ -439,7 +516,8 @@ def details(e):
         lu = interroger(LECTURE_SERVICE, N=e["nom"])
         base = rf"SYSTEM\CurrentControlSet\Services\{e['nom']}"
         infos["emplacement"] = "HKLM\\" + base
-        infos["description"] = "\n".join(filter(None, (lu.get("titre"), lu.get("description"))))
+        infos["description"] = " — ".join(filter(None, (lu.get("titre"), lu.get("description"))))
+        infos["actuel"], infos["droits"] = lu.get("etat", ""), droits(lu)
         # plusieurs services partagent svchost.exe : la bibliothèque les distingue
         bibliotheque = (valeurs("HKLM", base + r"\Parameters").get("ServiceDll")
                         or valeurs("HKLM", base).get("ServiceDll"))
@@ -454,6 +532,7 @@ def details(e):
         lisible = {c: v for c, v in lu.items() if v and not v.startswith("ms-resource:")}
         infos["description"] = lisible.get("titre") or lisible.get("description", "")
         infos["editeur"] = lisible.get("editeur") or e["editeur"]
+        infos["version"] = lu.get("version", "")
         cible, commande = lu.get("dossier", ""), ""
     elif e.get("sous") == "StartupFolder":
         infos["emplacement"] = e["fichier"]
@@ -464,17 +543,24 @@ def details(e):
     elif e.get("ruche"):
         base = e.get("chemin") or (CV32 if e.get("sous") == "Run32" else CV) + r"\Run"
         infos["emplacement"] = f"{e['ruche']}\\{base}"
+    elif e.get("chemin") == "Winlogon":
+        infos["emplacement"] = "HKLM\\" + WINLOGON
     infos["commande"] = commande
     fichier = cible or fichier_reel(commande)
     if os.path.isfile(fichier):
-        infos["fichier"] = fichier
+        infos["fichier"], infos["relais"] = fichier, est_relais(fichier, commande)
         infos["produit"] = editeur(fichier, "FileDescription")
-        infos["editeur"] = infos["editeur"] or editeur(fichier)
+        infos["logiciel"] = editeur(fichier, "ProductName")
+        infos["version"] = numero_version(fichier)
+        infos["editeur"] = "" if infos["relais"] else infos["editeur"] or editeur(fichier)
+        with contextlib.suppress(OSError, OverflowError, ValueError):  # date impossible comprise
+            etat = os.stat(fichier)
+            infos["taille"] = etat.st_size
+            infos["date"] = datetime.fromtimestamp(etat.st_mtime)
         signature = interroger(LECTURE_SIGNATURE, F=fichier)
         if signature:
             nom = re.search(r'CN=("[^"]+"|[^,]+)', signature.get("sujet", ""))
-            infos["signature"] = (nom.group(1).strip('"') if nom else "",
-                                  signature.get("etat") == "Valid")
+            infos["signature"] = nom.group(1).strip('"') if nom else "", signature.get("etat", "")
     elif os.path.isdir(fichier):
         infos["fichier"] = fichier
     return infos, fichier
@@ -486,23 +572,119 @@ def montrer_dans_explorateur(chemin):
     subprocess.Popen('"%s" %s"%s"' % (systeme.outil("explorer"), option, chemin))
 
 
-def texte_details(e, infos, langue, en_cours=False):
-    lignes = [("det_nom", e["nom"]), ("det_description", infos.get("description", "")),
-              ("det_produit", infos.get("produit", "")), ("det_editeur", infos.get("editeur", ""))]
-    if "signature" in infos:
-        signataire, valide = infos["signature"]
-        lignes.append(("det_signature", t(langue, "sig_valide", s=signataire)
-                       if valide else t(langue, "sig_absente")))
-    lignes += [("det_source", t(langue, "src_" + e["type"])),
-               ("det_etat", t(langue, "det_actif" if e["actif"] else "det_inactif")),
-               ("det_emplacement", infos.get("emplacement", "")),
-               ("det_composant", infos.get("composant", "")),
-               ("det_commande", infos.get("commande", "")),
-               ("det_bibliotheque", infos.get("bibliotheque", "")),
-               ("det_fichier", infos.get("fichier")
-                or t(langue, "recherche" if en_cours else "det_introuvable"))]
-    return "\n\n".join(f"{t(langue, cle_texte)}\n{valeur}"
-                       for cle_texte, valeur in lignes if valeur)
+CACHES = re.compile("[\u200b\u202a-\u202e\u2066-\u2069]")
+COUPURE = "\u200b"  # invisible : un long chemin passe à la ligne entre deux dossiers
+
+
+def propre(texte):
+    """Texte écrit par un programme : sur une seule ligne, pour ne pas imiter les nôtres, et sans
+    les caractères invisibles qui affichent un nom à l'envers."""
+    return CACHES.sub("\ufffd", " ".join(str(texte).split()))
+
+
+def probable_securite(e):
+    return SENSIBLE.search(f"{e['nom']} {e['editeur']} {e['fichier']}") is not None
+
+
+def moments(e, infos):
+    """Quand l'élément se lance : clés de textes. Rien si Windows ne l'a pas dit."""
+    if e["type"] == "service":
+        return ["moment_differe" if e.get("differe") else "moment_demarrage"]
+    if e["type"] == "tache":
+        lus = infos.get("declencheurs", set())
+        demarrage, session = (f"MSFT_Task{nom}Trigger" in lus for nom in ("Boot", "Logon"))
+        if not demarrage and not session:
+            return []
+        cle_texte = ("moment_deux" if demarrage and session
+                     else "moment_demarrage" if demarrage else "moment_ouverture")
+        return [cle_texte] + ["moment_autres"] * (len(lus) > demarrage + session)
+    if "RunOnce" in e.get("chemin", ""):
+        return ["moment_unique"]
+    return ["moment_session" if e["type"] == "store" or e.get("ruche") == "HKCU" else "moment_tous"]
+
+
+def nom_fichier(langue, infos):
+    """Nom seul, prêt à être placé dans une phrase."""
+    return lisible(langue, propre(infos["fichier"].replace("\\", "/").rpartition("/")[2]))
+
+
+def etat_affiche(langue, e, infos):
+    if not e["actif"]:
+        return t(langue, "det_inactif")
+    suite = " • ".join(t(langue, cle_texte) for cle_texte in moments(e, infos))
+    return " — ".join(filter(None, (t(langue, "det_actif"), suite)))
+
+
+def signature_affichee(langue, infos, attente):
+    """(couleur, valeur, explication). Windows distingue une signature absente d'une fausse."""
+    if "signature" not in infos:
+        return "", attente, ""
+    signataire, etat = infos["signature"]
+    signataire = lisible(langue, propre(signataire))
+    conseil = "💡 " + t(langue, "sig_doute", bouton=t(langue, "chercher_web"))
+    if etat == "Valid" and infos.get("relais"):  # ni vert ni ✅ : le programme lancé est un autre
+        return "", "🔵 " + t(langue, "sig_valide", s=signataire), t(
+            langue, "sig_relais", outil=nom_fichier(langue, infos))
+    if etat == "Valid":
+        return "ok", "✅ " + t(langue, "sig_valide", s=signataire), t(langue, "sig_valide_aide")
+    if etat in ("NotSigned", "NotSupportedFileFormat"):
+        return "", "🔵 " + t(langue, "sig_sans"), conseil
+    if infos["signature"][0] or etat in ("HashMismatch", "NotTrusted"):
+        suite = f" — {signataire}" if infos["signature"][0] else ""
+        return "alerte", "⚠️ " + t(langue, "sig_non_valide") + suite, ""
+    return "", "🔵 " + t(langue, "sig_absente"), conseil
+
+
+def lignes_details(langue, e, infos, en_cours=False):
+    """(avertissements, description, l'essentiel, les détails techniques). Chaque ligne :
+    (titre, couleur, valeur, explication). Une information absente s'affiche « — »."""
+    def brut(texte):
+        return lisible(langue, propre(texte)) if texte else attente
+
+    attente = t(langue, "recherche") if en_cours else "—"
+    fichier, commande = infos.get("fichier", ""), infos.get("commande", "")
+    relais, genre = infos.get("relais"), e["type"]
+    signature = signature_affichee(langue, infos, attente)
+    avis = []
+    if probable_securite(e):
+        avis.append("⚠️ " + t(langue, "sensible"))
+    if signature[0] == "alerte":
+        avis.append("⚠️ " + t(langue, "sig_non_valide_aide", bouton=t(langue, "chercher_web")))
+
+    essentiel = [("det_etat", "", etat_affiche(langue, e, infos), "")]
+    if genre == "service":
+        actuel = {"Running": "actuel_oui", "Stopped": "actuel_non"}.get(infos.get("actuel"))
+        essentiel.append(("det_actuel", "", t(langue, actuel) if actuel else attente, ""))
+    if genre != "store" and not relais:
+        essentiel.append(("det_logiciel", "", brut(infos.get("logiciel")), ""))
+    essentiel += [("det_editeur", "", brut(infos.get("editeur")), ""), ("det_signature", *signature)]
+
+    # celle du fichier la remplace, sauf pour un outil de Windows : elle ne dirait que son rôle
+    produit = infos.get("produit", "")
+    description = infos.get("description") or ("" if relais else produit)
+    technique = [("det_source", t(langue, "src_" + genre))]
+    if genre in ("tache", "service"):
+        droit = infos.get("droits", "")
+        technique.append(("det_droits", t(langue, droit) if droit.startswith("droits_") else brut(droit)))
+    if genre == "tache":
+        derniere = infos.get("derniere")
+        technique.append(("det_derniere", date(langue, derniere, heure=True) if derniere else attente))
+    technique.append(("det_emplacement", brut(infos.get("emplacement"))))
+    # un même chemin ne s'écrit qu'une fois
+    for titre, texte in (("det_composant", infos.get("composant", "")),
+                         ("det_bibliotheque", infos.get("bibliotheque", "")), ("det_commande", commande)):
+        if texte and texte.strip('" ').lower() != fichier.lower():
+            technique.append((titre, brut(texte)))
+    technique.append(("det_fichier", brut(fichier) if fichier or en_cours else t(langue, "det_introuvable")))
+    if produit and propre(produit) != propre(description):
+        technique.append(("det_produit", brut(produit)))
+    if fichier:
+        technique.append(("det_version", brut(infos.get("version"))))
+        if "taille" in infos:  # pas pour un dossier
+            technique += [("det_taille", taille_lisible(infos["taille"], langue)),
+                          ("det_date", date(langue, infos["date"]) if "date" in infos else "—"),
+                          ("det_empreinte", t(langue, "calcul_en_cours"))]  # en dernier
+    return avis, brut(description), essentiel, [(titre, "", valeur, "") for titre, valeur in technique]
 
 
 class Lecture(QThread):
@@ -521,15 +703,52 @@ class Lecture(QThread):
         self.fini.emit()
 
 
+class Empreinte(QThread):
+    """Empreinte SHA-256 d'un fichier, même très gros, sans figer la fenêtre."""
+    fini = pyqtSignal()
+
+    def __init__(self, fichier):
+        super().__init__()
+        self.fichier, self.arret = fichier, False
+        self.resultat = self.erreur = None
+
+    def run(self):
+        calcul = hashlib.sha256()
+        try:
+            with open(self.fichier, "rb") as f:
+                while not self.arret and (bloc := f.read(1 << 20)):
+                    calcul.update(bloc)
+            self.resultat = calcul.hexdigest()
+        except OSError as e:
+            self.erreur = e
+        self.fini.emit()
+
+
+class Texte(QTextEdit):
+    """Texte à lire et à copier."""
+
+    def createMimeDataFromSelection(self):
+        copie = QMimeData()  # sans nos caractères invisibles : un chemin copié reste utilisable
+        copie.setText(CACHES.sub("", self.textCursor().selection().toPlainText()))
+        return copie
+
+
 class FenetreDetails(QDialog):
-    def __init__(self, parent, langue, e, lecture):
+    MARGE = 10  # pixels autour du texte
+
+    def __init__(self, parent, langue, e, lecture, couleurs):
         super().__init__(parent)
         self.langue, self.element, self.lecture, self.fichier = langue, e, lecture, ""
-        self.setWindowTitle(f"{t(langue, 'details')} — {e['nom']}")
+        self.couleurs, self.infos, self.empreinte, self.termine = couleurs, {}, None, False
+        self.setWindowTitle(f"{t(langue, 'details')} — {propre(e['nom'])}")
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
-        affichage.dimensionner(self, 720, 480)
+        affichage.dimensionner(self, 720, 510)
         disposition = QVBoxLayout(self)
-        self.zone = QTextEdit()
+        self.consigne = QLabel()
+        self.consigne.setObjectName("consigne")
+        self.consigne.setWordWrap(True)
+        disposition.addWidget(self.consigne)
+        self.zone = Texte()
         self.zone.setReadOnly(True)
         affichage.defiler_au_doigt(self.zone)
         disposition.addWidget(self.zone)
@@ -537,32 +756,153 @@ class FenetreDetails(QDialog):
         boutons = []
         for texte, action in (
                 ("ouvrir_dossier", lambda: montrer_dans_explorateur(self.fichier)),
-                ("chercher_web", self.chercher),
+                ("chercher_web", self.chercher), ("voir_virustotal", self.voir_avis),
                 ("fermer", self.reject)):
             b = QPushButton(t(langue, texte))
             b.setAutoDefault(False)
             b.clicked.connect(action)
             bas.addWidget(b)
-            if texte == "chercher_web":
+            if texte == "voir_virustotal":
                 bas.addStretch()  # « Fermer » seul à droite
             boutons.append(b)
-        self.bouton_dossier = boutons[0]
+        self.bouton_dossier, _, self.bouton_avis, fermer = boutons
         self.bouton_dossier.setEnabled(False)
+        self.bouton_avis.setEnabled(False)
         disposition.addLayout(bas)
-        boutons[2].setDefault(True)  # Entrée ferme la fenêtre, sans risque
+        fermer.setDefault(True)  # Entrée ferme la fenêtre, sans risque
         # ce que la liste sait déjà s'affiche tout de suite
-        connu = {"editeur": e["editeur"],
-                 "commande": "" if e["type"] == "store" else e["fichier"]}
-        self.zone.setPlainText(texte_details(e, connu, langue, en_cours=True))
+        self.montrer({"editeur": e["editeur"],
+                      "commande": "" if e["type"] == "store" else e["fichier"]}, en_cours=True)
         lecture.fini.connect(self.completer)  # branché avant de tester : rien n'est manqué
         self.completer()
 
     def completer(self):
-        if self.lecture.resultat is None:
+        if self.lecture.resultat is None or self.termine:  # déjà remplie, ou fermée entre-temps
             return
-        infos, self.fichier = self.lecture.resultat
-        self.zone.setPlainText(texte_details(self.element, infos, self.langue))
+        self.termine = True
+        self.infos, self.fichier = self.lecture.resultat
+        self.montrer(self.infos)
         self.bouton_dossier.setEnabled(bool(self.fichier))
+        if "taille" in self.infos:  # un fichier, pas un dossier
+            self.expliquer_avis()
+            self.empreinte = Empreinte(self.fichier)
+            self.empreinte.fini.connect(self.montrer_empreinte)
+            self.empreinte.start(QThread.LowPriority)  # le reste du PC passe d'abord
+
+    def expliquer_avis(self):
+        """Bulle de « Voir sur VirusTotal » : ce qui sera envoyé, ou pourquoi il est grisé."""
+        nom = nom_fichier(self.langue, self.infos)
+        self.bouton_avis.setToolTip(par_phrases(
+            t(self.langue, "vt_relais", outil=nom) if self.infos.get("relais")
+            else t(self.langue, "vt_aide", fichier=nom)))
+
+    def montrer_empreinte(self):
+        """Calculée sur le PC, à l'ouverture : rien n'est envoyé avant un clic."""
+        travail = self.empreinte
+        if travail.arret:  # fenêtre fermée entre-temps
+            return
+        # seule cette case change : ni le défilement ni le texte sélectionné ne bougent
+        colonne = 1 if self.layoutDirection() == Qt.LeftToRight else 0
+        case = self.technique.cellAt(self.technique.rows() - 1, colonne).firstCursorPosition()
+        case.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        case.insertText(lisible(self.langue, travail.resultat) if travail.resultat else "—",
+                        self.forme("texte"))
+        if travail.erreur:
+            erreurs.noter(f"Empreinte d'un programme au démarrage : {travail.erreur!r}")
+            self.bouton_avis.setToolTip(t(self.langue, "vt_echec",
+                                          fichier=nom_fichier(self.langue, self.infos)))
+        # la bonne note d'un outil de Windows ferait croire que le programme qu'il lance est sûr
+        self.bouton_avis.setEnabled(bool(travail.resultat) and not self.infos.get("relais"))
+
+    def voir_avis(self):
+        maj.ouvrir(f"https://www.virustotal.com/gui/file/{self.empreinte.resultat}/detection")
+
+    def done(self, resultat):
+        self.termine = True
+        if self.empreinte:
+            self.empreinte.arret = True
+            affichage.laisser_finir(self.empreinte)
+        super().done(resultat)
+
+    def montrer(self, infos, en_cours=False):
+        """Ces textes viennent des programmes : insérés tels quels, jamais lus comme du HTML."""
+        avis, description, essentiel, technique = lignes_details(
+            self.langue, self.element, infos, en_cours)
+        self.consigne.setText("\n".join(avis))
+        self.consigne.setVisible(bool(avis))
+        self.zone.clear()
+        self.zone.document().setDocumentMargin(self.MARGE)
+        curseur = self.zone.textCursor()
+        curseur.beginEditBlock()
+        nom = self.paragraphe()
+        nom.setLineHeight(0, QTextBlockFormat.SingleHeight)
+        curseur.setBlockFormat(nom)
+        curseur.insertText(lisible(self.langue, propre(self.element["nom"])),
+                           self.forme("texte", gras=True, taille=12))
+        suite = self.paragraphe()
+        suite.setTopMargin(3)
+        curseur.insertBlock(suite)
+        if description == "—":
+            curseur.insertText(t(self.langue, "det_description") + " —", self.forme("discret"))
+        else:
+            curseur.insertText(description, self.forme("texte"))
+        # la même largeur pour les deux tableaux : leurs colonnes sont alignées
+        mesurer = QFontMetrics(self.zone.font()).horizontalAdvance
+        largeur = 20 + max(mesurer(t(self.langue, ligne[0])) for ligne in essentiel + technique)
+        self.tableau(curseur, essentiel, largeur)
+        curseur.insertText(t(self.langue, "det_technique"), self.forme("discret", gras=True))
+        self.technique = self.tableau(curseur, technique, largeur, bas=0)
+        fin = QTextBlockFormat()  # la ligne vide que Qt garde sous un tableau : presque rien
+        fin.setLineHeight(1, QTextBlockFormat.FixedHeight)
+        curseur.setBlockFormat(fin)
+        curseur.endEditBlock()
+        self.zone.moveCursor(QTextCursor.Start)
+
+    def paragraphe(self):
+        """Hauteur de ligne fixe : un emoji ou un long chemin ne décale pas sa ligne."""
+        bloc = QTextBlockFormat()
+        bloc.setLayoutDirection(self.layoutDirection())
+        bloc.setLineHeight(round(QFontMetrics(self.zone.font()).height() * 1.15),
+                           QTextBlockFormat.FixedHeight)
+        return bloc
+
+    def forme(self, couleur, gras=False, taille=None):
+        forme = QTextCharFormat()
+        forme.setForeground(QColor(self.couleurs[couleur]))
+        if gras:
+            forme.setFontWeight(QFont.Bold)
+        if taille:
+            forme.setFontPointSize(taille)
+        return forme
+
+    def tableau(self, curseur, lignes, largeur, bas=12):
+        """Le titre, discret, puis la valeur. En arabe, le titre est à droite."""
+        aspect, a_gauche = QTextTableFormat(), self.layoutDirection() == Qt.LeftToRight
+        aspect.setBorder(0)
+        aspect.setCellSpacing(0)
+        aspect.setCellPadding(4)
+        aspect.setTopMargin(8)
+        aspect.setBottomMargin(bas)
+        aspect.setLeftMargin(-4)  # annule la marge de la case : titres alignés sur le nom
+        aspect.setRightMargin(-4)
+        aspect.setWidth(QTextLength(QTextLength.PercentageLength, 100))
+        colonnes = [QTextLength(QTextLength.FixedLength, largeur),
+                    QTextLength(QTextLength.VariableLength, 0)]
+        aspect.setColumnWidthConstraints(colonnes if a_gauche else colonnes[::-1])
+        table = curseur.insertTable(len(lignes), 2, aspect)
+        for i, (titre, couleur, valeur, aide) in enumerate(lignes):
+            for colonne, texte, forme in ((0, t(self.langue, titre), self.forme("discret")),
+                                          (1, valeur.replace("\\", "\\" + COUPURE),
+                                           self.forme(couleur or "texte"))):
+                case = table.cellAt(i, colonne if a_gauche else 1 - colonne).firstCursorPosition()
+                case.setBlockFormat(self.paragraphe())
+                case.insertText(texte, forme)
+            if aide:
+                case.insertBlock(self.paragraphe())
+                case.insertText(aide, self.forme("discret"))
+        curseur.movePosition(QTextCursor.End)
+        curseur.setBlockFormat(self.paragraphe())
+        return table
 
     def chercher(self):
         # seuls le nom et le nom du fichier partent dans la recherche, jamais le chemin
@@ -599,9 +939,9 @@ class Modification(QThread):
 
 
 class FenetreDemarrage(QDialog):
-    def __init__(self, parent, langue):
+    def __init__(self, parent, langue, couleurs):
         super().__init__(parent)
-        self.langue, self.elements, self.lignes = langue, [], []
+        self.langue, self.couleurs, self.lignes = langue, couleurs, []
         # détails déjà lus (jusqu'à « Actualiser ») et toutes les lectures lancées
         self.details_lus, self.lectures = {}, []
         self.modification = None  # changement en cours
@@ -674,7 +1014,7 @@ class FenetreDemarrage(QDialog):
     def remplir(self, elements, manques):
         self.arbre.setSortingEnabled(False)
         for e in elements:
-            sensible = SENSIBLE.search(f"{e['nom']} {e['editeur']} {e['fichier']}")
+            sensible = probable_securite(e)
             ligne = QTreeWidgetItem([("⚠️ " if sensible else "") + e["nom"], e["editeur"],
                                      t(self.langue, "src_" + e["type"]), e["fichier"]])
             ligne.setToolTip(0, t(self.langue, "sensible") if sensible else "")
@@ -708,11 +1048,12 @@ class FenetreDemarrage(QDialog):
         if not e:
             return
         lecture = self.details_lus.get(e["id"])
-        nouvelle = lecture is None
+        # « En ce moment : arrêté » d'un service : relu à chaque ouverture, jamais une réponse ancienne
+        nouvelle = lecture is None or e["type"] == "service" and lecture.isFinished()
         if nouvelle:
             lecture = self.details_lus[e["id"]] = Lecture(e)
             self.lectures.append(lecture)
-        fenetre = FenetreDetails(self, self.langue, e, lecture)
+        fenetre = FenetreDetails(self, self.langue, e, lecture, self.couleurs)
         if nouvelle:
             lecture.start()
         fenetre.exec_()

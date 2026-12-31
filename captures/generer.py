@@ -383,7 +383,8 @@ def choix_du_demarrage(atelier, langue):
 
 
 def ouvrir_demarrage(atelier, fenetre, langue, *arguments, **options):
-    return atelier.dialogue(lambda: atelier.main.FenetreDemarrage(fenetre, langue).exec_(),
+    return atelier.dialogue(lambda: atelier.main.FenetreDemarrage(
+        fenetre, langue, atelier.main.couleurs_fenetre()).exec_(),
                             *arguments, pret=lambda d: d.analyse.isFinished() and d.lignes,
                             **options)
 

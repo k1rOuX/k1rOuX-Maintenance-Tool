@@ -335,6 +335,12 @@ def palette_journal(theme):
             "info": perso.couleur_info(fond)}
 
 
+def couleurs_fenetre():
+    """Toutes les couleurs du thème, pour une fenêtre qui dessine ou écrit en couleur."""
+    theme = preferences().value("theme", "clair")
+    return {**dict(zip(perso.INTERFACE, THEMES.get(theme, THEMES["clair"]))), **palette_journal(theme)}
+
+
 def chemin_ressource(nom):
     # _MEIPASS : dossier temporaire de l'exécutable PyInstaller
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -975,7 +981,7 @@ class MainWindow(QMainWindow):
                 tuile = self.tuiles[cle] = Tuile()
                 if cle == "startup":
                     tuile.clicked.connect(
-                        lambda: FenetreDemarrage(self, self.langue).exec_())
+                        lambda: FenetreDemarrage(self, self.langue, couleurs_fenetre()).exec_())
                 elif cle == "orphans":
                     tuile.clicked.connect(
                         lambda: FenetreOrphelins(self, self.langue).exec_())
@@ -2196,10 +2202,7 @@ class MainWindow(QMainWindow):
 
     def ouvrir_historique(self):
         """« Nouvelle mesure » ferme la fenêtre : le résultat s'affiche dans le journal."""
-        theme = preferences().value("theme", "clair")
-        couleurs = {**dict(zip(perso.INTERFACE, THEMES.get(theme, THEMES["clair"]))),
-                    **palette_journal(theme)}
-        if FenetreHistorique(self, self.langue, couleurs).exec_() == QDialog.Accepted:
+        if FenetreHistorique(self, self.langue, couleurs_fenetre()).exec_() == QDialog.Accepted:
             self.lancer(["perf"])
 
     def suivre_maj(self, evenement):

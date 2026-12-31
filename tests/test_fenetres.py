@@ -13,7 +13,8 @@ if sys.platform != "win32":
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt5.QtCore import QObject, QPoint, QSettings, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontInfo, QImage, QPainter, QPalette, QTextDocument
+from PyQt5.QtGui import (
+    QColor, QFont, QFontInfo, QImage, QPainter, QPalette, QTextCursor, QTextDocument)
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QMessageBox,
@@ -35,6 +36,8 @@ import questions
 import serveurs_dns
 
 application = QApplication.instance() or QApplication([])
+COULEURS = {"texte": "#eeeeee", "discret": "#999999", "bord": "#444444", "zone": "#2b2b2b",
+            "info": "#64b5f6", "alerte": "#ffb74d", "ok": "#81c784"}
 
 
 class Fenetre(QWidget):
@@ -151,7 +154,7 @@ class ToucheEntree(unittest.TestCase):
                 mock.patch.object(demarrage, "appliquer") as application_, \
                 mock.patch.object(demarrage, "annuler") as annulation:
             for actif in range(7):
-                dialogue = demarrage.FenetreDemarrage(self.fenetre, "fr")
+                dialogue = demarrage.FenetreDemarrage(self.fenetre, "fr", COULEURS)
                 dialogue.remplir([element], [])
                 ligne = dialogue.lignes[0][0]
                 ligne.setCheckState(0, Qt.Unchecked)
@@ -166,9 +169,14 @@ class ToucheEntree(unittest.TestCase):
 
     def test_details_d_un_programme_au_demarrage(self):
         element = {"nom": "a", "type": "approuve", "editeur": "", "fichier": "a.exe", "commande": "a.exe"}
-        lecture = mock.Mock(resultat=None)
-        with mock.patch.object(demarrage, "texte_details", return_value=""):
-            self.fermer_avec_entree(demarrage.FenetreDetails(self.fenetre, "fr", element, lecture))
+        element["actif"] = True
+        lu = {"editeur": "", "taille": 3, "fichier": r"C:\a.exe", "commande": "a.exe"}
+        with mock.patch.object(demarrage.maj, "ouvrir") as adresse, \
+                mock.patch.object(demarrage.Empreinte, "start"):
+            for resultat in (None, (lu, r"C:\a.exe")):  # pendant et après la recherche
+                self.fermer_avec_entree(demarrage.FenetreDetails(
+                    self.fenetre, "fr", element, mock.Mock(resultat=resultat), COULEURS))
+        adresse.assert_not_called()
 
     def test_restauration_des_entrees_orphelines(self):
         """La question nomme les entrées ; le message dit s'il en reste de plus anciennes."""
@@ -641,13 +649,228 @@ class RangementDesBoutons(unittest.TestCase):
                 mock.patch.object(orphelins.Analyse, "start"):
             for langue in ["fr", "en", *langues.AUTRES]:
                 with self.subTest(langue):
-                    self.verifier(demarrage.FenetreDemarrage(parent, langue),
+                    self.verifier(demarrage.FenetreDemarrage(parent, langue, COULEURS),
                                   ["appliquer", "defaire", "details"], ["actualiser", "fermer"])
                     self.verifier(demarrage.FenetreDetails(parent, langue, element,
-                                                           mock.Mock(resultat=None)),
-                                  ["ouvrir_dossier", "chercher_web"], ["fermer"])
+                                                           mock.Mock(resultat=None), COULEURS),
+                                  ["ouvrir_dossier", "chercher_web", "voir_virustotal"],
+                                  ["fermer"])
                     self.verifier(orphelins.FenetreOrphelins(parent, langue),
                                   ["orph_supprimer", "orph_restaurer"], ["actualiser", "fermer"])
+
+
+class DetailsAffiches(unittest.TestCase):
+    """« Détails » d'un programme au démarrage : ce que la fenêtre montre, copie et envoie."""
+    ELEMENT = {"nom": "Outil", "type": "approuve", "editeur": "", "fichier": "a.exe",
+               "actif": True, "ruche": "HKCU", "sous": "Run"}
+
+    def setUp(self):
+        self.parent = Fenetre()
+        self.addCleanup(self.parent.deleteLater)
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        rapport = mock.patch.object(demarrage.erreurs, "noter")
+        rapport.start()
+        self.addCleanup(rapport.stop)
+        self.fichier = os.path.join(dossier.name, "outil.exe")
+        with open(self.fichier, "wb") as f:
+            f.write(b"abc")
+
+    def ouvrir(self, langue="fr", element=None, fichier=None, **infos):
+        chemin = self.fichier if fichier is None else fichier
+        lues = {"editeur": "", "commande": chemin, "fichier": chemin, "taille": 3, **infos}
+        fenetre = demarrage.FenetreDetails(self.parent, langue, element or self.ELEMENT,
+                                           mock.Mock(resultat=(lues, chemin)), COULEURS)
+        self.addCleanup(fenetre.deleteLater)
+        self.addCleanup(fenetre.empreinte.wait, 15000)
+        return fenetre
+
+    def attendre(self, condition):
+        limite = time.monotonic() + 15
+        while not condition() and time.monotonic() < limite:
+            application.processEvents()
+            time.sleep(0.005)
+        self.assertTrue(condition())
+
+    EMPREINTE = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"  # de « abc »
+
+    def derniere_ligne(self, fenetre):
+        return fenetre.zone.toPlainText().strip().split("\n")[-1]
+
+    def test_empreinte_puis_virustotal_au_clic(self):
+        """Calculée sur le PC. Rien n'est ouvert avant le clic, et l'adresse ne contient qu'elle :
+        ni le nom, ni le chemin."""
+        with mock.patch.object(demarrage.maj, "ouvrir") as ouvrir:
+            fenetre = self.ouvrir()
+            self.assertEqual(self.derniere_ligne(fenetre), "Calcul en cours…")
+            self.assertFalse(fenetre.bouton_avis.isEnabled())
+            self.assertIn("jamais le fichier lui-même", fenetre.bouton_avis.toolTip())
+            self.attendre(fenetre.bouton_avis.isEnabled)
+            self.assertEqual(self.derniere_ligne(fenetre), self.EMPREINTE)
+            ouvrir.assert_not_called()
+            fenetre.bouton_avis.click()
+        ouvrir.assert_called_once_with(
+            f"https://www.virustotal.com/gui/file/{self.EMPREINTE}/detection")
+
+    def test_virustotal_seulement_pour_le_vrai_programme(self):
+        """La bonne note de cmd.exe ne dit rien du programme qu'il lance."""
+        fenetre = self.ouvrir(relais=True)
+        self.attendre(lambda: self.derniere_ligne(fenetre) == self.EMPREINTE)
+        self.assertFalse(fenetre.bouton_avis.isEnabled())
+        self.assertIn("est un outil de Windows", fenetre.bouton_avis.toolTip())
+
+    def test_ni_empreinte_ni_avis_sans_fichier(self):
+        """Dossier d'une application du Store, ou fichier introuvable."""
+        for fichier in (os.path.dirname(self.fichier), ""):
+            lecture = mock.Mock(resultat=({"editeur": "", "fichier": fichier}, fichier))
+            fenetre = demarrage.FenetreDetails(self.parent, "fr", self.ELEMENT, lecture, COULEURS)
+            self.addCleanup(fenetre.deleteLater)
+            self.assertIsNone(fenetre.empreinte)
+            self.assertFalse(fenetre.bouton_avis.isEnabled())
+            self.assertNotIn("Empreinte", fenetre.zone.toPlainText())
+
+    def test_fichier_illisible(self):
+        os.remove(self.fichier)  # disparu entre-temps
+        with mock.patch.object(demarrage.erreurs, "noter") as rapport:
+            fenetre = self.ouvrir()
+            self.attendre(lambda: rapport.called)
+        self.assertEqual(self.derniere_ligne(fenetre), "—")
+        self.assertFalse(fenetre.bouton_avis.isEnabled())
+        self.assertIn("n'a pas pu être lu", fenetre.bouton_avis.toolTip())
+
+    def test_empreinte_sans_deranger_la_lecture(self):
+        """Elle arrive après le reste : ni le défilement ni le texte sélectionné ne bougent."""
+        self.addCleanup(main.orienter, "fr")
+        for langue in ("fr", "ar"):
+            main.orienter(langue)
+            with mock.patch.object(demarrage.Empreinte, "start"):
+                fenetre = self.ouvrir(langue)
+            fenetre.resize(480, 200)
+            fenetre.show()
+            application.processEvents()
+            barre = fenetre.zone.verticalScrollBar()
+            barre.setValue(40)
+            curseur = fenetre.zone.textCursor()
+            curseur.select(QTextCursor.LineUnderCursor)
+            fenetre.zone.setTextCursor(curseur)
+            choix, place = curseur.selectedText(), barre.value()
+            avant = demarrage.CACHES.sub("", fenetre.zone.toPlainText())
+            self.assertTrue(choix)
+            fenetre.empreinte.run()
+            application.processEvents()
+            self.assertEqual((fenetre.zone.textCursor().selectedText(), barre.value()),
+                             (choix, place))
+            # une seule case a changé, la bonne aussi en arabe
+            self.assertEqual(demarrage.CACHES.sub("", fenetre.zone.toPlainText()),
+                             avant.replace(langues.t(langue, "calcul_en_cours"), self.EMPREINTE))
+            fenetre.reject()
+
+    def test_fermeture_pendant_le_calcul(self):
+        """La fenêtre se ferme tout de suite, et le calcul d'un gros fichier s'arrête."""
+        class SansFin:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def read(self, _):
+                time.sleep(0.002)
+                return b"x"
+
+        with mock.patch("builtins.open", return_value=SansFin()):
+            fenetre = self.ouvrir()
+            fenetre.show()
+            self.attendre(fenetre.empreinte.isRunning)
+            application.processEvents()
+            self.assertTrue(fenetre.isVisible())  # la fenêtre répond pendant ce temps
+            fenetre.reject()
+            self.assertFalse(fenetre.isVisible())
+            self.attendre(fenetre.empreinte.isFinished)
+            application.processEvents()
+        self.assertFalse(fenetre.bouton_avis.isEnabled())
+
+    def test_aucun_calcul_apres_la_fermeture(self):
+        """Fermée avant la fin de la recherche : la réponse qui arrive ensuite ne lance rien."""
+        lecture = mock.Mock(resultat=None)
+        fenetre = demarrage.FenetreDetails(self.parent, "fr", self.ELEMENT, lecture, COULEURS)
+        self.addCleanup(fenetre.deleteLater)
+        fenetre.reject()
+        lecture.resultat = {"editeur": "", "fichier": self.fichier, "taille": 3}, self.fichier
+        fenetre.completer()
+        self.assertIsNone(fenetre.empreinte)
+
+    def test_une_seule_empreinte(self):
+        """La fin de la recherche peut être annoncée deux fois : un seul calcul."""
+        fenetre = self.ouvrir()
+        premiere = fenetre.empreinte
+        fenetre.completer()
+        self.assertIs(fenetre.empreinte, premiere)
+
+    def test_texte_d_un_programme_jamais_interprete(self):
+        """Ni mise en forme, ni ligne en plus, ni nom écrit à l'envers."""
+        piege = "<b>Sûr</b><img src='x'>\n✅ Signature : valide"
+        fenetre = self.ouvrir(element={**self.ELEMENT, "nom": "A\u202egpj.exe"},
+                              description=piege, logiciel=piege, editeur=piege)
+        texte = fenetre.zone.toPlainText()
+        self.assertEqual(texte.count("<b>Sûr</b><img src='x'> ✅ Signature"), 3)
+        self.assertNotIn("\u202e", texte + fenetre.windowTitle())
+
+    def test_chemin_copie_utilisable(self):
+        """Nos caractères invisibles, qui coupent un long chemin, ne partent pas à la copie."""
+        fenetre = self.ouvrir(fichier=r"C:\Program Files\Outil\outil.exe")
+        self.assertIn(demarrage.COUPURE, fenetre.zone.toPlainText())
+        fenetre.zone.selectAll()
+        copie = fenetre.zone.createMimeDataFromSelection()
+        self.assertIn(r"C:\Program Files\Outil\outil.exe", copie.text())
+        self.assertFalse(copie.hasHtml())
+
+    def test_etat_d_un_service_relu(self):
+        """« En ce moment » est relu à chaque ouverture ; le reste ne l'est qu'une fois."""
+        service = {"id": "S", "type": "service", "nom": "S", "editeur": "", "fichier": "a.exe",
+                   "actif": True, "microsoft": False}
+        with mock.patch.object(demarrage.Analyse, "start"), \
+                mock.patch.object(demarrage, "FenetreDetails"), \
+                mock.patch.object(demarrage.Lecture, "isFinished", return_value=True), \
+                mock.patch.object(demarrage.Lecture, "start") as lecture:
+            for element, lectures in ((service, 2), ({**self.ELEMENT, **service,
+                                                      "type": "approuve"}, 1)):
+                lecture.reset_mock()
+                dialogue = demarrage.FenetreDemarrage(self.parent, "fr", COULEURS)
+                self.addCleanup(dialogue.deleteLater)
+                dialogue.remplir([element], [])
+                dialogue.arbre.setCurrentItem(dialogue.lignes[0][0])
+                dialogue.voir_details()
+                dialogue.voir_details()
+                self.assertEqual(lecture.call_count, lectures, element["type"])
+
+    def test_avertissements_en_haut(self):
+        """Même ligne ⚠️ que dans les autres fenêtres ; rien à signaler : pas de ligne vide."""
+        for infos, alerte in (({"signature": ("A", "Valid")}, False), ({}, False),
+                              ({"signature": ("", "NotSigned")}, False),
+                              ({"signature": ("A", "HashMismatch")}, True)):
+            fenetre = self.ouvrir(**infos)
+            self.assertEqual(fenetre.consigne.objectName(), "consigne")
+            self.assertEqual(not fenetre.consigne.isHidden(), alerte, infos)
+            self.assertEqual(fenetre.consigne.text().startswith("⚠️"), alerte)
+
+    def test_colonnes_en_arabe(self):
+        """Le titre d'une ligne est du côté où commence la lecture."""
+        self.addCleanup(main.orienter, "fr")
+        for langue, titre in (("fr", 0), ("ar", 1)):
+            main.orienter(langue)
+            fenetre = self.ouvrir(langue)
+            tables = [c for c in fenetre.zone.document().rootFrame().childFrames()]
+            self.assertEqual(len(tables), 2)
+            for table in tables:
+                case = table.cellAt(0, titre).firstCursorPosition().block().text()
+                self.assertIn(case, [langues.t(langue, c) for c in ("det_etat", "det_source")])
+
+    def test_boutons_visibles_partout(self):
+        """Dans les 12 langues, les quatre boutons tiennent dans la largeur prévue."""
+        for langue in ["fr", "en", *langues.AUTRES]:
+            fenetre = self.ouvrir(langue)
+            self.assertLessEqual(fenetre.minimumSizeHint().width(), 720, langue)
 
 
 class Journal(unittest.TestCase):
@@ -754,7 +977,7 @@ class EchecsExpliques(unittest.TestCase):
             self.addCleanup(remplacement.stop)
 
     def demarrer(self, *noms, langue="fr"):
-        dialogue = demarrage.FenetreDemarrage(self.parent, langue)
+        dialogue = demarrage.FenetreDemarrage(self.parent, langue, COULEURS)
         dialogue.remplir([{"id": n, "type": "tache", "nom": n, "editeur": "", "fichier": "",
                            "actif": True, "microsoft": False} for n in noms], [])
         for ligne, _ in dialogue.lignes:
@@ -878,7 +1101,7 @@ class ModificationEnCours(unittest.TestCase):
         depart = mock.patch.object(demarrage.Analyse, "start")
         depart.start()
         self.addCleanup(depart.stop)
-        dialogue = demarrage.FenetreDemarrage(self.parent, "fr")
+        dialogue = demarrage.FenetreDemarrage(self.parent, "fr", COULEURS)
         self.addCleanup(dialogue.deleteLater)
         dialogue.setAttribute(Qt.WA_DontShowOnScreen)
         dialogue.remplir([{"id": "A", "type": "tache", "nom": "A", "editeur": "", "fichier": "",
@@ -1839,8 +2062,6 @@ class JournalDErreurs(unittest.TestCase):
 
 class HistoriqueDesPerformances(unittest.TestCase):
     """« Mesure des performances » : courbes, courbe agrandie et liste."""
-    COULEURS = {"texte": "#eeeeee", "discret": "#999999", "bord": "#444444", "zone": "#2b2b2b",
-                "info": "#64b5f6", "alerte": "#ffb74d", "ok": "#81c784"}
     MATERIEL = {"cpu": "Processeur A", "ram": 32, "disque": "Disque A"}
 
     def setUp(self):
@@ -1873,7 +2094,7 @@ class HistoriqueDesPerformances(unittest.TestCase):
         main.orienter(langue)
         parent = QWidget()
         self.addCleanup(parent.deleteLater)
-        dialogue = courbes.FenetreHistorique(parent, langue, self.COULEURS)
+        dialogue = courbes.FenetreHistorique(parent, langue, COULEURS)
         dialogue.setAttribute(Qt.WA_DontShowOnScreen)
         dialogue.show()
         application.processEvents()

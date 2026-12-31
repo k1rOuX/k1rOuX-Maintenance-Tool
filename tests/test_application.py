@@ -2,6 +2,7 @@
 import ast
 import contextlib
 import ctypes
+import functools
 import ipaddress
 import json
 import os
@@ -1265,11 +1266,13 @@ class DetailsDemarrage(unittest.TestCase):
                     mock.patch.object(demarrage, "composant", return_value=bibliotheque):
                 infos, fichier = demarrage.details(element)
             self.assertEqual(fichier, bibliotheque)
-        self.assertEqual(infos["signature"], ("Microsoft Windows", True))
+        self.assertEqual(infos["signature"], ("Microsoft Windows", "Valid"))
         self.assertEqual(infos["emplacement"], "\\Microsoft\\KeyPreGenTask")
-        texte = demarrage.texte_details(element, infos, "fr")
-        self.assertIn("Valide — Microsoft Windows", texte)
-        self.assertIn("{X}", texte)
+        _, description, essentiel, technique = demarrage.lignes_details("fr", element, infos)
+        self.assertEqual(description, "Clé")
+        self.assertIn(("det_signature", "ok", "✅ Valide — Microsoft Windows",
+                       langues.t("fr", "sig_valide_aide")), essentiel)
+        self.assertIn(("det_composant", "", "{X}", ""), technique)
 
     def test_application_du_store(self):
         element = {"type": "store", "nom": "FACEBOOK.317", "fichier": "StartupID", "editeur": "",
@@ -1321,7 +1324,8 @@ class DetailsDemarrage(unittest.TestCase):
     def test_lecture_en_arriere_plan(self):
         element = {"type": "service", "nom": "S", "fichier": "a.exe", "editeur": "E",
                    "actif": True}
-        self.assertIn("Recherche", demarrage.texte_details(element, {}, "fr", en_cours=True))
+        for ligne in demarrage.lignes_details("fr", element, {}, en_cours=True)[2][1:]:
+            self.assertIn("Recherche", ligne[2])
         lecture = demarrage.Lecture(element)
         with mock.patch.object(demarrage, "details", return_value=({"x": 1}, "f")):
             lecture.run()
@@ -1337,7 +1341,132 @@ class DetailsDemarrage(unittest.TestCase):
                 mock.patch.object(demarrage, "valeurs", return_value={}):
             infos, fichier = demarrage.details(element)
         self.assertEqual(fichier, "")
-        self.assertIn("Introuvable", demarrage.texte_details(element, infos, "fr"))
+        avis, description, essentiel, technique = demarrage.lignes_details("fr", element, infos)
+        self.assertEqual((avis, description), ([], "—"))
+        self.assertIn(("det_fichier", "", "Introuvable", ""), technique)
+        # la même absence s'écrit partout pareil, sans ligne vide ni valeur inventée
+        self.assertEqual({ligne[2] for ligne in essentiel[1:]}, {"—"})
+        self.assertIn(("det_droits", "", "—", ""), technique)
+
+    def lignes(self, element=None, **infos):
+        """{titre : (couleur, valeur, explication)} de la fenêtre « Détails », en français."""
+        element = {"type": "approuve", "nom": "Outil", "fichier": "", "editeur": "", "actif": True,
+                   "ruche": "HKCU", "sous": "Run", **(element or {})}
+        avis, description, essentiel, technique = demarrage.lignes_details("fr", element, infos)
+        return avis, description, {titre: suite for titre, *suite in essentiel + technique}
+
+    def test_signature_expliquee(self):
+        """Absente, fausse ou illisible : trois cas différents, jamais confondus."""
+        for signature, couleur, debut, alerte in (
+                (("Éditeur", "Valid"), "ok", "✅ Valide — Éditeur", False),
+                (("", "NotSigned"), "", "🔵 ", False),
+                (("Éditeur", "HashMismatch"), "alerte", "⚠️ ", True),
+                (("", "HashMismatch"), "alerte", "⚠️ ", True),
+                (("Éditeur", "NotTrusted"), "alerte", "⚠️ ", True),
+                (("", "UnknownError"), "", "🔵 ", False),
+                (("", "inconnu"), "", "🔵 ", False)):
+            with self.subTest(signature):
+                avis, _, lignes = self.lignes(signature=signature)
+                self.assertEqual(lignes["det_signature"][0], couleur)
+                self.assertTrue(lignes["det_signature"][1].startswith(debut))
+                self.assertEqual(any("⚠️" in a for a in avis), alerte)
+                if debut == "🔵 ":  # sans alarmer, avec un conseil
+                    self.assertTrue(lignes["det_signature"][2].startswith("💡 "))
+        self.assertEqual(self.lignes()[2]["det_signature"], ["", "—", ""])
+
+    def test_programme_lance_par_un_outil_de_windows(self):
+        """La bonne signature de cmd.exe ne dit rien du programme écrit dans la commande."""
+        systeme32 = r"C:\Windows\System32"
+        for fichier, commande, relais in (
+                (systeme32 + r"\cmd.exe", r'"C:\Windows\System32\cmd.exe" /c C:\x\a.bat', True),
+                (systeme32 + r"\rundll32.exe", r"rundll32.exe C:\x\a.dll,Lancer", True),
+                (systeme32 + r"\regsvr32.exe", r"C:\Windows\System32\regsvr32.exe /s a.dll", True),
+                (systeme32 + r"\cmd.exe", r'"C:\Windows\System32\cmd.exe"', False),
+                (r"C:\x\a.exe", r'"C:\x\a.exe" --discret', False)):
+            with self.subTest(commande):
+                self.assertEqual(demarrage.est_relais(fichier, commande), relais)
+        _, description, lignes = self.lignes(
+            relais=True, fichier=systeme32 + r"\cmd.exe", signature=("Microsoft Windows", "Valid"),
+            produit="Interpréteur de commandes", logiciel="Windows", editeur="")
+        couleur, valeur, aide = lignes["det_signature"]
+        self.assertEqual((couleur, valeur[0]), ("", "🔵"))
+        self.assertIn("cmd.exe", aide)
+        self.assertNotIn("det_logiciel", lignes)
+        self.assertEqual((description, lignes["det_editeur"][1]), ("—", "—"))
+
+    def test_moment_du_lancement(self):
+        def etat(element, **infos):
+            return self.lignes(element, **infos)[2]["det_etat"][1]
+
+        texte = functools.partial(langues.t, "fr")
+        tache, connexion, demarre = {"type": "tache"}, "MSFT_TaskLogonTrigger", "MSFT_TaskBootTrigger"
+        for element, declencheurs, attendu in (
+                ({}, (), ["moment_session"]),
+                ({"ruche": "HKLM"}, (), ["moment_tous"]),
+                ({"type": "lecture", "chemin": r"X\RunOnce"}, (), ["moment_unique"]),
+                ({"type": "service"}, (), ["moment_demarrage"]),
+                ({"type": "service", "differe": True}, (), ["moment_differe"]),
+                (tache, (), []),
+                (tache, (connexion,), ["moment_ouverture"]),
+                (tache, (demarre,), ["moment_demarrage"]),
+                (tache, (connexion, demarre), ["moment_deux"]),
+                (tache, (connexion, "MSFT_TaskDailyTrigger"), ["moment_ouverture", "moment_autres"])):
+            with self.subTest(element, declencheurs=declencheurs):
+                suite = " • ".join(texte(c) for c in attendu)
+                self.assertEqual(etat(element, declencheurs=set(declencheurs)),
+                                 texte("det_actif") + (f" — {suite}" if suite else ""))
+        # un élément désactivé ne se lance pas : rien sur le moment
+        self.assertEqual(etat({"actif": False}), texte("det_inactif"))
+
+    def test_droits_reconnus_sans_la_langue(self):
+        """« Système » se dit autrement en allemand : son identifiant, lui, ne change pas."""
+        for lu, attendu in (({"compte": "Système", "sid": "S-1-5-18", "niveau": "Limited"},
+                             "droits_systeme"),
+                            ({"compte": "LocalSystem"}, "droits_systeme"),
+                            ({"compte": r"NT AUTHORITY\LocalService"}, "droits_limites"),
+                            ({"compte": "Réseau", "sid": "S-1-5-20"}, "droits_limites"),
+                            ({"compte": "Léa", "niveau": "Highest"}, "droits_max"),
+                            ({"compte": "Léa", "niveau": "Limited"}, "droits_compte"),
+                            ({"compte": r".\Service"}, r".\Service"), ({}, "")):
+            self.assertEqual(demarrage.droits(lu), attendu, lu)
+
+    def test_derniere_execution(self):
+        """Windows rend l'année 1999 pour une tâche jamais lancée."""
+        self.assertEqual(demarrage.moment_lu("2026-12-30 21:05"), datetime(2026, 12, 30, 21, 5))
+        for texte in ("1999-11-30 00:00", "", "30/12/2026"):
+            self.assertIsNone(demarrage.moment_lu(texte))
+        tache = {"type": "tache"}
+        self.assertEqual(self.lignes(tache)[2]["det_derniere"][1], "—")
+        self.assertIn("21:05", self.lignes(
+            tache, derniere=datetime(2026, 12, 30, 21, 5))[2]["det_derniere"][1])
+
+    def test_description_toujours_affichee(self):
+        """« — » ou le texte, y compris quand il répète le nom : jamais de ligne absente."""
+        for infos, attendu in (({}, "—"), ({"produit": "Outil"}, "Outil"),
+                               ({"produit": "Horloge de bureau"}, "Horloge de bureau"),
+                               ({"produit": "a", "description": "Du service"}, "Du service")):
+            self.assertEqual(self.lignes(**infos)[1], attendu)
+
+    def test_meme_chemin_ecrit_une_fois(self):
+        chemin = r"C:\x\a.exe"
+        self.assertNotIn("det_commande", self.lignes(fichier=chemin, commande=f'"{chemin}"')[2])
+        self.assertIn("det_commande", self.lignes(fichier=chemin, commande=f'"{chemin}" -q')[2])
+
+    def test_informations_du_fichier(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            fichier = os.path.join(dossier, "a.exe")
+            with open(fichier, "wb") as f:
+                f.write(bytes(2048))
+            os.utime(fichier, (1_767_225_600,) * 2)
+            with mock.patch.object(demarrage, "interroger", return_value={
+                    "etat": "NotSigned", "sujet": ""}):
+                infos, trouve = demarrage.details({
+                    "type": "approuve", "nom": "a", "fichier": f'"{fichier}"', "editeur": "",
+                    "actif": True, "ruche": "HKLM", "sous": "Run"})
+        self.assertEqual((trouve, infos["taille"]), (fichier, 2048))
+        self.assertEqual(infos["date"], datetime.fromtimestamp(1_767_225_600))
+        self.assertEqual(infos["signature"], ("", "NotSigned"))
+        self.assertFalse(infos["relais"])
 
 
 class Progression(unittest.TestCase):

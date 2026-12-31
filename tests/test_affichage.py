@@ -290,7 +290,8 @@ class FenetresAColonnes(unittest.TestCase):
                      "fichier": "a.exe", "actif": True, "microsoft": False}
         entree = {"type": "demarrage", "ruche": "HKCU", "chemin": "Run", "valeur": "a",
                   "nom": "Exemple", "fichier": "a.exe"}
-        return (self.ouvrir(demarrage.FenetreDemarrage(self.parent, "fr"), [programme], []),
+        return (self.ouvrir(demarrage.FenetreDemarrage(
+                    self.parent, "fr", main.couleurs_fenetre()), [programme], []),
                 self.ouvrir(orphelins.FenetreOrphelins(self.parent, "fr"), [entree], ""))
 
     def test_meme_hauteur_de_ligne_partout(self):
@@ -867,8 +868,8 @@ class DefilementAuDoigt(unittest.TestCase):
         self.assertTrue(texte.textCursor().hasSelection())
 
     def test_toutes_les_zones_qui_defilent(self):
-        creation = re.compile(r"(\S+) = Q(?:ScrollArea|\w*TextEdit|TextBrowser"
-                              r"|(?:List|Tree|Table)(?:View|Widget))\(")
+        creation = re.compile(r"(\S+) = (?:Texte|QScrollArea|Q\w*TextEdit|QTextBrowser"
+                              r"|Q(?:List|Tree|Table)(?:View|Widget))\(")
         zones = 0
         for chemin in glob.glob(os.path.join(RACINE, "*.py")):
             with open(chemin, encoding="utf-8") as fichier:
@@ -877,7 +878,7 @@ class DefilementAuDoigt(unittest.TestCase):
                 zones += 1
                 with self.subTest(os.path.basename(chemin), zone=nom):
                     self.assertGreaterEqual(code.count(f"defiler_au_doigt({nom})"),
-                                            code.count(f"{nom} = Q"))
+                                            code.count(f"{nom} = Q") + code.count(f"{nom} = Texte("))
         self.assertEqual(zones, 7)  # sans les listes à cocher et le journal, déjà prévus
 
 
