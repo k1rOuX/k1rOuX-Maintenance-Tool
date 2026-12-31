@@ -1,4 +1,5 @@
 """Tests des fenêtres de choix et de confirmation : la touche Entrée ne lance jamais une action."""
+import gc
 import os
 import sys
 import tempfile
@@ -29,6 +30,7 @@ import historique
 import icones
 import langues
 import main
+import notification
 import originaux
 import orphelins
 import perso
@@ -551,6 +553,198 @@ class SansPointDeRestauration(unittest.TestCase):
                 main.MainWindow.demander_sans_point(fenetre, ["clean"])
             self.assertEqual(fenetre.signaler.call_count, attendues)
 
+
+
+class FausseZone:
+    """Les appels à Windows, notés au lieu d'être faits."""
+
+    def __init__(self, refus=()):
+        self.refus, self.appels, self.fenetres, self.icones = refus, [], {}, 0
+
+    def ouvrir(self, recevoir):
+        numero = len(self.appels) + 1
+        self.fenetres[numero] = recevoir
+        return numero
+
+    def fermer(self, fenetre):
+        del self.fenetres[fenetre]
+
+    def charger(self, chemin):
+        self.icones += 1
+        return 5 if os.path.isfile(chemin) else None
+
+    def liberer(self, icone):
+        self.icones -= 1
+
+    def demander(self, action, d):
+        etat = "cachée" if d.etat and d.masque else "visible"
+        texte = d.titre + "|" + d.texte if d.champs & notification.CHAMP_TEXTE else ""
+        self.appels.append((action, etat, texte))
+        return (action, etat) not in self.refus
+
+    def montrees(self):
+        return [(etat, texte) for action, etat, texte in self.appels if action == notification.MODIFIER]
+
+    def signal(self, evenement):
+        for recevoir in list(self.fenetres.values()):
+            recevoir(evenement)
+        application.processEvents()
+
+
+class Notifications(unittest.TestCase):
+    """Une icône apparaissait près de l'horloge à chaque notification, pendant 15 secondes."""
+
+    def ouvrir(self, *refus):
+        self.zone = FausseZone(refus)
+        remplacement = mock.patch.object(notification, "zone", return_value=self.zone)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+        self.vus = []
+        n = notification.Notification(main.chemin_ressource("icone.ico"))
+        n.cliquee.connect(lambda: self.vus.append("clic"))
+        n.finie.connect(lambda: self.vus.append("fin"))
+        return n
+
+    def assertRienNeReste(self, n):
+        self.assertEqual((self.zone.fenetres, self.zone.icones, n.donnees), ({}, 0, None))
+        self.assertEqual(self.zone.appels[-1][0], notification.RETIRER)
+        self.assertFalse(n.attente.isActive() or n.duree.isActive())
+
+    def test_icone_toujours_cachee(self):
+        for evenement, attendu in ((0x405, ["fin", "clic"]), (0x404, ["fin"]), (0x403, ["fin"])):
+            n = self.ouvrir()
+            n.montrer("Titre", "Texte")
+            self.zone.signal(notification.AFFICHEE)
+            n.secourir()  # délai passé : la notification est bien là, rien à refaire
+            self.assertEqual(self.vus, [])
+            self.zone.signal(evenement)
+            self.zone.signal(evenement)  # Windows répond parfois deux fois
+            self.assertEqual(self.vus, attendu)
+            self.assertEqual({etat for _, etat, _ in self.zone.appels}, {"cachée"})
+            self.assertEqual(self.zone.montrees(), [("cachée", "Titre|Texte")])
+            self.assertRienNeReste(n)
+
+    def test_double_reponse_dans_le_meme_instant(self):
+        n = self.ouvrir()
+        n.montrer("Titre", "Texte")
+        recevoir, = self.zone.fenetres.values()
+        recevoir(0x404)
+        recevoir(0x404)
+        application.processEvents()
+        self.assertEqual(self.vus, ["fin"])
+
+    def test_notification_jamais_perdue(self):
+        """Une version de Windows peut refuser l'icône cachée, ou l'accepter sans rien montrer."""
+        for refus in ((notification.AJOUTER, "cachée"), (notification.MODIFIER, "cachée"), None):
+            with self.subTest(refus):
+                n = self.ouvrir(*filter(None, [refus]))
+                n.montrer("Titre", "Texte")
+                if refus is None:
+                    self.assertTrue(n.attente.isActive())
+                    n.attente.timeout.emit()
+                self.assertEqual(self.zone.montrees()[-1], ("visible", "Titre|Texte"))
+                self.assertEqual((len(self.zone.fenetres), self.zone.icones), (1, 1))
+                self.assertFalse(n.attente.isActive())
+                self.assertTrue(n.duree.isActive())
+                self.zone.signal(0x400)  # clic sur l'icône elle-même
+                self.assertEqual(self.vus, ["fin", "clic"])
+                self.assertRienNeReste(n)
+
+    def test_tout_refuse(self):
+        """La maintenance mensuelle attend la fin pour se fermer : elle vient toujours."""
+        n = self.ouvrir(*[(notification.AJOUTER, etat) for etat in ("cachée", "visible")])
+        n.montrer("Titre", "Texte")
+        self.assertEqual((self.zone.fenetres, self.zone.icones), ({}, 0))
+        self.assertTrue(n.duree.isActive())
+        n.duree.timeout.emit()
+        self.assertEqual(self.vus, ["fin"])
+
+    def test_la_suivante_remplace_la_precedente(self):
+        n = self.ouvrir()
+        n.montrer("Un", "")
+        ancienne, = self.zone.fenetres.values()
+        ancienne(0x404)  # réponse encore en route
+        n.montrer("Deux", "")
+        application.processEvents()
+        self.assertEqual((self.vus, len(self.zone.fenetres), self.zone.icones), ([], 1, 1))
+        n.retirer()
+        self.assertRienNeReste(n)
+        nombre = len(self.zone.appels)
+        n.retirer()
+        self.assertEqual(len(self.zone.appels), nombre)
+
+    def test_textes_trop_longs(self):
+        """Windows limite les textes ; un emoji n'est jamais coupé en deux."""
+        n = self.ouvrir()
+        n.montrer("a" * 300, "é" * 254 + "🚀" + "b")
+        self.assertEqual(self.zone.montrees(), [("cachée", "a" * 63 + "|" + "é" * 254)])
+        self.assertEqual(notification.couper("🚀🚀", 4), "🚀🚀")
+        n.retirer()
+
+    def test_clic_ramene_la_fenetre(self):
+        fenetre = main.MainWindow()
+        self.addCleanup(fenetre.deleteLater)
+        self.ouvrir()
+        with mock.patch.object(fenetre, "activateWindow") as activer:
+            fenetre.signaler("Titre", "Texte")
+            self.zone.signal(notification.AFFICHEE)
+            activer.assert_not_called()
+            self.zone.signal(0x405)
+            activer.assert_called_once()
+        fenetre.signaler("Titre", "Texte")
+        fenetre.close()
+        self.assertRienNeReste(fenetre.notification)
+
+    def test_maintenance_mensuelle(self):
+        self.ouvrir()
+        with tempfile.TemporaryDirectory() as dossier:
+            reglages = QSettings(os.path.join(dossier, "r.ini"), QSettings.IniFormat)
+
+            def boucle():
+                self.assertEqual([e for e, _ in self.zone.montrees()], ["cachée"])
+                self.zone.signal(notification.AFFICHEE)
+                quitter.assert_not_called()
+                self.zone.signal(0x404)
+                quitter.assert_called_once()
+
+            appli = mock.Mock(exec_=boucle)
+            quitter = appli.quit
+            with mock.patch.object(main, "preferences", lambda: reglages), \
+                    mock.patch.object(main, "QApplication", return_value=appli):
+                main.prevenir_mensuelle("fr", "À voir\nDétail")
+        self.assertIn("|À voir\n", self.zone.montrees()[0][1])
+        self.assertEqual((self.zone.fenetres, self.zone.icones), ({}, 0))
+
+    def test_sans_windows(self):
+        n = notification.Notification("absente.ico")
+        with mock.patch.object(notification, "zone", return_value=None):
+            n.montrer("Titre", "Texte")
+            self.assertTrue(n.duree.isActive())
+            n.retirer()
+
+    @unittest.skipUnless(sys.platform == "win32", "fenêtre et messages de Windows")
+    def test_vraies_reponses_de_windows(self):
+        """Seule la notification elle-même est imitée."""
+        import ctypes
+        self.ouvrir()
+        n = notification.Notification(main.chemin_ressource("icone.ico"))
+        n.cliquee.connect(lambda: self.vus.append("clic"))
+        vraie = notification.Zone()
+        with mock.patch.object(notification, "zone", return_value=vraie), \
+                mock.patch.object(vraie, "demander", return_value=True):
+            n.montrer("Titre", "Texte")
+            fenetre = n.donnees.fenetre
+            self.assertTrue(n.donnees.icone)
+            self.assertEqual(n.donnees.taille, 976)
+            for evenement in (notification.AFFICHEE, 0x405):
+                ctypes.windll.user32.PostMessageW(
+                    ctypes.c_void_p(fenetre), notification.RAPPEL, ctypes.c_void_p(0),
+                    ctypes.c_void_p(1 << 16 | evenement))
+            limite = time.monotonic() + 5
+            while not self.vus and time.monotonic() < limite:
+                application.processEvents()
+            self.assertEqual(self.vus, ["clic"])
+            self.assertFalse(ctypes.windll.user32.IsWindow(ctypes.c_void_p(fenetre)))
 
 
 class BoutonParDefaut(unittest.TestCase):
@@ -1704,6 +1898,9 @@ class VraieFenetre(unittest.TestCase):
         self.addCleanup(main.orienter, "fr")
         self.addCleanup(application.setStyleSheet, application.styleSheet())
         self.addCleanup(application.setPalette, application.palette())
+        # Python détruirait une fenêtre d'un test précédent pendant que Qt les parcourt toutes
+        self.addCleanup(gc.collect)
+        gc.collect()
         for remplacement in (
                 mock.patch.object(main, "preferences", lambda: self.reglages),
                 mock.patch.object(main, "enregistrer_image", return_value=""),

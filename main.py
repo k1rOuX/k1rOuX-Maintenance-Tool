@@ -20,7 +20,7 @@ from datetime import datetime
 from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, QSize, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat
 from PyQt5.QtWidgets import (
-    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QSystemTrayIcon, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -50,6 +50,7 @@ import demarrage
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
+from notification import Notification
 from performances import PARTS
 from version import VERSION
 from langues import ARABE, entier, ligne_arabe, lisible, nombre, t
@@ -1114,14 +1115,8 @@ class MainWindow(QMainWindow):
         self.minuterie.setSingleShot(True)
         self.minuterie.setTimerType(Qt.PreciseTimer)
         self.minuterie.timeout.connect(self.battre)
-        # visible le temps d'une notification seulement ; un clic ramène la fenêtre
-        self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
-        self.tray.setToolTip("k1rOuX Maintenance Tool")
-        self.tray.activated.connect(self.revenir)
-        self.tray.messageClicked.connect(self.revenir)
-        self.masquage_tray = QTimer(self)
-        self.masquage_tray.setSingleShot(True)
-        self.masquage_tray.timeout.connect(self.tray.hide)
+        self.notification = Notification(chemin_ressource("icone.ico"), self)
+        self.notification.cliquee.connect(self.revenir)
         self.taches = self.bouton_taches = None
         self.creer_menu()
         taille = int(preferences().value("taille_journal", 10))
@@ -1132,9 +1127,7 @@ class MainWindow(QMainWindow):
         self.traduire()
 
     def signaler(self, titre, texte):
-        self.tray.show()  # Windows exige l'icône pour afficher la notification
-        self.tray.showMessage(titre, texte)
-        self.masquage_tray.start(15000)
+        self.notification.montrer(titre, texte)
 
     def revenir(self, *_):
         """Ramène la fenêtre au premier plan, sans changer sa taille."""
@@ -2398,7 +2391,7 @@ class MainWindow(QMainWindow):
             preferences().setValue("geometrie", self.saveGeometry())
             preferences().setValue("geometrie_echelle", affichage.echelle())
             self.verification.wait()  # sans limite : schtasks est déjà borné par son délai
-            self.tray.hide()  # pas d'icône fantôme après la fermeture
+            self.notification.retirer()  # rien ne reste après la fermeture
             event.accept()
 
 
@@ -2428,13 +2421,11 @@ def prevenir_mensuelle(langue, texte):
     if reglages.value("notifications", "oui") != "oui":
         return
     app = QApplication(sys.argv[:1])
-    icone = QSystemTrayIcon(QIcon(chemin_ressource("icone.ico")))
-    icone.show()  # Windows exige l'icône pour afficher la notification
-    icone.showMessage("k1rOuX Maintenance Tool",
-                      texte.split("\n")[0] + "\n" + t(langue, "mens_notif"))
-    QTimer.singleShot(15000, app.quit)
+    notification = Notification(chemin_ressource("icone.ico"))
+    notification.finie.connect(app.quit)
+    notification.montrer("k1rOuX Maintenance Tool",
+                         texte.split("\n")[0] + "\n" + t(langue, "mens_notif"))
     app.exec_()
-    icone.hide()
 
 
 def quitter(code, travail):
