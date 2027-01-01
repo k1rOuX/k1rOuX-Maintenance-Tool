@@ -644,6 +644,12 @@ class FausseZone:
         application.processEvents()
 
 
+def vraie_zone():
+    """Celle de l'application, jamais une deuxième : Windows garde la fonction de la première pour
+    toutes ses fenêtres, et Python plante dès que cette fonction n'existe plus."""
+    return notification.zone()
+
+
 class Notifications(unittest.TestCase):
     """Une icône apparaissait près de l'horloge à chaque notification, pendant 15 secondes."""
 
@@ -759,10 +765,11 @@ class Notifications(unittest.TestCase):
     def test_vraies_reponses_de_windows(self):
         """Seule la notification elle-même est imitée."""
         import ctypes
-        self.ouvrir()
+        self.vus = []
         n = notification.Notification(main.chemin_ressource("icone.ico"))
+        self.addCleanup(n.retirer)
         n.cliquee.connect(lambda: self.vus.append("clic"))
-        vraie = notification.Zone()
+        vraie = vraie_zone()
         with mock.patch.object(notification, "zone", return_value=vraie), \
                 mock.patch.object(vraie, "demander", return_value=True):
             n.montrer("Titre", "Texte")
@@ -855,8 +862,8 @@ class Logo(unittest.TestCase):
             for avant, apres in zip(images, images[1:]):
                 self.assertNotEqual(avant, apres, cote)
             centre = QRect(round(cote * .32), round(cote * .32), cote // 3, cote // 3)
-            self.assertEqual(len({bytes(i.copy(centre).constBits().asstring(4 * centre.width() ** 2))
-                                  for i in images}), 1, cote)
+            milieux = [i.copy(centre) for i in images]
+            self.assertTrue(all(milieu == milieux[0] for milieu in milieux), cote)
             couleurs = {images[0].pixelColor(x, y).name() for x in range(cote) for y in range(cote)}
             self.assertLessEqual({icones.BLANC, icones.VERT}, couleurs, cote)
 
@@ -877,7 +884,7 @@ class Logo(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "icônes de Windows")
     def test_vraies_icones_de_windows(self):
         """Seul l'ajout à la barre des tâches est imité."""
-        vraie = notification.Zone()
+        vraie = vraie_zone()
         logo = notification.LogoAnime()
         with mock.patch.object(notification, "zone", return_value=vraie), \
                 mock.patch.object(vraie, "demander", return_value=True):
