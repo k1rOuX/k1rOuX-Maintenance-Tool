@@ -1,8 +1,6 @@
-"""Fenêtre « À propos », rapport HTML et maintenance mensuelle planifiée."""
-import ctypes
+"""Fenêtre « À propos » et rapport HTML."""
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime
 from html import escape
@@ -16,18 +14,10 @@ from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMes
 import affichage
 import erreurs
 import maj
-import systeme
-import tableau
-from core import CoreMaintenance, est_admin
-from demarrage import montrer_dans_explorateur, powershell
+from demarrage import montrer_dans_explorateur
 from langues import t
 from questions import oui_non
 from version import AUTEUR, VERSION
-
-TACHE = "k1rOuX Maintenance mensuelle"
-CLES_AUTO = {"clean_temp": "clean", "run_chkdsk": "chkdsk"}  # sans risque et sans confirmation
-VERROU = "Global\\k1rOuX.MaintenanceTool"  # tenu par la fenêtre tant qu'elle est ouverte
-SANS_FENETRE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 # ---------- À propos ----------
@@ -259,117 +249,3 @@ pre {{ font-family: Consolas, monospace; white-space: pre-wrap; overflow-wrap: a
 <p class="avis">{escape(t(langue, "rapport_avis"))}</p>
 {sections}
 </body></html>"""
-
-
-# ---------- Maintenance mensuelle ----------
-
-def emplacement_protege():
-    """Seul un .exe dans Program Files peut être lancé automatiquement en administrateur :
-    ailleurs, n'importe quel programme pourrait le remplacer et obtenir ces droits."""
-    if not getattr(sys, "frozen", False):
-        return False
-    executable = os.path.normcase(os.path.realpath(sys.executable))
-    dossiers = (os.environ.get(v) for v in ("ProgramFiles", "ProgramFiles(x86)"))
-    return any(d and executable.startswith(os.path.normcase(d) + os.sep) for d in dossiers)
-
-
-def schtasks(*arguments, delai=30):
-    try:
-        return subprocess.run([systeme.outil("schtasks"), *arguments], capture_output=True,
-                              creationflags=SANS_FENETRE, timeout=delai).returncode == 0
-    except subprocess.TimeoutExpired:
-        return False
-
-
-def planifie():
-    return sys.platform == "win32" and schtasks("/Query", "/TN", TACHE, delai=4)
-
-
-def planifier(actif):
-    if not actif:
-        return schtasks("/Delete", "/TN", TACHE, "/F")
-    if not schtasks("/Create", "/TN", TACHE, "/TR", f'"{sys.executable}" --auto',
-                    "/SC", "MONTHLY", "/D", "1", "/ST", "12:00", "/RL", "HIGHEST", "/F"):
-        return False
-    if regler_tache():
-        return True
-    planifier(False)  # pas de tâche qui ne ferait pas ce qui est annoncé
-    return False
-
-
-# schtasks ne sait pas régler ceci : par défaut, Windows ne lance pas la tâche sur batterie, et
-# l'oublie si le PC est éteint à l'heure prévue. 4 : mettre à jour ; 3 : session ouverte
-REGLAGES_TACHE = r"""$s = New-Object -ComObject Schedule.Service
-$s.Connect()
-$d = $s.GetFolder('\')
-$t = $d.GetTask($env:TACHE).Definition
-$t.Settings.DisallowStartIfOnBatteries = $false
-$t.Settings.StopIfGoingOnBatteries = $false
-$t.Settings.StartWhenAvailable = $true
-$d.RegisterTaskDefinition($env:TACHE, $t, 4, $null, $null, 3) | Out-Null
-$r = $d.GetTask($env:TACHE).Definition.Settings
-"$($r.DisallowStartIfOnBatteries)|$($r.StopIfGoingOnBatteries)|$($r.StartWhenAvailable)"
-"""
-
-
-def regler_tache():
-    """Vrai si la tâche peut démarrer sur batterie, et se rattraper si le PC était éteint."""
-    try:
-        if powershell(REGLAGES_TACHE, TACHE=TACHE).strip() == "False|False|True":
-            return True
-        raise OSError("réglages refusés")
-    except OSError as e:
-        erreurs.noter(f"Réglages de la tâche planifiée : {e!r}")
-        return False
-
-
-def fenetre_ouverte():
-    noyau = ctypes.WinDLL("kernel32", use_last_error=True)
-    noyau.OpenMutexW.restype = ctypes.c_void_p
-    verrou = noyau.OpenMutexW(0x100000, False, VERROU)  # accès minimal
-    if verrou:
-        noyau.CloseHandle(ctypes.c_void_p(verrou))
-    return bool(verrou) or ctypes.get_last_error() == 5  # 5 : ouverte par un autre compte
-
-
-def maintenance_auto(langue, noter_date, prevenir):
-    """Exécution sans fenêtre lancée par le Planificateur de tâches (--auto).
-    prevenir(langue, texte) : appelé seulement s'il y a quelque chose à regarder.
-    Rend True si la maintenance est allée à son terme, avec au moins une étape réussie."""
-    if not est_admin():
-        erreurs.noter("Maintenance automatique : droits administrateur absents.")
-        return False
-    date = f"{datetime.now():%d/%m %H:%M}"
-    if fenetre_ouverte():  # une réparation y est peut-être en cours
-        prevenir(langue, "\n".join(["🔵 " + t(langue, "mens_ouverte", date=date),
-                                    "💡 " + t(langue, "mens_conseil")]))
-        return False
-    lignes, a_voir, reussie = [f"{datetime.now():%Y-%m-%d %H:%M} — v{VERSION}"], [], False
-    core = CoreMaintenance(log=lignes.append, langue=langue)
-    for methode in CLES_AUTO:
-        try:
-            succes, message = getattr(core, methode)()
-        except Exception as e:
-            succes, message = False, str(e)
-            erreurs.noter(f"Maintenance automatique, {methode} : {e!r}")
-        if core.partiel:
-            succes, core.partiel = None, False  # même règle que dans la fenêtre
-        icone, cle = tableau.icone(succes, None), CLES_AUTO[methode]
-        lignes.append(f"{icone} {message}")
-        if not succes:
-            a_voir.append(f"{icone} {t(langue, 'op_' + cle)}\n{message}")
-        if core.rapport:  # aucun journal à enregistrer ici : la sortie complète suit
-            lignes.append(core.rapport)
-            core.rapport = ""
-        noter_date(cle, succes)
-        reussie = reussie or succes is not False
-    try:
-        os.makedirs(erreurs.DOSSIER, exist_ok=True)
-        with open(os.path.join(erreurs.DOSSIER, "maintenance_auto.log"), "w",
-                  encoding="utf-8") as f:
-            f.write("\n".join(lignes))
-    except OSError as e:
-        erreurs.noter(str(e))
-    if a_voir:
-        prevenir(langue, "\n".join(["⚠️ " + t(langue, "mens_avis", date=date), *a_voir]))
-    return reussie

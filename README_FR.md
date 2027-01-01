@@ -148,7 +148,7 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session, et l'ouvre.
 - **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
 - **Fermer pendant une analyse** : la fenêtre peut se fermer pendant une simple lecture (disques, erreurs, réseau…), même si Windows ne répond plus. Pendant une opération qui modifie le PC, elle reste ouverte jusqu'à la fin.
-- **Maintenance mensuelle planifiée** (⚙️) : nettoyage temporaire et CHKDSK le 1er du mois à 12:00, quand votre session est ouverte, même sur batterie. Si le PC est éteint à ce moment-là, elle se fait dès que possible ensuite. Si l'application est déjà ouverte, elle n'est pas faite. Dans ce cas, ou si un résultat est à regarder, Windows affiche une notification et le journal le rappelle à la prochaine ouverture. Le `.exe` doit être placé dans `C:\Program Files`. Désactivez-la avant de le déplacer ou de le supprimer.
+- **Maintenance mensuelle planifiée** (⚙️) : chaque mois, elle supprime les fichiers temporaires de plus de 24 h, vérifie le disque (CHKDSK), l'image et les fichiers de Windows (DISM et SFC), puis lit la santé des disques, les erreurs récentes et les pilotes en problème. Elle contrôle sans réparer. Une notification prévient au début et à la fin ; si un problème est trouvé, l'application recommande la réparation adaptée à son ouverture suivante. Par défaut, elle se fait le 1er du mois à 12:00, même sur batterie ; le jour (de 1 à 28) et l'heure se choisissent, et la prochaine date est affichée dans ⚙️. Si le PC est éteint, si la session est fermée ou si l'application est ouverte à ce moment-là, elle se fait plus tard, environ 10 minutes après l'ouverture de la session. Le `.exe` doit être placé dans `C:\Program Files`. Après une mise à jour, ouvrez une fois la nouvelle version depuis ce dossier : la tâche l'utilisera. Désactivez l'option avant de déplacer ou de supprimer le `.exe`.
 - **À propos** (⚙️) : version, README et journal d'erreurs. **Effacer** supprime ce journal après confirmation ; **Ouvrir le dossier** montre son fichier.
 
 ## Confort
@@ -174,7 +174,8 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Langue** : français, anglais, allemand, russe, chinois, japonais, arabe, espagnol, portugais, italien, polonais, coréen. Au premier lancement, la langue de Windows est utilisée, sinon l'anglais.
 - **Thème** : Clair, Sombre, Laiton, Phosphore, Océan, Nuit violette, Sépia ou CX tribute (assorti au logo). Au premier lancement : CX tribute si Windows est en mode sombre, Clair sinon.
 - **Notifications** : activées ou non.
-- **Analyse au démarrage**, **recherche de nouvelles versions** et **maintenance mensuelle** : activées ou non.
+- **Analyse au démarrage** et **recherche de nouvelles versions** : activées ou non.
+- **Maintenance mensuelle planifiée** : l'activer, choisir le jour et l'heure, ou la désactiver. Sa prochaine date est affichée à côté.
 - **Exporter / importer les réglages** et **À propos**.
 
 Les messages renvoyés par les outils Windows restent dans la langue du système.
@@ -196,6 +197,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 | `maj_auto` | Recherche de nouvelles versions : `oui` ou `non` |
 | `maj_vue` | Dernière nouvelle version annoncée |
 | `maintenance` | Date de la dernière maintenance |
+| `mensuelle\` | Maintenance mensuelle : date de la dernière, interruption et réparation recommandée |
 | `taille_journal` | Taille du texte du journal |
 | `replie\` | Groupes repliés du panneau latéral |
 | `perso\` | Couleurs du thème personnalisé |
@@ -253,7 +255,7 @@ Le `.exe` n'est pas encore signé, et SmartScreen se méfie des programmes qu'il
 
 - **Nettoyage**, **Suppression de fichiers** et **Entrées orphelines** : seul ce que vous cochez est supprimé, et rien n'est coché au départ.
 - **Maintenance** : les fichiers temporaires créés et modifiés il y a plus de 24 h sont supprimés sans autre question. La corbeille n'est vidée qu'après confirmation. Chaque étape peut être décochée avec **Choisir les étapes**.
-- **Maintenance mensuelle planifiée**, si vous l'activez : les mêmes fichiers temporaires sont supprimés automatiquement.
+- **Maintenance mensuelle planifiée**, si vous l'activez : les mêmes fichiers temporaires sont supprimés automatiquement. Rien d'autre n'est supprimé, et rien n'est réparé sans vous.
 
 ### Pourquoi une mise à jour de logiciel échoue-t-elle ?
 
@@ -280,7 +282,8 @@ La maintenance s'interrompt et vous demande quoi faire : continuer sans point, o
 | `demarrage.py` | Programmes au démarrage |
 | `langues.py` | Textes français et anglais |
 | `traductions.py` | Autres langues |
-| `extras.py` | À propos, rapport HTML, planification |
+| `extras.py` | À propos, rapport HTML |
+| `mensuelle.py` | Maintenance mensuelle : tâche planifiée et exécution en arrière-plan |
 | `parcours.py` | Analyse rapide de l'espace disque |
 | `orphelins.py` | Entrées orphelines du registre : détection, sauvegarde, restauration |
 | `maj.py` | Recherche d'une nouvelle version sur GitHub |

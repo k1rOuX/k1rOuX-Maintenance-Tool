@@ -148,7 +148,7 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session, and opens it.
 * **Cancel scan**: interrupts the disk space analysis.
 * **Closing during a scan**: the window can be closed during a simple check (disks, errors, network…), even if Windows no longer answers. During an operation that changes the PC, it stays open until the end.
-* **Scheduled monthly maintenance** (⚙️): temp cleanup and CHKDSK on the 1st of each month at 12:00, when you are signed in, even on battery. If the PC is off at that time, it runs as soon as possible afterwards. If the app is already open, it does not run. In that case, or if a result needs your attention, Windows shows a notification and the log reminds you the next time you open the app. The `.exe` must be in `C:\Program Files`. Disable it before moving or deleting the file.
+* **Scheduled monthly maintenance** (⚙️): every month, it deletes temporary files older than 24 h, checks the disk (CHKDSK), the Windows image and the system files (DISM and SFC), then reads disk health, recent errors and problem drivers. It checks without repairing. A notification tells you when it starts and when it ends; if a problem is found, the app recommends the right repair the next time you open it. By default, it runs on the 1st of each month at 12:00, even on battery; you can choose the day (1 to 28) and the time, and the next date is shown in ⚙️. If the PC is off, if you are signed out or if the app is open at that time, it runs later, about 10 minutes after you sign in. The `.exe` must be in `C:\Program Files`. After an update, open the new version once from that folder: the task will then use it. Turn the option off before moving or deleting the `.exe`.
 * **About** (⚙️): version, README and error log. **Clear** deletes this log after confirmation; **Open folder** shows its file.
 
 ## Comfort
@@ -174,7 +174,8 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **Language**: French, English, German, Russian, Chinese, Japanese, Arabic, Spanish, Portuguese, Italian, Polish, Korean. On first launch, the Windows language is used, otherwise English.
 * **Theme**: Light, Dark, Brass, Phosphor, Ocean, Violet night, Sepia or CX tribute (matching the logo). On first launch: CX tribute if Windows is in dark mode, Light otherwise.
 * **Notifications**: on or off.
-* **Check at startup**, **new version check** and **monthly maintenance**: on or off.
+* **Check at startup** and **new version check**: on or off.
+* **Scheduled monthly maintenance**: turn it on, choose the day and the time, or turn it off. Its next date is shown next to it.
 * **Export / import settings** and **About**.
 
 Messages returned by Windows tools remain in the system language.
@@ -196,6 +197,7 @@ HKEY_CURRENT_USER\Software\k1rOuX\MaintenanceTool
 |`maj_auto`|New version check: `oui` (yes) or `non` (no)|
 |`maj_vue`|Last new version announced|
 |`maintenance`|Date of the last maintenance|
+|`mensuelle\`|Monthly maintenance: date of the last one, interruption and recommended repair|
 |`taille_journal`|Log text size|
 |`replie\`|Collapsed groups of the side panel|
 |`perso\`|Custom theme colors|
@@ -253,7 +255,7 @@ The `.exe` is not signed yet, and SmartScreen is wary of programs it does not kn
 
 - **Cleanup**, **Deleting files** and **Orphaned entries**: only what you tick is deleted, and nothing is ticked at first.
 - **Maintenance**: temporary files created and last modified more than 24 hours ago are deleted without a further question. The recycle bin is emptied only after confirmation. Each step can be unticked with **Choose steps**.
-- **Monthly scheduled maintenance**, if you turn it on: the same temporary files are deleted automatically.
+- **Monthly scheduled maintenance**, if you turn it on: the same temporary files are deleted automatically. Nothing else is deleted, and nothing is repaired without you.
 
 ### Why does a software update fail?
 
@@ -280,7 +282,8 @@ Maintenance pauses and asks what to do: continue without it, or cancel before th
 |`demarrage.py`|Startup programs|
 |`langues.py`|French and English texts|
 |`traductions.py`|Other languages|
-|`extras.py`|About, HTML report, scheduling|
+|`extras.py`|About, HTML report|
+|`mensuelle.py`|Monthly maintenance: scheduled task and background run|
 |`parcours.py`|Fast disk space scan|
 |`orphelins.py`|Orphaned registry entries: detection, backup, restore|
 |`maj.py`|New version check on GitHub|

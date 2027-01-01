@@ -114,6 +114,7 @@ def charger_application(reglages, rythme):
     import erreurs
     import historique
     import main
+    import mensuelle
     import serveurs_dns
     import smart
     import suivi_maj
@@ -155,11 +156,12 @@ def charger_application(reglages, rythme):
     erreurs.FICHIER = donnees.FICHIER_ERREURS
     erreurs.journaux = lambda: [donnees.FICHIER_ERREURS]
     diagnostic.redemarrage_en_attente = main.redemarrage_en_attente = lambda: False
-    main.extras.planifie = lambda: False
+    mensuelle.planifiee = lambda: False
+    mensuelle.emplacement_protege = lambda: True
     main.extras.lire = lambda _: donnees.JOURNAL_ERREURS
     main.couleur_accent = lambda: donnees.ACCENT
     main.preferences = lambda: QSettings(reglages, QSettings.IniFormat)
-    main.datetime = Horloge
+    main.datetime = mensuelle.datetime = Horloge
     main.time = SimpleNamespace(**{**vars(time), "monotonic": rythme.ecoulees})
     main.shutil = SimpleNamespace(disk_usage=lambda _: SimpleNamespace(
         total=donnees.ESPACE_TOTAL, free=donnees.ESPACE_LIBRE))
@@ -424,6 +426,31 @@ def historique(atelier, chemin, langue, theme, page=0):
     atelier.dialogue(fenetre.ouvrir_historique, prendre).save(chemin, optimize=True)
 
 
+def mensuelle(atelier, chemin, langue, theme, activee=False):
+    """Maintenance mensuelle : l'activer, ou changer le jour et l'heure."""
+    fenetre, tache = atelier.ouvrir(langue, theme), None
+    if activee:
+        module = atelier.main.mensuelle
+        prevue = module.prochaine(15, 20 * 60, module.datetime.now())
+        tache = module.Tache(15, 20 * 60, "", prevue, True, True, "", "")
+    atelier.dialogue(lambda: fenetre.choisir_mensuelle(tache)).save(chemin, optimize=True)
+
+
+def reparation(atelier, chemin, langue, theme):
+    """Le rappel du journal après une maintenance mensuelle, avec les réparations conseillées."""
+    from langues import t
+    fenetre = atelier.ouvrir(langue, theme)
+    preferences, date = atelier.main.preferences(), atelier.donnees.MAINTENANT - timedelta(days=1)
+    preferences.setValue("mensuelle/reparer", "chkdsk,sfc")
+    preferences.setValue("mensuelle/bilan", "\n".join((
+        "⚠️ " + t(langue, "mens_avis", date=f"{date:%d/%m} 12:46"),
+        "❌ " + t(langue, "op_chkdsk"), t(langue, "fs_non", code=3),
+        "⚠️ " + t(langue, "op_sfc"), t(langue, "sfc_abime"))))
+    fenetre.montrer_mensuelle()
+    attendre(lambda: True)
+    atelier.cadre(fenetre).save(chemin, optimize=True)
+
+
 def langue_entiere(atelier, chemin, langue):
     """Tous les groupes ouverts, dans une fenêtre assez haute pour les montrer."""
     fenetre = atelier.ouvrir(langue, "sombre", [g for g, _ in atelier.main.GROUPES], [ANALYSE])
@@ -557,7 +584,7 @@ def liste_des_images():
         for theme in ("sombre", "clair"):
             images[f"controle/principale_{echelle * 100:g}_{theme}.png"] = (
                 echelle, principale, "fr", theme, ("grp_nettoyage", "grp_logiciels"))
-    for prendre in (nettoyage, demarrage, erreurs):
+    for prendre in (nettoyage, demarrage, erreurs, mensuelle, reparation):
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
             images[f"controle/{prendre.__name__}_{echelle * 100:g}_{theme}.png"] = (
                 echelle, prendre, "fr", theme)
@@ -568,6 +595,7 @@ def liste_des_images():
     for langue in ("de", "ru", "ar", "ja", "zh", "ko"):
         images[f"controle/langue_{langue}.png"] = 1, langue_entiere, langue
         images[f"controle/historique_{langue}.png"] = 1, historique, langue, "sombre", 1
+        images[f"controle/mensuelle_{langue}.png"] = 1, mensuelle, langue, "sombre", True
     return images
 
 

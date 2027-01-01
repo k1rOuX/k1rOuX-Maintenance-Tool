@@ -18,9 +18,9 @@ from ctypes import wintypes
 from datetime import datetime
 
 from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, QSize, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
-from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat
+from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat, QValidator
 from PyQt5.QtWidgets import (
-    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QSpinBox, QStackedWidget, QListWidget, QListWidgetItem,
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QSpinBox, QGridLayout, QStackedWidget, QListWidget, QListWidgetItem,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -50,6 +50,7 @@ import demarrage
 from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
+import mensuelle
 from notification import Notification
 from memoire import TESTS
 from performances import PARTS
@@ -276,12 +277,13 @@ class ChoixEtapes(QPushButton):
         super().leaveEvent(event)
 
 
-class Minutes(QSpinBox):
-    """Durée tapée, ou réglée avec les boutons − et +, faciles à toucher du doigt."""
+class Nombre(QSpinBox):
+    """Nombre tapé, ou réglé avec les boutons − et +, faciles à toucher du doigt."""
+    PAS = 1
 
-    def __init__(self, valeur, maximum):
+    def __init__(self, valeur, maximum, minimum=1):
         super().__init__()
-        self.setRange(1, maximum)
+        self.setRange(minimum, maximum)
         self.setValue(valeur)
         self.setLocale(QLocale.c())  # mêmes chiffres que dans le reste de l'application
         self.setFocusPolicy(Qt.StrongFocus)
@@ -296,9 +298,10 @@ class Minutes(QSpinBox):
             bouton.clicked.connect(pas)
 
     def stepBy(self, pas):
-        """De 5 en 5, en passant par les multiples de 5."""
+        """De PAS en PAS, en passant par ses multiples."""
         avant = self.value()
-        self.setValue(((avant // 5 + pas) if pas > 0 else -(-avant // 5) + pas) * 5)
+        self.setValue(((avant // self.PAS + pas) if pas > 0 else -(-avant // self.PAS) + pas)
+                      * self.PAS)
 
     def keyPressEvent(self, evenement):
         # Entrée valide le nombre, sans déclencher aussi le bouton coloré (« Annuler »)
@@ -309,10 +312,52 @@ class Minutes(QSpinBox):
             super().keyPressEvent(evenement)
 
     def wheelEvent(self, evenement):
-        if self.hasFocus():  # sinon la molette changerait la durée sans qu'on le voie
+        if self.hasFocus():  # sinon la molette changerait la valeur sans qu'on le voie
             super().wheelEvent(evenement)
         else:
             evenement.ignore()
+
+
+class Minutes(Nombre):
+    PAS = 5
+
+
+class Heure(Nombre):
+    """Heure de la journée, en minutes depuis minuit ; « 20 », « 20:30 », « 20h30 » ou « 2030 »."""
+    PAS = 30
+    SAISIE = re.compile(r"(\d{1,2})(?:[:hH. ]?([0-5]\d))?")
+
+    def __init__(self, valeur):
+        super().__init__(valeur, 24 * 60 - 1, 0)
+
+    def stepBy(self, pas):
+        """Après 23:30 vient 00:00, et l'inverse."""
+        avant = self.value()
+        rang = (avant // self.PAS + pas) if pas > 0 else -(-avant // self.PAS) + pas
+        self.setValue(rang * self.PAS % (24 * 60))
+
+    def textFromValue(self, valeur):
+        return "{:02}:{:02}".format(*divmod(valeur, 60))
+
+    def lue(self, texte):
+        """Minutes depuis minuit, ou None si ce n'est pas une heure."""
+        trouve = self.SAISIE.fullmatch(texte.strip())
+        if not trouve or int(trouve[1]) > 23:
+            return None
+        return int(trouve[1]) * 60 + int(trouve[2] or 0)
+
+    def valueFromText(self, texte):
+        lue = self.lue(texte)
+        return self.value() if lue is None else lue
+
+    def validate(self, texte, position):
+        if self.lue(texte) is not None:
+            return QValidator.Acceptable, texte, position
+        possible = re.fullmatch(r"\s*\d{0,2}[:hH. ]?\d{0,2}\s*", texte)
+        return QValidator.Intermediate if possible else QValidator.Invalid, texte, position
+
+    def fixup(self, _):
+        return self.textFromValue(self.value())  # saisie incomplète : l'heure d'avant revient
 
 
 class Pastille(QPushButton):
@@ -933,15 +978,22 @@ class Worker(QThread):
 
 class VerifPlanification(QThread):
     """Interroge le Planificateur de tâches sans retarder l'affichage."""
-    resultat = pyqtSignal(bool)
+    resultat = pyqtSignal(object, list)  # mensuelle.Tache ou None, et ce que le journal en dira
+
+    def __init__(self, langue):
+        super().__init__()  # sans parent : elle peut finir après la fenêtre
+        self.langue = langue
 
     def run(self):
-        active = extras.planifie()
-        self.resultat.emit(active)
-        # tâche créée par une version précédente : elle ne démarrait pas sur batterie
-        reglages = preferences()
-        if active and reglages.value("mensuelle/reglee", "") != "1" and extras.regler_tache():
-            reglages.setValue("mensuelle/reglee", "1")
+        try:
+            self.resultat.emit(*mensuelle.verifier(self.langue, preferences()))
+        except OSError as e:
+            erreurs.noter(f"Lecture de la tâche planifiée : {e!r}")
+            self.resultat.emit(INCONNUE, [])
+
+
+# la tâche existe, mais Windows n'a pas rendu ses réglages
+INCONNUE = mensuelle.Tache(mensuelle.JOUR, mensuelle.HEURE, "", None, True, False, "", None)
 
 
 class MainWindow(QMainWindow):
@@ -1104,6 +1156,12 @@ class MainWindow(QMainWindow):
             bouton.clicked.connect(lambda _, c=cle: self.lancer([c]))
             bouton.hide()
             principal.addWidget(bouton)
+        # conseillé par la maintenance mensuelle, qui contrôle sans réparer
+        self.reparer_windows = QPushButton()
+        self.reparer_windows.setObjectName("principal")
+        self.reparer_windows.clicked.connect(lambda: self.lancer(["restore", "dism", "sfc"]))
+        self.reparer_windows.hide()
+        principal.addWidget(self.reparer_windows)
         self.suite_reseau = ""  # "netfix" puis "netreset", après un diagnostic en échec
         self.bouton_reseau = QPushButton()
         self.bouton_reseau.setObjectName("principal")
@@ -1251,10 +1309,11 @@ class MainWindow(QMainWindow):
         self.action_planif = menu.addAction("")
         self.action_planif.setCheckable(True)
         self.action_planif.setEnabled(False)  # le temps de connaître l'état réel
-        self.verification = VerifPlanification(self)
+        self.tache_mensuelle = None
+        self.verification = VerifPlanification(self.langue)
         self.verification.resultat.connect(self.montrer_planification)
         self.verification.start()
-        self.action_planif.triggered.connect(self.basculer_planification)
+        self.action_planif.triggered.connect(self.regler_mensuelle)
         self.action_exporter = menu.addAction("")
         self.action_exporter.triggered.connect(self.exporter_reglages)
         self.action_importer = menu.addAction("")
@@ -1409,6 +1468,8 @@ class MainWindow(QMainWindow):
             self.titrer(groupe)
         self.titre_journal.setText(t(self.langue, "journal").upper())
         self.reparer.setText(t(self.langue, "op_repair"))
+        self.reparer_windows.setText(t(self.langue, "reparer_windows"))
+        self.reparer_windows.setToolTip(t(self.langue, "aide_reparer_windows"))
         self.restaurer_dns.setText(t(self.langue, "op_dnsrestore"))
         self.site_memtest.setText(t(self.langue, "mem_site"))
         self.diagnostic_memoire.setText(t(self.langue, "mem_windows"))
@@ -1431,7 +1492,7 @@ class MainWindow(QMainWindow):
         self.action_demarrage.setText(t(self.langue, "analyse_demarrage"))
         self.action_maj.setText(t(self.langue, "maj_auto"))
         self.maj_appli.setText("⬇  " + t(self.langue, "maj_dispo", v=self.version_disponible))
-        self.action_planif.setText(t(self.langue, "planif"))
+        self.nommer_mensuelle()
         self.action_apropos.setText(t(self.langue, "apropos"))
         self.action_exporter.setText(t(self.langue, "exporter"))
         self.action_importer.setText(t(self.langue, "importer"))
@@ -1693,6 +1754,11 @@ class MainWindow(QMainWindow):
         """sans_point : maintenance dont le point de restauration est décoché.
         lus : étapes d'une maintenance déjà lues, donc sautées ; None hors maintenance."""
         if self.worker and self.worker.isRunning():
+            return
+        # Windows refuse deux DISM à la fois ; la maintenance mensuelle contrôle aussi le disque
+        if {"chkdsk", "repair", "dism", "sfc", "winsxs"} & set(cles) and mensuelle.ouvert(
+                mensuelle.VERROU_AUTO):
+            QMessageBox.information(self, self.windowTitle(), t(self.langue, "mens_en_fond"))
             return
         demandees = cles
         if {"dism", "sfc"} & set(cles):
@@ -2343,27 +2409,184 @@ class MainWindow(QMainWindow):
                 except OSError as e:
                     erreurs.noter(f"Ouverture du rapport : {e!r}")
 
-    def montrer_planification(self, active):
-        self.action_planif.setChecked(active)
+    def montrer_planification(self, tache, messages=()):
+        self.tache_mensuelle = tache
+        self.nommer_mensuelle()
         self.action_planif.setEnabled(True)
+        if messages:
+            self.dire_mensuelle(list(messages))
+
+    def nommer_mensuelle(self):
+        """Dans ⚙ : la prochaine date à côté de l'option."""
+        date = self.tache_mensuelle and mensuelle.annoncer_date(self.langue, self.tache_mensuelle)
+        self.action_planif.setText(t(self.langue, "planif") + "…" + (
+            "\t" + t(self.langue, "mens_menu", quand=date) if date else ""))
+        self.action_planif.setChecked(bool(self.tache_mensuelle))
+
+    def dire_mensuelle(self, messages):
+        """Dans le journal, mais jamais au milieu du résultat d'une opération."""
+        if self.worker and self.worker.isRunning():
+            QTimer.singleShot(500, lambda: self.dire_mensuelle(messages))
+            return
+        self.ajouter_titre(t(self.langue, "planif"))
+        for message in messages:
+            self.ajouter_log(message)
 
     def montrer_mensuelle(self):
-        """Dernière maintenance mensuelle, une seule fois et seulement s'il faut la regarder."""
-        bilan = preferences().value("mensuelle/bilan", "")
-        if bilan:
-            preferences().remove("mensuelle/bilan")
-            self.ajouter_titre(t(self.langue, "planif"))
-            self.ajouter_log(bilan)
+        """Maintenance mensuelle en cours, interrompue, ou à regarder : dit une seule fois. Le
+        bouton d'une réparation conseillée, lui, reste jusqu'à ce qu'elle soit faite."""
+        messages = [mensuelle.interrompue(self.langue, preferences())]
+        if mensuelle.ouvert(mensuelle.VERROU_AUTO):
+            messages.append("🔵 " + t(self.langue, "mens_en_fond"))
+        messages.append(str(preferences().value("mensuelle/bilan", "") or ""))
+        preferences().remove("mensuelle/bilan")
+        self.montrer_reparations()
+        if messages[-1]:
+            conseil = self.conseil_reparation()
+            messages[-1] += "\n💡 " + conseil if conseil else ""
+        messages = [m for m in messages if m]
+        if messages:
+            self.dire_mensuelle(messages)
 
-    def basculer_planification(self, actif):
-        if actif and not extras.emplacement_protege():
-            QMessageBox.information(self, self.windowTitle(), t(self.langue, "planif_refus"))
-        elif not actif or self.confirmer("planif_info"):
-            if extras.planifier(actif):
-                preferences().setValue("mensuelle/reglee", "1")
-            else:
-                QMessageBox.warning(self, self.windowTitle(), t(self.langue, "planif_erreur"))
-        self.action_planif.setChecked(extras.planifie())  # état réel de Windows
+    def a_reparer(self):
+        """Étapes de la maintenance mensuelle dont la réparation est conseillée."""
+        lues = str(preferences().value("mensuelle/reparer", "") or "").split(",")
+        return [cle for cle in ("chkdsk", "dism", "sfc") if cle in lues]
+
+    def conseil_reparation(self):
+        """Quelle réparation lancer, et dans quel ordre."""
+        cles = self.a_reparer()
+        disque, windows = (t(self.langue, c).lstrip("🛠 ") for c in ("op_repair", "reparer_windows"))
+        if cles == ["chkdsk"]:
+            return t(self.langue, "mens_conseil_un", nom=disque)
+        if "chkdsk" in cles:
+            return t(self.langue, "mens_conseil_deux", disque=disque, windows=windows)
+        return t(self.langue, "mens_conseil_un", nom=windows) if cles else ""
+
+    def montrer_reparations(self, resultats=()):
+        """resultats : [(étape, réussie)] de ce qui vient d'être lancé, et qui règle un problème."""
+        cles = self.a_reparer()
+        faites = {{"repair": "chkdsk"}.get(cle, cle) for cle, succes in resultats if succes}
+        restantes = [cle for cle in cles if cle not in faites]
+        if restantes != cles:
+            preferences().setValue("mensuelle/reparer", ",".join(restantes))
+        if "chkdsk" in restantes:
+            self.reparer.show()
+        self.reparer_windows.setVisible(bool({"dism", "sfc"} & set(restantes)))
+
+    def regler_mensuelle(self):
+        """Activer, modifier ou désactiver : la case de ⚙ montre toujours l'état réel."""
+        tache = self.tache_mensuelle
+        self.nommer_mensuelle()  # le clic a changé la case
+        refus = None
+        if not tache and not mensuelle.emplacement_protege():
+            refus = "planif_refus"
+        elif not tache and mensuelle.autre_compte():
+            refus = "mens_compte"
+        if refus:
+            QMessageBox.information(self, self.windowTitle(), t(self.langue, refus))
+            return
+        choix = self.choisir_mensuelle(tache)
+        if choix is None:
+            return
+        if choix == ():
+            reussi = mensuelle.supprimer()
+            if reussi:  # l'activer de nouveau repart de zéro
+                for cle in ("mois", "faite", "essais", "en_cours", "ouverte"):
+                    preferences().remove("mensuelle/" + cle)
+                self.montrer_planification(None)
+        else:
+            jour, heure = choix
+            # une copie ouverte ailleurs que dans « Program Files » garde le .exe de la tâche
+            programme = None if mensuelle.emplacement_protege() else (
+                tache.programme if tache and tache.complete and tache.version
+                and mensuelle.protege(tache.programme) else "")
+            if programme == "":
+                QMessageBox.information(self, self.windowTitle(), t(self.langue, "planif_refus"))
+                return
+            nouvelle = mensuelle.enregistrer(self.langue, jour, heure, self.date_mensuelle(
+                tache, jour, heure)[0], programme)
+            reussi = nouvelle is not None
+            if reussi:
+                preferences().remove("mensuelle/reglee")  # réglage des versions précédentes
+                self.montrer_planification(nouvelle)
+        if not reussi:
+            QMessageBox.warning(self, self.windowTitle(), t(self.langue, "planif_erreur"))
+
+    def date_mensuelle(self, tache, jour, heure):
+        """(prochaine date, celle de ce mois est déjà faite) pour ce jour et cette heure."""
+        if tache and tache.prevue and (jour, heure) == (tache.jour, tache.heure):
+            return tache.prevue, False  # rien ne change, pas même un rattrapage attendu
+        maintenant, fait = datetime.now(), mensuelle.mois_fait(preferences(), tache)
+        date = mensuelle.prochaine(jour, heure, maintenant, fait)
+        return date, date != mensuelle.prochaine(jour, heure, maintenant)
+
+    def choisir_mensuelle(self, tache):
+        """(jour, heure), () pour désactiver, ou None si annulé."""
+        dialogue = QDialog(self)
+        dialogue.setWindowTitle(t(self.langue, "planif"))
+        dialogue.setMinimumWidth(500)
+        disposition = QVBoxLayout(dialogue)
+        disposition.setSpacing(9)
+
+        def texte(contenu, nom=""):
+            etiquette = QLabel(contenu)
+            etiquette.setObjectName(nom)
+            etiquette.setWordWrap(True)
+            disposition.addWidget(etiquette)
+            return etiquette
+
+        texte(t(self.langue, "mens_texte"))
+        texte(t(self.langue, "mens_texte_2"))
+        jour = Nombre(tache.jour if tache else mensuelle.JOUR, mensuelle.JOUR_MAX)
+        heure = Heure(tache.heure if tache else mensuelle.HEURE)
+        grille = QGridLayout()
+        grille.setHorizontalSpacing(6)
+        grille.setVerticalSpacing(8)
+        for rang, (champ, nom, unite) in enumerate((
+                (jour, "mens_jour", t(self.langue, "mens_jour_unite", n=mensuelle.JOUR_MAX)),
+                (heure, "mens_heure", t(self.langue, "mens_heure_unite")))):
+            champ.setFixedWidth(70)
+            moins, plus = champ.boutons
+            etiquette = QLabel(t(self.langue, nom))
+            etiquette.setBuddy(champ)
+            for colonne, element in enumerate((etiquette, moins, champ, plus, QLabel(unite))):
+                grille.addWidget(element, rang, colonne)
+        grille.setColumnStretch(5, 1)
+        disposition.addLayout(grille)
+        suite = texte("", "prochaine")
+        suite.setTextFormat(Qt.RichText)
+
+        def actualiser():
+            date, deja = self.date_mensuelle(tache, jour.value(), heure.value())
+            date = (t(self.langue, "mens_bientot") if date <= datetime.now()
+                    else mensuelle.quand(self.langue, date))
+            suite.setText(f"<b>{escape(t(self.langue, 'mens_prochaine', quand=date))}</b>"
+                          + (" " + escape(t(self.langue, "mens_deja")) if deja else ""))
+
+        for champ in (jour, heure):
+            champ.valueChanged.connect(actualiser)
+        actualiser()
+        texte(t(self.langue, "mens_plus_tard"), "discret")
+        ligne, boutons = QHBoxLayout(), QDialogButtonBox()
+        if tache:
+            desactiver = QPushButton(t(self.langue, "mens_desactiver"))
+            desactiver.setAutoDefault(False)
+            desactiver.clicked.connect(lambda: dialogue.done(2))
+            ligne.addWidget(desactiver)
+        ligne.addStretch()
+        boutons.addButton(t(self.langue, "mens_enregistrer" if tache else "mens_activer"),
+                          QDialogButtonBox.AcceptRole)
+        annuler = boutons.addButton(t(self.langue, "annuler"), QDialogButtonBox.RejectRole)
+        boutons.accepted.connect(dialogue.accept)
+        boutons.rejected.connect(dialogue.reject)
+        ligne.addWidget(boutons)
+        disposition.addLayout(ligne)
+        annuler.setDefault(True)  # une fois dans la fenêtre : sinon Qt choisit l'autre bouton
+        reponse = dialogue.exec_()
+        if reponse == 2:
+            return ()
+        return (jour.value(), heure.value()) if reponse == QDialog.Accepted else None
 
     def avancement(self, valeur):
         """Une valeur négative signale une étape de durée inconnue."""
@@ -2382,6 +2605,7 @@ class MainWindow(QMainWindow):
             self.taches.setValue(0)
             self.taches.setVisible(not libre)
         self.reparer.setEnabled(libre)
+        self.reparer_windows.setEnabled(libre)
         self.bouton_reseau.setEnabled(libre)
         self.confirmer_memoire.setEnabled(libre)
         self.restaurer_dns.setEnabled(libre)
@@ -2429,6 +2653,9 @@ class MainWindow(QMainWindow):
             texte = f"{self.conclure_maintenance(resultats)}\n\n{texte}".strip()
         if self.worker.erreurs is not None:
             self.reparer.setVisible(self.worker.erreurs)
+        self.montrer_reparations([
+            (cle, succes or (cle == "chkdsk" and self.worker.erreurs is False))
+            for cle, (_, succes, _) in zip(self.worker.cles, resultats)])
         if self.worker.dns_restaurable is not None:
             self.restaurer_dns.setVisible(self.worker.dns_restaurable)
         if self.worker.cles == ["dnstool"]:
@@ -2501,7 +2728,7 @@ class MainWindow(QMainWindow):
                 self.worker.abandonner()
             preferences().setValue("geometrie", self.saveGeometry())
             preferences().setValue("geometrie_echelle", affichage.echelle())
-            self.verification.wait()  # sans limite : schtasks est déjà borné par son délai
+            affichage.laisser_finir(self.verification)
             self.notification.retirer()  # rien ne reste après la fermeture
             event.accept()
 
@@ -2518,25 +2745,53 @@ def dater_maintenance():
     preferences().setValue("maintenance", datetime.now().isoformat())
 
 
-def noter_date(cle, succes):
+def noter_icone(cle, icone):
     date = f"{datetime.now():%d/%m %H:%M}"
-    preferences().setValue(f"dernier/{cle}", f"{date} {tableau.icone(succes, None)}")
+    preferences().setValue(f"dernier/{cle}", f"{date} {icone}")
 
 
-def prevenir_mensuelle(langue, texte):
-    """Maintenance mensuelle à regarder : gardée pour la prochaine ouverture, et annoncée tout
-    de suite par Windows, si les notifications ne sont pas désactivées."""
-    reglages = preferences()
-    reglages.setValue("mensuelle/bilan", texte)
-    reglages.sync()
-    if reglages.value("notifications", "oui") != "oui":
-        return
+class MaintenanceEnFond(QThread):
+    """La maintenance mensuelle, pendant que la boucle de Qt s'occupe des notifications."""
+    annonce = pyqtSignal(str)
+    faite = False
+
+    def run(self):
+        reglages = preferences()
+
+        def annoncer(texte, garder=""):
+            if garder:  # lu à la prochaine ouverture, notification affichée ou non
+                reglages.setValue("mensuelle/bilan", garder)
+                reglages.sync()
+            self.annonce.emit(texte)
+
+        self.faite = mensuelle.maintenance_auto(reglages.value("langue", "en"), reglages,
+                                                noter_icone, annoncer)
+
+
+def maintenance_en_fond():
+    """Lancée par le Planificateur de tâches : des notifications, jamais de fenêtre."""
     app = QApplication(sys.argv[:1])
-    notification = Notification(chemin_ressource("icone.ico"))
-    notification.finie.connect(app.quit)
-    notification.montrer("k1rOuX Maintenance Tool",
-                         texte.split("\n")[0] + "\n" + t(langue, "mens_notif"))
+    notification, fil = Notification(chemin_ressource("icone.ico")), MaintenanceEnFond()
+
+    def annoncer(texte):
+        if preferences().value("notifications", "oui") == "oui":
+            notification.montrer("k1rOuX Maintenance Tool", texte)
+
+    def conclure():
+        if fil.faite:
+            dater_maintenance()
+        if notification.duree.isActive():  # la dernière reste lisible jusqu'au bout
+            notification.finie.connect(app.quit)
+        else:
+            app.quit()
+
+    fil.annonce.connect(annoncer, Qt.QueuedConnection)
+    fil.finished.connect(conclure, Qt.QueuedConnection)
+    fil.start()
     app.exec_()
+    notification.retirer()
+    if fil.isRunning():  # Windows s'éteint : des contrôles seulement, rien à terminer
+        os._exit(0)
 
 
 def quitter(code, travail):
@@ -2552,14 +2807,14 @@ def main():
     erreurs.installer()
     systeme.fiabiliser_environnement()  # avant Qt et avant tout outil de Windows
     if "--auto" in sys.argv:  # tâche planifiée : ni fenêtre ni demande d'élévation
-        if extras.maintenance_auto(preferences().value("langue", "en"), noter_date,
-                                   prevenir_mensuelle):
-            dater_maintenance()
+        maintenance_en_fond()
         return
     if sys.platform == "win32" and not est_admin() and relancer_en_admin():
         return
     affichage.suivre_echelle()  # avant QApplication, sinon sans effet
-    app = QApplication(sys.argv)  # doit exister avant tout widget
+    # doit exister avant tout widget ; sans les options reçues : « -platformpluginpath » ferait
+    # charger par Qt le code d'un autre programme, avec les droits d'administrateur
+    app = QApplication(sys.argv[:1])
     app.setAttribute(Qt.AA_DisableWindowContextHelpButton)  # « ? » sans aide derrière
     if sys.platform == "win32":  # icône propre dans la barre des tâches
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("k1rOuX.MaintenanceTool")
@@ -2576,7 +2831,7 @@ def main():
                              t(langue, "droits"))
         return
     noyau = ctypes.WinDLL("kernel32", use_last_error=True)
-    verrou = noyau.CreateMutexW(None, False, extras.VERROU)
+    verrou = noyau.CreateMutexW(None, False, mensuelle.VERROU)
     # 183 : le verrou existe déjà ; sans verrou (accès refusé), même conclusion
     if not verrou or ctypes.get_last_error() == 183:
         QMessageBox.information(None, "k1rOuX Maintenance Tool", t(langue, "deja"))

@@ -102,6 +102,21 @@ class Echelle(unittest.TestCase):
             main.main()
         self.assertEqual([appel[0] for appel in ordre.mock_calls], ["demarrage", "dns", "fenetre"])
 
+    def test_options_recues_jamais_transmises_a_qt(self):
+        """« -platformpluginpath » ferait charger le code d'un autre programme par Qt."""
+        class Arret(Exception):
+            pass
+        for option in ([], ["--auto"]):
+            recues = ["main.py", *option, "-platformpluginpath", r"D:\faux"]
+            with mock.patch.object(main, "QApplication", side_effect=Arret) as qt, \
+                    mock.patch.object(main.affichage, "suivre_echelle"), \
+                    mock.patch.object(main.erreurs, "installer"), \
+                    mock.patch.object(main.systeme, "fiabiliser_environnement"), \
+                    mock.patch.object(main, "est_admin", return_value=True), \
+                    mock.patch.object(sys, "argv", recues), self.assertRaises(Arret):
+                main.main()
+            qt.assert_called_once_with(["main.py"])
+
 
 class PetitEcran(unittest.TestCase):
     """Les boutons du bas restent visibles, même sur un petit écran très agrandi."""

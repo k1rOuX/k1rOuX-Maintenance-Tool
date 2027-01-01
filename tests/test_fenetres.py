@@ -739,26 +739,6 @@ class Notifications(unittest.TestCase):
         fenetre.close()
         self.assertRienNeReste(fenetre.notification)
 
-    def test_maintenance_mensuelle(self):
-        self.ouvrir()
-        with tempfile.TemporaryDirectory() as dossier:
-            reglages = QSettings(os.path.join(dossier, "r.ini"), QSettings.IniFormat)
-
-            def boucle():
-                self.assertEqual([e for e, _ in self.zone.montrees()], ["cachée"])
-                self.zone.signal(notification.AFFICHEE)
-                quitter.assert_not_called()
-                self.zone.signal(0x404)
-                quitter.assert_called_once()
-
-            appli = mock.Mock(exec_=boucle)
-            quitter = appli.quit
-            with mock.patch.object(main, "preferences", lambda: reglages), \
-                    mock.patch.object(main, "QApplication", return_value=appli):
-                main.prevenir_mensuelle("fr", "À voir\nDétail")
-        self.assertIn("|À voir\n", self.zone.montrees()[0][1])
-        self.assertEqual((self.zone.fenetres, self.zone.icones), ({}, 0))
-
     def test_sans_windows(self):
         n = notification.Notification("absente.ico")
         with mock.patch.object(notification, "zone", return_value=None):
@@ -1695,19 +1675,6 @@ class DateDeMaintenance(unittest.TestCase):
             self.assertIn("dernier/" + main.tableau.TUILES.get(cle, cle), reglages)
 
 
-    def test_la_mensuelle_compte_si_elle_est_allee_au_bout(self):
-        for faite in (True, False):
-            reglages = {}
-            with mock.patch.object(main.sys, "argv", ["x", "--auto"]), \
-                    mock.patch.object(main.erreurs, "installer"), \
-                    mock.patch.object(main.systeme, "fiabiliser_environnement"), \
-                    mock.patch.object(main.extras, "maintenance_auto", return_value=faite), \
-                    mock.patch.object(main, "preferences", lambda: mock.Mock(
-                        setValue=reglages.__setitem__)):
-                main.main()
-            self.assertEqual("maintenance" in reglages, faite)
-
-
 class TestDeMemoireDansLaFenetre(unittest.TestCase):
     """Essai en cours sous le journal, puis deux façons de confirmer une erreur."""
 
@@ -1718,7 +1685,7 @@ class TestDeMemoireDansLaFenetre(unittest.TestCase):
         reglages.setValue("notifications", "non")
         reglages.setValue("langue", "fr")
         for remplacement in (mock.patch.object(main, "preferences", lambda: reglages),
-                             mock.patch.object(main.extras, "planifie", return_value=False)):
+                             mock.patch.object(main.mensuelle, "planifiee", return_value=False)):
             remplacement.start()
             self.addCleanup(remplacement.stop)
         self.fenetre = main.MainWindow()
@@ -2001,8 +1968,9 @@ class PointDecoche(unittest.TestCase):
     def test_textes_qui_previennent(self):
         """Textes jugés trompeurs le 30 décembre 2026 : ce qu'ils doivent dire."""
         for cle, attendu in (("aide_restore", "Ne sauvegarde pas vos documents."),
-                             ("planif_info", "supprime les fichiers temporaires de plus de 24 h"),
-                             ("planif_info", "sans rien demander"),
+                             ("mens_texte", "supprime les fichiers temporaires de plus de 24 h"),
+                             ("mens_texte_2", "Elle ne demande rien"),
+                             ("mens_texte_2", "DISM et SFC contrôlent sans réparer"),
                              ("confirmer_repair", "Le PC sera inutilisable pendant ce temps"),
                              ("aide_dns", "Ne touche ni à l'historique ni aux mots de passe."),
                              ("aide_fenetre", "Rien n'est désinstallé"),

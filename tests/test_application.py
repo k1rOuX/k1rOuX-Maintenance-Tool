@@ -850,69 +850,6 @@ La vérification des fichiers est terminée.
         self.assertEqual((succes, partiel, coeur.erreurs_disque), (False, False, True))
         self.assertNotIn("Secteurs", message)
 
-    def test_maintenance_mensuelle_signale_les_secteurs(self):
-        coeur = self.chkdsk(0, self.bilan("ru", 8))[3]
-        coeur.partiel = False
-        coeur.clean_temp = lambda: (True, "propre")
-        dates, avis = {}, []
-        with tempfile.TemporaryDirectory() as dossier, \
-                mock.patch.object(extras, "est_admin", return_value=True), \
-                mock.patch.object(extras, "fenetre_ouverte", return_value=False), \
-                mock.patch.object(extras, "CoreMaintenance", return_value=coeur), \
-                mock.patch.object(extras.erreurs, "DOSSIER", dossier), \
-                mock.patch.object(core.shutil, "disk_usage",
-                                  return_value=mock.Mock(free=1, total=2)):
-            self.assertTrue(extras.maintenance_auto("fr", dates.__setitem__,
-                                                    lambda langue, texte: avis.append(texte)))
-            with open(os.path.join(dossier, "maintenance_auto.log"), encoding="utf-8") as f:
-                journal = f.read()
-        self.assertEqual(dates, {"clean": True, "chkdsk": None})
-        self.assertIn("✅ propre", journal)
-        self.assertIn("⚠️ Secteurs défectueux\u00a0: 8 Ko", journal)
-        # annoncé à l'utilisateur, avec la seule étape à regarder
-        self.assertEqual(len(avis), 1)
-        self.assertTrue(avis[0].startswith("⚠️ Maintenance mensuelle du "), avis)
-        self.assertIn("⚠️ " + langues.t("fr", "op_chkdsk"), avis[0])
-        self.assertIn("8 Ko", avis[0])
-        self.assertNotIn("propre", avis[0])
-
-    def mensuelle(self, ouverte, succes=True):
-        coeur, avis = mock.Mock(partiel=False, rapport=""), []
-        coeur.clean_temp.return_value = coeur.run_chkdsk.return_value = (succes, "bien")
-        with tempfile.TemporaryDirectory() as dossier, \
-                mock.patch.object(extras, "est_admin", return_value=True), \
-                mock.patch.object(extras, "fenetre_ouverte", return_value=ouverte), \
-                mock.patch.object(extras, "CoreMaintenance", return_value=coeur), \
-                mock.patch.object(extras.erreurs, "DOSSIER", dossier):
-            self.faite = extras.maintenance_auto("fr", lambda *_: None,
-                                                 lambda langue, texte: avis.append(texte))
-        return coeur, avis
-
-    def test_mensuelle_sans_probleme_reste_discrete(self):
-        coeur, avis = self.mensuelle(False)
-        coeur.run_chkdsk.assert_called_once()
-        self.assertEqual(avis, [])
-        self.assertTrue(self.faite)
-        self.mensuelle(False, succes=False)  # rien n'a réussi : pas une maintenance
-        self.assertFalse(self.faite)
-
-    def test_mensuelle_jamais_pendant_que_la_fenetre_est_ouverte(self):
-        coeur, avis = self.mensuelle(True)
-        self.assertEqual(coeur.method_calls, [])
-        self.assertFalse(self.faite)
-        self.assertIn("l'application était ouverte", avis[0])
-
-    @unittest.skipUnless(sys.platform == "win32", "verrou de Windows")
-    def test_fenetre_ouverte_reconnue(self):
-        noyau = ctypes.WinDLL("kernel32")
-        noyau.CreateMutexW.restype = ctypes.c_void_p
-        with mock.patch.object(extras, "VERROU", "k1rOuX.essai"):
-            self.assertFalse(extras.fenetre_ouverte())
-            verrou = noyau.CreateMutexW(None, False, "k1rOuX.essai")
-            self.assertTrue(extras.fenetre_ouverte())
-            noyau.CloseHandle(ctypes.c_void_p(verrou))
-            self.assertFalse(extras.fenetre_ouverte())
-
     def test_suppression_arretee(self):
         with tempfile.TemporaryDirectory() as dossier:
             chemins = [os.path.join(os.path.realpath(dossier), n) for n in "ab"]
@@ -985,28 +922,6 @@ class SecondAvis(unittest.TestCase):
             os.mkdir(os.path.join(dossier, "Temp"))
             coeur.clean_temp()
         self.assertEqual(vider.call_args[0][0], os.path.join(os.path.realpath(dossier), "Temp"))
-
-    def test_schtasks_trop_lent(self):
-        with mock.patch.object(extras.subprocess, "run",
-                               side_effect=extras.subprocess.TimeoutExpired("schtasks", 4)):
-            self.assertFalse(extras.schtasks("/Query", delai=4))
-
-    def test_tache_mensuelle_sur_batterie(self):
-        """Une tâche qui ne ferait pas ce qui est annoncé n'est pas gardée."""
-        for reponse, reussi in ((["False|False|True\r\n"], True), (["True|False|True"], False),
-                                (OSError("refus"), False)):
-            with mock.patch.object(extras, "schtasks", return_value=True) as appel, \
-                    mock.patch.object(extras.erreurs, "noter"), \
-                    mock.patch.object(extras, "powershell", side_effect=reponse) as script:
-                self.assertEqual(extras.planifier(True), reussi)
-            self.assertEqual(script.call_args[1], {"TACHE": extras.TACHE})
-            self.assertEqual(appel.call_args[0][0], "/Create" if reussi else "/Delete")
-
-    def test_interrogation_du_planificateur_bornee(self):
-        with mock.patch.object(extras.sys, "platform", "win32"), \
-                mock.patch.object(extras, "schtasks", return_value=False) as appel:
-            extras.planifie()
-        self.assertLess(appel.call_args[1]["delai"], 5)
 
     def test_fichier_intact_si_ecriture_interrompue(self):
         with tempfile.TemporaryDirectory() as dossier:

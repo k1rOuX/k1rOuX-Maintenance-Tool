@@ -275,6 +275,17 @@ def classer_sfc(journal, tourne=False):
     return None
 
 
+def classer_controle_sfc(journal, tourne=False):
+    """Même lecture pour « sfc /verifyonly », qui ne répare jamais : d'après Microsoft, le journal
+    peut y annoncer des réparations qui n'ont pas lieu. Elles désignent des fichiers endommagés."""
+    sr = [l.split("[SR]", 1)[1].strip() for l in journal.splitlines() if "[SR]" in l]
+    if any(re.match(r"Cannot (repair|verify)|Repairing corrupted file|Repaired file"
+                    r"|Repairing [1-9]\d* components", l) for l in sr):
+        return "sfc_abime"
+    lots, finis = (sum(l.startswith(debut) for l in sr) for debut in ("Verifying ", "Verify complete"))
+    return "sfc_ok" if lots and finis >= lots and not tourne else None
+
+
 # complément quand le journal ne dit rien : messages français ou anglais de sfc
 MESSAGES_SFC = (
     (r"repair pending|réparation système en attente", "sfc_attente"),
@@ -284,6 +295,13 @@ MESSAGES_SFC = (
      "sfc_non_repare"),
     (r"successfully repaired|a pu les réparer|les a réparés", "sfc_repare"),
     (r"did not find any integrity violations|aucune violation d.intégrité", "sfc_ok"),
+)
+
+
+MESSAGES_CONTROLE_SFC = (  # le premier qui correspond ; « did not find any » n'est pas « found »
+    *(m for m in MESSAGES_SFC if m[1] in ("sfc_attente", "sfc_impossible", "sfc_ok")),
+    (r"found (integrity violations|corrupt)|a (trouvé|détecté|découvert) des (violations|fichiers)",
+     "sfc_abime"),
 )
 
 
@@ -672,6 +690,7 @@ class CoreMaintenance(Diagnostic):
         self.suivi_memoire = lambda cycle, essai, erreurs: None  # pendant le test de la mémoire
         self.erreur_memoire = None  # vrai ou faux après un test de la mémoire
         self.processus = set()  # commandes en cours
+        self.a_reparer = False  # contrôle sans réparation : des fichiers de Windows sont endommagés
         self.abandonne = False  # fenêtre fermée pendant une lecture
         self.log = log
         self.progress = progress
@@ -1888,6 +1907,55 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
             lignes.append(t(self.langue, "dism_code", code=code & 0xFFFFFFFF))
         lignes.append(t(self.langue, "rapport"))
         return ok, "\n".join(lignes)
+
+    # ---------- contrôles de la maintenance mensuelle, qui ne réparent rien ----------
+
+    def check_dism(self):
+        """Les deux analyses de DISM, sans /RestoreHealth."""
+        verdicts, journal = [], []
+        for etape in ("CheckHealth", "ScanHealth"):
+            code, sortie = self._executer(
+                ["dism", "/English", "/Online", "/Cleanup-Image", f"/{etape}"])
+            journal.append(f"===== DISM /{etape} (code {code & 0xFFFFFFFF:#x}) =====\n{sortie}")
+            self.rapport = "\n".join(journal)
+            if code not in (0, 3010):
+                return False, self._echec_dism(etape, code, sortie)
+            verdicts.append(etat_magasin(sortie))
+        if "abime" in verdicts:
+            self.a_reparer = self.partiel = True
+            return False, t(self.langue, "dism_abime")
+        if verdicts[-1] != "sain":  # jamais « tout va bien » sans l'avoir lu
+            self.partiel = True
+            return False, "\n".join([t(self.langue, "sfc_inconnu").removeprefix("⚠️ "),
+                                     "💡 " + t(self.langue, "conseil_reessayer")])
+        return True, t(self.langue, "dism_sain")
+
+    def check_sfc(self):
+        """sfc /verifyonly : vérifie les fichiers système, sans les réparer."""
+        journal = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                               "Logs", "CBS", "CBS.log")
+        debut, identite = taille_fichier(journal), identite_fichier(journal)
+        code, sortie = self._executer(["sfc", "/verifyonly"], "utf-16-le")
+        self.rapport = f"===== SFC /verifyonly (code {code}) =====\n{sortie}"
+        cle = classer_controle_sfc(*lire_depuis(journal, debut, identite))
+        message = next((c for motif, c in MESSAGES_CONTROLE_SFC
+                        if re.search(motif, sortie, re.IGNORECASE)), None)
+        # un problème signalé par le journal ou par le message l'emporte
+        cle = next((c for c in (cle, message) if c not in (None, "sfc_ok")), cle or message)
+        if cle == "sfc_ok" and code == 0:
+            return True, t(self.langue, cle)
+        self.partiel = True
+        if cle == "sfc_abime":
+            self.a_reparer = True
+            return False, t(self.langue, cle)
+        if cle in (None, "sfc_ok"):
+            lignes = [t(self.langue, "sfc_inconnu").removeprefix("⚠️ ")]
+            if phrase_utile(sortie):
+                lignes.append(t(self.langue, "message_windows", texte=phrase_utile(sortie)))
+            lignes.append("💡 " + t(self.langue, "conseil_reessayer"))
+        else:
+            lignes = [t(self.langue, cle)]
+        return False, "\n".join(lignes + [t(self.langue, "dism_code", code=code & 0xFFFFFFFF)])
 
     activer_protection = False  # accepté par l'utilisateur avant le lancement
 
