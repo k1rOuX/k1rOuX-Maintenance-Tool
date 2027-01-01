@@ -184,13 +184,15 @@ class Icone(QLabel):
 # ---------- logo de la zone de notification ----------
 
 DENTS = 8  # seize, comme dans la fenêtre, se confondent à 16 pixels : la roue semble immobile
-K1 = ("k....1", "k...11", "k.k..1", "kk...1", "kk...1", "k.k..1", "k.k..1")  # un signe, un pixel
+K1 = ("kk....11", "kk...111", "kk.kk.11", "kkkk..11", "kkk...11", "kkkk..11", "kk.kk.11",
+      "kk.kk.11")  # à 16 pixels : un signe, un pixel
 BLANC, VERT = "#ffffff", "#7fffe8"
 
 
 def petit_logo(cote, angle):
     """Image du logo : la roue tournée de l'angle donné (en degrés), le « k1 » fixe et calé sur
-    des pixels entiers, sinon ses traits sont flous."""
+    des pixels entiers, sinon ses traits sont flous. Le disque est bleu nuit : presque noir, comme
+    dans la fenêtre, il disparaît sur une barre des tâches sombre."""
     finesse, unite, centre = 16, cote / 16, cote / 2
 
     def polygone(points):
@@ -202,28 +204,28 @@ def petit_logo(cote, angle):
     peintre.setRenderHint(QPainter.Antialiasing)
     peintre.scale(finesse, finesse)
     peintre.setPen(Qt.NoPen)
-    degrade = QLinearGradient(cote * .12, cote * .12, cote * .85, cote * .85)
-    for position, couleur in ((0, "#45c4d8"), (.5, "#6c7ee6"), (1, "#8a3fd0")):
+    degrade = QLinearGradient(cote * .125, cote * .125, cote * .85, cote * .85)
+    for position, couleur in ((0, "#5fdcea"), (.5, "#7f8ff2"), (1, "#a04fe6")):
         degrade.setColorAt(position, QColor(couleur))
     peintre.setBrush(degrade)
     contour = []
     for dent in range(DENTS):
-        for ecart, rayon in ((-17, 6.1), (-10, 8), (10, 8), (17, 6.1)):
+        for ecart, rayon in ((-18, 6.3), (-11, 8), (11, 8), (18, 6.3)):
             a = math.radians(angle + dent * 360 / DENTS + ecart)
             contour.append((centre + rayon * unite * math.cos(a),
                             centre + rayon * unite * math.sin(a)))
     polygone(contour)
-    peintre.setBrush(QColor("#111428"))
-    peintre.drawEllipse(QPointF(centre, centre), 4.95 * unite, 4.95 * unite)
+    peintre.setBrush(QColor("#2b2a66"))
+    peintre.drawEllipse(QPointF(centre, centre), 5.3 * unite, 5.3 * unite)
     if cote < 20:
         for y, ligne in enumerate(K1):
             for x, signe in enumerate(ligne):
                 if signe != ".":
-                    peintre.fillRect(QRectF(5 + x, 5 + y, 1, 1),
+                    peintre.fillRect(QRectF(4 + x, 4 + y, 1, 1),
                                      QColor(BLANC if signe == "k" else VERT))
     else:
-        h, trait = round(6.2 * unite), round(1.35 * unite)
-        x, y = round(centre - 3.9 * unite), round(centre - h / 2)
+        h, trait = round(7.8 * unite), round(1.75 * unite)
+        x, y = round(centre - 4.8 * unite), round(centre - h / 2)
         milieu, bras, large = y + h * .56, x + trait, h * .5
         f = trait * 1.15
         peintre.setBrush(QColor(BLANC))
