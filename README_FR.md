@@ -17,7 +17,7 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 
 🇬🇧 [Read in English](README.md)
 
-![Démonstration : mises à jour, nettoyage, programmes au démarrage, thèmes et langues](captures/demo.gif)
+![Démonstration : mises à jour, nettoyage, suppression de fichiers, programmes au démarrage, test de la mémoire, maintenance mensuelle, thèmes et langues](captures/demo.gif)
 
 </div>
 
@@ -35,8 +35,12 @@ Application de maintenance pour Windows, écrite en Python avec PyQt5. Auteur : 
 | Mises à jour de logiciels | Changer de DNS |
 |:---:|:---:|
 | ![Choix des logiciels à mettre à jour, avec leur taille](captures/mises_a_jour.png) | ![Changement de DNS, chaque serveur testé en direct](captures/changer_dns.png) |
-| **Nettoyage** | **Programmes au démarrage** |
-| ![Choix de ce qui sera vidé, avec l'espace à libérer](captures/nettoyage.png) | ![Choix des programmes lancés avec Windows](captures/demarrage.png) |
+| **Nettoyage** | **Suppression de fichiers** |
+| ![Choix de ce qui sera vidé, avec l'espace à libérer](captures/nettoyage.png) | ![Gros fichiers à supprimer, avec un avertissement pour ceux qui sont aussi en ligne](captures/suppression.png) |
+| **Programmes au démarrage** | **Détails d'un programme** |
+| ![Choix des programmes lancés avec Windows](captures/demarrage.png) | ![Détails d'un programme au démarrage : éditeur, signature numérique et empreinte](captures/details.png) |
+| **Maintenance mensuelle** | **Test de la mémoire** |
+| ![Choix du jour et de l'heure de la maintenance mensuelle](captures/mensuelle.png) | ![Bilan du test de la mémoire, avec le résultat de chaque essai](captures/memoire.png) |
 
 | Historique des performances |
 |:---:|
@@ -71,7 +75,7 @@ Pendant la maintenance, le bas de la fenêtre indique l'étape en cours, par exe
 | Point de restauration | Crée un point de restauration, qui permet de ramener Windows à cet état mais ne sauvegarde pas vos documents, et signale si Windows n'en a pas créé de nouveau. Si la protection du système est désactivée, propose de l'activer. Si la création échoue, la maintenance demande avant de continuer. Si l'étape est décochée, un rappel s'affiche au début du journal et avant DISM ou SFC |
 | Santé des disques | Affiche l'état des disques physiques ; étape sautée s'ils ont été lus sans échec il y a moins d'une heure |
 | Erreurs récentes de Windows | Résume les erreurs importantes des 7 derniers jours, sans rien modifier ; sautée de la même façon |
-| Pilotes en problème | Liste les périphériques signalés en erreur ou désactivés, sans rien modifier ; sautée de la même façon |
+| État des pilotes | Liste les périphériques signalés en erreur ou désactivés, sans rien modifier ; sautée de la même façon |
 | Nettoyage temporaire | Supprime les fichiers temporaires créés et modifiés il y a plus de 24 h |
 | Vider la corbeille | Suppression définitive, sur tous les disques, après une confirmation qui indique le nombre d'éléments et la taille |
 | Vider le cache DNS | Efface les adresses retenues (`ipconfig /flushdns`), utile si un site ne s'ouvre plus. Ne touche ni à l'historique ni aux mots de passe |
@@ -133,7 +137,7 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Santé des disques** : lue directement sur le disque (page de santé NVMe ; pour le SATA, statistiques ATA normalisées puis attributs SMART). Affiche la température, l'usure des SSD, les heures d'utilisation, le volume écrit, les démarrages, les arrêts brutaux et les secteurs défectueux (erreurs de support en NVMe). Une valeur non fournie est omise ou remplacée par « — » ; les boîtiers USB et les modes RAID les masquent souvent.
 - **Erreurs récentes de Windows** : écrans bleus, arrêts brutaux, erreurs de disque et matérielles, redémarrages du pilote graphique sur 7 jours. Les codes d'écran bleu courants sont nommés avec une piste probable, qui oriente sans prouver la cause ; en cas d'overclocking, revenez d'abord aux réglages d'origine. Les erreurs de disque sont détaillées disque par disque avec un conseil adapté ; celles d'un disque absent (clé USB retirée) sont signalées comme information, sauf secteur défectueux ou système de fichiers endommagé.
 - **Santé de la batterie** (PC portables seulement) : capacité actuelle comparée à la capacité d'origine et nombre de cycles de charge, d'après `powercfg /batteryreport`. En dessous de 80 %, la batterie est signalée usée ; sous 60 %, un remplacement est à envisager. Ne modifie rien sur le PC.
-- **Pilotes en problème** : périphériques signalés en erreur ou désactivés.
+- **État des pilotes** : périphériques signalés en erreur ou désactivés.
 - **Mesure des performances** : note le processeur, la mémoire et le disque système (sur 9,9, avec les débits mesurés) à l'aide de WinSAT, l'outil intégré à Windows. Compter 1 à 3 minutes ; un PC portable doit être sur secteur. La note graphique n'est pas affichée, Windows ne la mesurant plus.
   - **Historique** : chaque mesure est gardée, et celles que Windows a conservées sont reprises. Quatre courbes montrent l'évolution du processeur, de la mémoire et du disque ; un clic en agrandit une, avec l'espace libre, la température et l'usure du disque au moment de la mesure. Sur cette courbe agrandie, une case montre chaque mesure au lieu de la valeur médiane du jour, et **−** et **+** règlent la période affichée ; ces réglages n'apparaissent que s'il y a assez de mesures. La liste complète s'enregistre dans un fichier CSV.
   - **Comparaison** : la référence vient de vos trois premiers jours de mesure, et repart de zéro si le matériel change. Une baisse de plus de 20 % invite à refaire la mesure ; elle n'est signalée 🟠 que si la suivante la confirme.
@@ -148,7 +152,7 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session, et l'ouvre.
 - **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
 - **Fermer pendant une analyse** : la fenêtre peut se fermer pendant une simple lecture (disques, erreurs, réseau…), même si Windows ne répond plus. Pendant une opération qui modifie le PC, elle reste ouverte jusqu'à la fin.
-- **Maintenance mensuelle planifiée** (⚙️) : chaque mois, elle supprime les fichiers temporaires de plus de 24 h, vérifie le disque (CHKDSK), l'image et les fichiers de Windows (DISM et SFC), puis lit la santé des disques, les erreurs récentes et les pilotes en problème. Elle contrôle sans réparer. Une notification prévient au début et à la fin. Entre les deux seulement, le logo de l'application tourne près de l'horloge (Windows peut le ranger derrière la flèche ^) ; au survol, il indique l'étape en cours. Si un problème est trouvé, l'application recommande la réparation adaptée à son ouverture suivante. Par défaut, elle se fait le 1er du mois à 12:00, même sur batterie ; le jour (de 1 à 28) et l'heure se choisissent, et la prochaine date est affichée dans ⚙️. Si le PC est éteint, si la session est fermée ou si l'application est ouverte à ce moment-là, elle se fait plus tard, environ 10 minutes après l'ouverture de la session. Le `.exe` doit être placé dans `C:\Program Files`. Après une mise à jour, ouvrez une fois la nouvelle version depuis ce dossier : la tâche l'utilisera. Désactivez l'option avant de déplacer ou de supprimer le `.exe`.
+- **Maintenance mensuelle planifiée** (⚙️) : chaque mois, elle supprime les fichiers temporaires de plus de 24 h, vérifie le disque (CHKDSK), l'image et les fichiers de Windows (DISM et SFC), et lit la santé des disques, les erreurs récentes et l'état des pilotes. Elle contrôle sans réparer. Une notification prévient au début et à la fin. Entre les deux seulement, le logo de l'application tourne près de l'horloge (Windows peut le ranger derrière la flèche ^) ; au survol, il indique l'étape en cours. Si un problème est trouvé, l'application recommande la réparation adaptée à son ouverture suivante. Par défaut, elle se fait le 1er du mois à 12:00, même sur batterie ; le jour (de 1 à 28) et l'heure se choisissent, et la prochaine date est affichée dans ⚙️. Si le PC est éteint, si la session est fermée ou si l'application est ouverte à ce moment-là, elle se fait plus tard, environ 10 minutes après l'ouverture de la session. Le `.exe` doit être placé dans `C:\Program Files`. Après une mise à jour, ouvrez une fois la nouvelle version depuis ce dossier : la tâche l'utilisera. Désactivez l'option avant de déplacer ou de supprimer le `.exe`.
 - **À propos** (⚙️) : version, README et journal d'erreurs. **Effacer** supprime ce journal après confirmation ; **Ouvrir le dossier** montre son fichier.
 
 ## Confort
@@ -173,8 +177,8 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Étapes de la maintenance** : en haut du menu, la même liste que sous le bouton **Lancer la maintenance**.
 - **Langue** : français, anglais, allemand, russe, chinois, japonais, arabe, espagnol, portugais, italien, polonais, coréen. Au premier lancement, la langue de Windows est utilisée, sinon l'anglais.
 - **Thème** : Clair, Sombre, Laiton, Phosphore, Océan, Nuit violette, Sépia ou CX tribute (assorti au logo). Au premier lancement : CX tribute si Windows est en mode sombre, Clair sinon.
-- **Notifications** : activées ou non.
-- **Analyse au démarrage** et **recherche de nouvelles versions** : activées ou non.
+- **Alertes de fin (opérations longues)** : activées ou non.
+- **Analyse au démarrage** et **Signaler les nouvelles versions** : activées ou non.
 - **Maintenance mensuelle planifiée** : l'activer, choisir le jour et l'heure, ou la désactiver. Sa prochaine date est affichée à côté.
 - **Exporter / importer les réglages** et **À propos**.
 

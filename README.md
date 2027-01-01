@@ -17,7 +17,7 @@ A maintenance application for Windows, written in Python with PyQt5. Author: k1r
 
 🇫🇷 [Lire en français](README_FR.md)
 
-![Demo: updates, cleanup, startup programs, themes and languages](captures/demo_en.gif)
+![Demo: updates, cleanup, file deletion, startup programs, memory test, monthly maintenance, themes and languages](captures/demo_en.gif)
 
 </div>
 
@@ -35,8 +35,12 @@ A maintenance application for Windows, written in Python with PyQt5. Author: k1r
 |Software updates|Change DNS|
 |:---:|:---:|
 |![Choosing which apps to update, with download sizes](captures/mises_a_jour_en.png)|![Changing DNS servers, each one tested live](captures/changer_dns_en.png)|
-|**Cleanup**|**Startup programs**|
-|![Choosing what to empty, with the space to free](captures/nettoyage_en.png)|![Choosing which programs start with Windows](captures/demarrage_en.png)|
+|**Cleanup**|**File deletion**|
+|![Choosing what to empty, with the space to free](captures/nettoyage_en.png)|![Large files to delete, with a warning for those that are also online](captures/suppression_en.png)|
+|**Startup programs**|**Details of a program**|
+|![Choosing which programs start with Windows](captures/demarrage_en.png)|![Details of a startup program: publisher, digital signature and fingerprint](captures/details_en.png)|
+|**Monthly maintenance**|**Memory test**|
+|![Choosing the day and time of the monthly maintenance](captures/mensuelle_en.png)|![Memory test report, with the result of each check](captures/memoire_en.png)|
 
 |Performance history|
 |:---:|
@@ -71,7 +75,7 @@ During maintenance, the bottom of the window shows the current step, for example
 |Restore point|Creates a restore point, which lets you take Windows back to that state but does not back up your documents, and tells you if Windows did not create a new one. If System Protection is off, offers to turn it on. If the point cannot be created, maintenance asks before continuing. If the step is unticked, a reminder appears at the start of the log and before DISM or SFC|
 |Disk health|Shows the status of the physical disks; skipped if they were read successfully less than an hour ago|
 |Recent Windows errors|Summarises important errors from the last 7 days, without changing anything; skipped in the same way|
-|Driver problems|Lists devices reported as faulty or disabled, without changing anything; skipped in the same way|
+|Driver status|Lists devices reported as faulty or disabled, without changing anything; skipped in the same way|
 |Temp cleanup|Deletes temporary files created and last modified more than 24 hours ago|
 |Empty recycle bin|Permanent deletion, on all drives, after a confirmation showing the number of items and the size|
 |Flush DNS cache|Clears the remembered addresses (`ipconfig /flushdns`), useful if a site no longer opens. Does not touch your history or passwords|
@@ -133,7 +137,7 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **Disk health**: read directly from the drive using the NVMe health log, or for SATA the standard ATA device statistics then SMART attributes. Shows temperature, SSD wear, power-on hours, data written, power cycles, unsafe shutdowns and bad sectors (media errors on NVMe). A value the drive does not provide is omitted or shown as "—"; USB enclosures and RAID modes often hide them.
 * **Recent Windows errors**: blue screens, unexpected shutdowns, disk and hardware errors, graphics driver resets over 7 days. Common stop codes are named with a likely lead, which points a direction without proving the cause; if you overclock, go back to stock settings first. Disk errors are detailed disk by disk with matching advice; those from a disk that is no longer present (removed USB drive) are shown as information, unless they are bad blocks or file system damage.
 * **Battery health** (laptops only): current capacity compared with the original one, plus charge cycles, read from `powercfg /batteryreport`. Below 80% the battery is reported as worn; below 60%, replacing it is worth considering. Changes nothing on the PC.
-* **Driver problems**: devices reported as faulty or disabled.
+* **Driver status**: devices reported as faulty or disabled.
 * **Performance measurement**: rates the processor, memory and system disk (out of 9.9, with measured speeds) using WinSAT, the tool built into Windows. Takes 1 to 3 minutes; a laptop must be plugged in. No graphics score is shown, as Windows no longer measures it.
   * **History**: every measurement is kept, and those Windows has stored are imported. Four charts show how the processor, memory and disk evolve; click one to enlarge it, with the free space, disk temperature and disk wear at the time of the measurement. On this enlarged chart, a checkbox shows every measurement instead of each day's median, and **−** and **+** set the period shown; these controls only appear when there are enough measurements. The full list can be saved as a CSV file.
   * **Comparison**: the reference comes from your first three days of measurements, and starts over if the hardware changes. A drop of more than 20% suggests measuring again; it is flagged 🟠 only if the next measurement confirms it.
@@ -148,7 +152,7 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session, and opens it.
 * **Cancel scan**: interrupts the disk space analysis.
 * **Closing during a scan**: the window can be closed during a simple check (disks, errors, network…), even if Windows no longer answers. During an operation that changes the PC, it stays open until the end.
-* **Scheduled monthly maintenance** (⚙️): every month, it deletes temporary files older than 24 h, checks the disk (CHKDSK), the Windows image and the system files (DISM and SFC), then reads disk health, recent errors and problem drivers. It checks without repairing. A notification tells you when it starts and when it ends. While it runs, and only then, the app's logo spins near the clock (Windows may place it behind the ^ arrow); hover over it to see the current step. If a problem is found, the app recommends the right repair the next time you open it. By default, it runs on the 1st of each month at 12:00, even on battery; you can choose the day (1 to 28) and the time, and the next date is shown in ⚙️. If the PC is off, if you are signed out or if the app is open at that time, it runs later, about 10 minutes after you sign in. The `.exe` must be in `C:\Program Files`. After an update, open the new version once from that folder: the task will then use it. Turn the option off before moving or deleting the `.exe`.
+* **Scheduled monthly maintenance** (⚙️): every month, it deletes temporary files older than 24 h, checks the disk (CHKDSK), the Windows image and the system files (DISM and SFC), and reads disk health, recent errors and driver status. It checks without repairing. A notification tells you when it starts and when it ends. While it runs, and only then, the app's logo spins near the clock (Windows may place it behind the ^ arrow); hover over it to see the current step. If a problem is found, the app recommends the right repair the next time you open it. By default, it runs on the 1st of each month at 12:00, even on battery; you can choose the day (1 to 28) and the time, and the next date is shown in ⚙️. If the PC is off, if you are signed out or if the app is open at that time, it runs later, about 10 minutes after you sign in. The `.exe` must be in `C:\Program Files`. After an update, open the new version once from that folder: the task will then use it. Turn the option off before moving or deleting the `.exe`.
 * **About** (⚙️): version, README and error log. **Clear** deletes this log after confirmation; **Open folder** shows its file.
 
 ## Comfort
@@ -173,8 +177,8 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **Maintenance steps**: at the top of the menu, the same list as below the **Start maintenance** button.
 * **Language**: French, English, German, Russian, Chinese, Japanese, Arabic, Spanish, Portuguese, Italian, Polish, Korean. On first launch, the Windows language is used, otherwise English.
 * **Theme**: Light, Dark, Brass, Phosphor, Ocean, Violet night, Sepia or CX tribute (matching the logo). On first launch: CX tribute if Windows is in dark mode, Light otherwise.
-* **Notifications**: on or off.
-* **Check at startup** and **new version check**: on or off.
+* **End alerts (long operations)**: on or off.
+* **Check at startup** and **Notify me of new versions**: on or off.
 * **Scheduled monthly maintenance**: turn it on, choose the day and the time, or turn it off. Its next date is shown next to it.
 * **Export / import settings** and **About**.
 
