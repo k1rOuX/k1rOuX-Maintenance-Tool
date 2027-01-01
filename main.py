@@ -51,7 +51,7 @@ from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
 import mensuelle
-from notification import Notification
+from notification import LogoAnime, Notification
 from memoire import TESTS
 from performances import PARTS
 from version import VERSION
@@ -2753,6 +2753,7 @@ def noter_icone(cle, icone):
 class MaintenanceEnFond(QThread):
     """La maintenance mensuelle, pendant que la boucle de Qt s'occupe des notifications."""
     annonce = pyqtSignal(str)
+    etape = pyqtSignal(str)
     faite = False
 
     def run(self):
@@ -2765,19 +2766,22 @@ class MaintenanceEnFond(QThread):
             self.annonce.emit(texte)
 
         self.faite = mensuelle.maintenance_auto(reglages.value("langue", "en"), reglages,
-                                                noter_icone, annoncer)
+                                                noter_icone, annoncer, self.etape.emit)
 
 
 def maintenance_en_fond():
-    """Lancée par le Planificateur de tâches : des notifications, jamais de fenêtre."""
+    """Lancée par le Planificateur de tâches : des notifications et, pendant le travail seulement,
+    le logo animé près de l'horloge. Jamais de fenêtre."""
     app = QApplication(sys.argv[:1])
     notification, fil = Notification(chemin_ressource("icone.ico")), MaintenanceEnFond()
+    logo = LogoAnime()
 
     def annoncer(texte):
         if preferences().value("notifications", "oui") == "oui":
             notification.montrer("k1rOuX Maintenance Tool", texte)
 
     def conclure():
+        logo.retirer()
         if fil.faite:
             dater_maintenance()
         if notification.duree.isActive():  # la dernière reste lisible jusqu'au bout
@@ -2786,9 +2790,11 @@ def maintenance_en_fond():
             app.quit()
 
     fil.annonce.connect(annoncer, Qt.QueuedConnection)
+    fil.etape.connect(logo.montrer, Qt.QueuedConnection)
     fil.finished.connect(conclure, Qt.QueuedConnection)
     fil.start()
     app.exec_()
+    logo.retirer()
     notification.retirer()
     if fil.isRunning():  # Windows s'éteint : des contrôles seulement, rien à terminer
         os._exit(0)

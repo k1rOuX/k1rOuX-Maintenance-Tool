@@ -13,7 +13,7 @@ if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt5.QtCore import QObject, QPoint, QSettings, Qt, pyqtSignal
+from PyQt5.QtCore import pyqtSignal, QObject, QPoint, QRect, QSettings, Qt
 from PyQt5.QtGui import (
     QColor, QFont, QFontInfo, QFontMetrics, QImage, QPainter, QPalette, QTextCursor,
     QTextDocument)
@@ -604,6 +604,7 @@ class FausseZone:
 
     def __init__(self, refus=()):
         self.refus, self.appels, self.fenetres, self.icones = refus, [], {}, 0
+        self.logos = []  # (action, champs, image, bulle)
 
     def ouvrir(self, recevoir):
         numero = len(self.appels) + 1
@@ -617,10 +618,18 @@ class FausseZone:
         self.icones += 1
         return 5 if os.path.isfile(chemin) else None
 
+    def cote(self):
+        return 16
+
+    def convertir(self, image):
+        self.icones += 1
+        return 100 + self.icones
+
     def liberer(self, icone):
         self.icones -= 1
 
     def demander(self, action, d):
+        self.logos.append((action, d.champs, d.icone, d.bulle))
         etat = "cachée" if d.etat and d.masque else "visible"
         texte = d.titre + "|" + d.texte if d.champs & notification.CHAMP_TEXTE else ""
         self.appels.append((action, etat, texte))
@@ -769,6 +778,112 @@ class Notifications(unittest.TestCase):
                 application.processEvents()
             self.assertEqual(self.vus, ["clic"])
             self.assertFalse(ctypes.windll.user32.IsWindow(ctypes.c_void_p(fenetre)))
+
+
+class Logo(unittest.TestCase):
+    """Le logo animé près de l'horloge, pendant la maintenance mensuelle."""
+
+    def ouvrir(self):
+        self.zone = FausseZone()
+        remplacement = mock.patch.object(notification, "zone", return_value=self.zone)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+        logo = notification.LogoAnime()
+        self.addCleanup(logo.retirer)
+        return logo
+
+    def test_du_debut_a_la_fin(self):
+        logo = self.ouvrir()
+        logo.montrer("Étape 1")
+        for _ in range(notification.IMAGES):
+            logo.rotation.timeout.emit()
+        logo.montrer("É" * 200)
+        ajout, *rotation, bulle = self.zone.logos
+        self.assertEqual((ajout[0], ajout[3]), (notification.AJOUTER, "Étape 1"))
+        # cinq images différentes, puis la première de nouveau ; la bulle n'est pas renvoyée
+        self.assertEqual([image for _, _, image, _ in rotation], [102, 103, 104, 105, 101])
+        self.assertEqual({(a, c) for a, c, _, _ in rotation},
+                         {(notification.MODIFIER, notification.CHAMP_ICONE)})
+        self.assertEqual((bulle[0], bulle[3]), (notification.MODIFIER, "É" * 127))
+        self.assertEqual({etat for _, etat, _ in self.zone.appels}, {"visible"})
+        self.zone.signal(0x202)  # un clic n'y fait rien
+        self.assertTrue(logo.rotation.isActive())
+        logo.retirer()
+        self.assertEqual(self.zone.logos[-1][0], notification.RETIRER)
+        self.assertEqual((self.zone.fenetres, self.zone.icones), ({}, 0))
+        self.assertFalse(logo.rotation.isActive())
+        nombre = len(self.zone.logos)
+        logo.retirer()
+        self.assertEqual(len(self.zone.logos), nombre)
+
+    def test_barre_des_taches_absente_puis_de_retour(self):
+        """L'Explorateur redémarre : l'icône revient, sans la redemander quinze fois par seconde."""
+        logo = self.ouvrir()
+        with mock.patch.object(notification.time, "monotonic", return_value=100) as heure:
+            logo.montrer("Étape 1")
+            self.zone.refus = [(a, "visible") for a in (notification.AJOUTER, notification.MODIFIER)]
+            for _ in range(20):
+                logo.tourner()
+            self.assertEqual([a for a, *_ in self.zone.logos],
+                             [notification.AJOUTER, notification.MODIFIER])
+            heure.return_value += notification.REPRISE
+            for _ in range(20):
+                logo.tourner()
+            self.assertEqual([a for a, *_ in self.zone.logos[2:]], [notification.AJOUTER])
+            self.zone.refus = ()
+            heure.return_value += notification.REPRISE
+            logo.tourner()
+            self.assertEqual((self.zone.logos[-1][0], self.zone.logos[-1][3]),
+                             (notification.AJOUTER, "Étape 1"))
+            logo.tourner()
+            self.assertEqual(self.zone.logos[-1][0], notification.MODIFIER)
+
+    def test_sans_windows(self):
+        logo = notification.LogoAnime()
+        with mock.patch.object(notification, "zone", return_value=None):
+            logo.montrer("Étape 1")
+            self.assertFalse(logo.rotation.isActive())
+            logo.retirer()
+
+    def test_dessin(self):
+        """À toutes les échelles : la roue tourne, le « k1 » reste net et ne bouge pas."""
+        pas = 360 / icones.DENTS / notification.IMAGES
+        for cote in (16, 20, 24, 28, 32, 40, 48):
+            images = [icones.petit_logo(cote, n * pas) for n in range(notification.IMAGES + 1)]
+            self.assertEqual(images[0].width(), cote)
+            self.assertEqual(images[0], images[-1], "la boucle saute")
+            for avant, apres in zip(images, images[1:]):
+                self.assertNotEqual(avant, apres, cote)
+            centre = QRect(round(cote * .32), round(cote * .32), cote // 3, cote // 3)
+            self.assertEqual(len({bytes(i.copy(centre).constBits().asstring(4 * centre.width() ** 2))
+                                  for i in images}), 1, cote)
+            couleurs = {images[0].pixelColor(x, y).name() for x in range(cote) for y in range(cote)}
+            self.assertLessEqual({icones.BLANC, icones.VERT}, couleurs, cote)
+
+    def test_meme_vitesse_que_dans_la_fenetre(self):
+        roue = main.Roue()
+        roue.tourner()
+        fenetre = roue.angle / 30  # degrés par milliseconde
+        logo = 360 / icones.DENTS / notification.IMAGES / notification.RYTHME
+        self.assertAlmostEqual(logo / fenetre, 1, delta=.05)
+
+    def test_format_de_windows(self):
+        image = icones.petit_logo(20, 0)
+        donnees = notification.format_icone(image)
+        self.assertEqual(len(donnees), 40 + 20 * 20 * 4 + 20 * 4)
+        bleu, vert, rouge, opacite = donnees[40 + 4 * (9 * 20 + 1):][:4]  # 10e ligne depuis le bas
+        self.assertEqual(image.pixelColor(1, 10).getRgb(), (rouge, vert, bleu, opacite))
+
+    @unittest.skipUnless(sys.platform == "win32", "icônes de Windows")
+    def test_vraies_icones_de_windows(self):
+        """Seul l'ajout à la barre des tâches est imité."""
+        vraie = notification.Zone()
+        logo = notification.LogoAnime()
+        with mock.patch.object(notification, "zone", return_value=vraie), \
+                mock.patch.object(vraie, "demander", return_value=True):
+            logo.montrer("Étape 1")
+            self.assertEqual(len(set(filter(None, logo.images))), notification.IMAGES)
+            logo.retirer()
 
 
 class BoutonParDefaut(unittest.TestCase):

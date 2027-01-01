@@ -148,7 +148,7 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **HTML report**: reads system information, disks and network in parallel, then saves a report with the results of the session, and opens it.
 * **Cancel scan**: interrupts the disk space analysis.
 * **Closing during a scan**: the window can be closed during a simple check (disks, errors, network…), even if Windows no longer answers. During an operation that changes the PC, it stays open until the end.
-* **Scheduled monthly maintenance** (⚙️): every month, it deletes temporary files older than 24 h, checks the disk (CHKDSK), the Windows image and the system files (DISM and SFC), then reads disk health, recent errors and problem drivers. It checks without repairing. A notification tells you when it starts and when it ends; if a problem is found, the app recommends the right repair the next time you open it. By default, it runs on the 1st of each month at 12:00, even on battery; you can choose the day (1 to 28) and the time, and the next date is shown in ⚙️. If the PC is off, if you are signed out or if the app is open at that time, it runs later, about 10 minutes after you sign in. The `.exe` must be in `C:\Program Files`. After an update, open the new version once from that folder: the task will then use it. Turn the option off before moving or deleting the `.exe`.
+* **Scheduled monthly maintenance** (⚙️): every month, it deletes temporary files older than 24 h, checks the disk (CHKDSK), the Windows image and the system files (DISM and SFC), then reads disk health, recent errors and problem drivers. It checks without repairing. A notification tells you when it starts and when it ends. While it runs, and only then, the app's logo spins near the clock (Windows may place it behind the ^ arrow); hover over it to see the current step. If a problem is found, the app recommends the right repair the next time you open it. By default, it runs on the 1st of each month at 12:00, even on battery; you can choose the day (1 to 28) and the time, and the next date is shown in ⚙️. If the PC is off, if you are signed out or if the app is open at that time, it runs later, about 10 minutes after you sign in. The `.exe` must be in `C:\Program Files`. After an update, open the new version once from that folder: the task will then use it. Turn the option off before moving or deleting the `.exe`.
 * **About** (⚙️): version, README and error log. **Clear** deletes this log after confirmation; **Open folder** shows its file.
 
 ## Comfort
@@ -156,7 +156,7 @@ If CHKDSK reports a problem, a button offers to check and repair the disk at the
 * **Dashboard**: four tiles above the log (disks, free space, Windows errors, drivers), coloured by severity. Free space is read immediately; the other three stay grey until checked. Click a tile to run its check.
 * **Check at startup**: disk health, Windows errors and drivers are checked when the app opens, without changing anything. Can be turned off in ⚙️.
 * **Custom theme** (⚙️ → Theme → Custom…): pick 11 colors, with a preview. Select the entry again to edit them. Stored in the `perso` subkey.
-* **Windows notifications**: when a long operation ends (can be turned off in ⚙️) and when a new version is available. Clicking the notification brings the window back to the front. No icon is added near the clock, unless Windows does not show the notification without one: the icon then stays for 15 seconds at most.
+* **Windows notifications**: when a long operation ends (can be turned off in ⚙️) and when a new version is available. Clicking the notification brings the window back to the front. These notifications add no icon near the clock, unless Windows does not show them without one: the icon then stays for 15 seconds at most.
 * **New versions**: with your consent (asked at first launch, adjustable in ⚙️), the app asks GitHub at startup and shows a button when a newer version exists. Nothing is downloaded or installed automatically.
 * **Status bar**: date of last maintenance (highlighted after 30 days; it changes after a maintenance run that reached its end or a monthly maintenance, not after a single operation) and pending restart.
 * **Taskbar**: shows the progress of the operation.
@@ -295,10 +295,10 @@ Maintenance pauses and asks what to do: continue without it, or cancel before th
 |`tableau.py`|Dashboard logic|
 |`perso.py`|Custom theme|
 |`questions.py`|Yes / No confirmations in the app's language|
-|`icones.py`|Side panel icons|
+|`icones.py`|Side panel icons and notification area logo|
 |`affichage.py`|Windows scaling, window sizes, check lists, menus and log|
 |`version_exe.py`|Version information of the `.exe`|
-|`notification.py`|Windows notifications, without an icon near the clock|
+|`notification.py`|Windows notifications, without an icon near the clock, and the animated logo of the monthly maintenance|
 |`memoire.py`|Free memory test|
 |`performances.py`|Performance measurement (WinSAT)|
 |`historique.py`|Measurement history: storage and comparison|

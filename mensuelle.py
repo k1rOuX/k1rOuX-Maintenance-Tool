@@ -330,10 +330,11 @@ def _essais(reglages):
     return "", "", 0
 
 
-def maintenance_auto(langue, reglages, noter_date, annoncer):
+def maintenance_auto(langue, reglages, noter_date, annoncer, avancer=lambda texte: None):
     """Exécution lancée par le Planificateur de tâches (--auto).
     annoncer(texte, garder="") : notification ; garder : ce que le journal dira à la prochaine
-    ouverture. Rend True si la maintenance est allée à son terme, avec au moins une étape réussie."""
+    ouverture ; avancer(texte) : appelée au début de chaque étape.
+    Rend True si la maintenance est allée à son terme, avec au moins une étape réussie."""
     if not est_admin():
         erreurs.noter("Maintenance automatique : droits administrateur absents.")
         return False
@@ -392,9 +393,11 @@ def maintenance_auto(langue, reglages, noter_date, annoncer):
     minuterie = threading.Timer(LIMITE, lambda: (trop_long.set(), core.abandonner()))
     minuterie.daemon = True
     minuterie.start()
-    for methode, cle in CLES_AUTO.items():
+    for numero, (methode, cle) in enumerate(CLES_AUTO.items(), 1):
         if trop_long.is_set():
             break
+        avancer(t(langue, "mens_debut") + "\n" + t(
+            langue, "perf_etape", n=numero, total=len(CLES_AUTO), nom=t(langue, "op_" + cle)))
         core.etat, core.a_reparer, core.erreurs_disque = None, False, None
         try:
             succes, message = getattr(core, methode)()

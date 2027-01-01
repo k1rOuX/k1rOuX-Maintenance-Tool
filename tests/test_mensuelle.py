@@ -22,6 +22,7 @@ import core
 import main
 import mensuelle
 from langues import t
+from notification import couper
 
 application = QApplication.instance() or QApplication([])
 MAINTENANT = datetime(2027, 1, 20, 18, 30)
@@ -339,6 +340,7 @@ class SansFenetre(AvecReglages):
     def lancer(self, **resultats):
         """resultats : méthode -> (succès, message), fonction, ou exception."""
         self.faits, self.annonces, self.gardes, self.dates = [], [], [], {}
+        self.etapes = []
         self.coeur = mock.Mock(partiel=False, rapport="", a_reparer=False, erreurs_disque=None)
 
         def jouer(methode):
@@ -355,7 +357,8 @@ class SansFenetre(AvecReglages):
             if garder:
                 self.gardes.append(garder)
         with mock.patch.object(mensuelle, "CoreMaintenance", return_value=self.coeur):
-            return mensuelle.maintenance_auto("fr", self.reglages, self.dates.__setitem__, annoncer)
+            return mensuelle.maintenance_auto("fr", self.reglages, self.dates.__setitem__, annoncer,
+                                              self.etapes.append)
 
     def abimer(self, message, **etat):
         def resultat():
@@ -375,6 +378,9 @@ class SansFenetre(AvecReglages):
             "Maintenance mensuelle en cours.\nVous pouvez continuer à utiliser votre PC.",
             "✅ Maintenance mensuelle terminée\u00a0: rien à signaler."])
         self.assertEqual(self.gardes, [])
+        self.assertEqual(len(self.etapes), 7)
+        self.assertEqual(self.etapes[5], "Maintenance mensuelle en cours.\nÉtape 6 sur 7\u00a0: "
+                                         "Vérifier l'image Windows (DISM)")
         self.assertEqual(set(self.dates), set(mensuelle.CLES_AUTO.values()))
         self.assertEqual(self.reportees, [(20, 1110, datetime(2027, 2, 20, 18, 30), PROGRAMME)])
         self.assertEqual((self.lu("faite"), self.lu("mois"), self.lu("reparer")),
@@ -386,7 +392,7 @@ class SansFenetre(AvecReglages):
         """Windows rattrape parfois les deux déclencheurs, l'un après l'autre."""
         self.lancer()
         self.assertFalse(self.lancer())
-        self.assertEqual((self.faits, self.annonces), ([], []))
+        self.assertEqual((self.faits, self.annonces, self.etapes), ([], [], []))
         # même si Windows avait refusé de repousser la date
         self.tache = self.tache._replace(prevue=self.DUE)
         self.assertFalse(self.lancer())
@@ -576,7 +582,13 @@ class Fond(AvecReglages):
             def montrer(self, titre, texte):
                 essai.montrees.append(texte)
                 self.duree.start(20)  # Windows prévient que la notification est partie
-        self.montrees = []
+        class Logo(main.LogoAnime):
+            def montrer(self, bulle):
+                essai.logo.append(bulle)
+
+            def retirer(self):
+                essai.logo.append("retiré")
+        self.montrees, self.logo = [], []
         boucle = QEventLoop()
         appli = mock.Mock(exec_=boucle.exec_, quit=boucle.quit)
         secours = QTimer(singleShot=True)
@@ -585,6 +597,7 @@ class Fond(AvecReglages):
         secours.start(5000)
         with mock.patch.object(main, "QApplication", return_value=appli), \
                 mock.patch.object(main, "Notification", Notif), \
+                mock.patch.object(main, "LogoAnime", Logo), \
                 mock.patch.object(main, "dater_maintenance") as dater, \
                 mock.patch.object(mensuelle, "maintenance_auto", maintenance):
             main.maintenance_en_fond()
@@ -592,7 +605,8 @@ class Fond(AvecReglages):
         return dater.called
 
     @staticmethod
-    def complete(langue, reglages, noter_date, annoncer):
+    def complete(langue, reglages, noter_date, annoncer, avancer):
+        avancer("Étape 1")
         noter_date("sfc", "⚠️")
         annoncer("Début")
         annoncer("À voir\nDétail", "⚠️ À voir")
@@ -607,10 +621,32 @@ class Fond(AvecReglages):
     def test_notifications_desactivees(self):
         self.assertTrue(self.lancer(self.complete, "non"))
         self.assertEqual((self.montrees, self.lu("bilan")), ([], "⚠️ À voir"))
+        self.assertEqual(self.logo[0], "Étape 1")  # il ne dérange pas : montré quand même
 
     def test_rien_a_faire_se_ferme_sans_rien_montrer(self):
         self.assertFalse(self.lancer(lambda *_: False))
         self.assertEqual(self.montrees, [])
+        self.assertEqual(set(self.logo), {"retiré"})
+
+    def test_logo_retire_des_la_fin_du_travail(self):
+        """La dernière notification reste ensuite quelques secondes, sans lui."""
+        retires = []
+        terminer = main.Notification.terminer
+
+        def noter(notif):
+            retires.append(list(self.logo))
+            terminer(notif)
+        self.remplacer(main.Notification, "terminer", noter)
+        self.lancer(self.complete)
+        self.assertEqual(retires[-1], ["Étape 1", "retiré"])
+
+    def test_textes_de_la_bulle(self):
+        """Windows coupe une bulle après 127 caractères."""
+        for langue in main.LANGUES:
+            for cle in mensuelle.CLES_AUTO.values():
+                bulle = t(langue, "mens_debut") + "\n" + t(
+                    langue, "perf_etape", n=7, total=7, nom=t(langue, "op_" + cle))
+                self.assertEqual(couper(bulle, 127), bulle, (langue, cle))
 
 
 class Champs(unittest.TestCase):

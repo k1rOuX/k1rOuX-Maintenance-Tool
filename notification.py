@@ -1,16 +1,25 @@
-"""Notifications de Windows, sans icône près de l'horloge.
+"""Notifications de Windows, sans icône près de l'horloge, et logo de la maintenance mensuelle.
 
 Windows rattache chaque notification à une icône. Elle est déclarée cachée : rien n'apparaît dans
-la barre des tâches. QSystemTrayIcon ne sait pas le faire, d'où ces appels directs."""
+la barre des tâches. QSystemTrayIcon ne sait pas le faire, d'où ces appels directs.
+Seul le logo de la maintenance mensuelle est visible : elle n'a pas de fenêtre, et il montre
+qu'elle est en cours."""
 import ctypes
 import functools
+import struct
 import sys
+import time
 from ctypes import wintypes
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+from PyQt5.QtGui import QImage
+
+import icones
 
 DUREE = 15000  # au plus, avant de retirer la notification et son icône
 ATTENTE = 3000  # sans signe de Windows, l'icône cachée est jugée refusée
+IMAGES, RYTHME = 5, 66  # d'une dent à la suivante ; en ms : même vitesse que la roue de la fenêtre
+REPRISE = 5  # secondes avant de redemander une icône que Windows refuse
 
 RAPPEL = 0x8001  # message par lequel Windows répond à notre fenêtre invisible
 AJOUTER, MODIFIER, RETIRER, VERSION = 0, 1, 2, 4
@@ -35,6 +44,16 @@ class Donnees(ctypes.Structure):
 def couper(texte, longueur):
     """Windows compte en unités de 16 bits : un emoji en prend deux."""
     return texte.encode("utf-16-le", "replace")[:2 * longueur].decode("utf-16-le", "ignore")
+
+
+def format_icone(image):
+    """Une image carrée, telle que Windows la range dans un fichier .ico : en-tête, pixels de bas
+    en haut, puis un masque vide, la transparence étant dans les pixels."""
+    cote = image.width()
+    image = image.convertToFormat(QImage.Format_ARGB32).mirrored()
+    pixels = image.constBits().asstring(image.sizeInBytes())
+    masque = bytes((cote + 31) // 32 * 4 * cote)
+    return struct.pack("<IiiHHIIiiII", 40, cote, 2 * cote, 1, 32, 0, 0, 0, 0, 0, 0) + pixels + masque
 
 
 class Zone:
@@ -65,6 +84,9 @@ class Zone:
                 (self.user32.DestroyWindow, wintypes.BOOL, wintypes.HWND),
                 (self.user32.LoadImageW, wintypes.HANDLE, wintypes.HINSTANCE, wintypes.LPCWSTR,
                  wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT),
+                (self.user32.CreateIconFromResourceEx, wintypes.HICON, ctypes.c_char_p,
+                 wintypes.DWORD, wintypes.BOOL, wintypes.DWORD, ctypes.c_int, ctypes.c_int,
+                 wintypes.UINT),
                 (self.user32.DestroyIcon, wintypes.BOOL, wintypes.HICON),
                 (self.shell32.Shell_NotifyIconW, wintypes.BOOL, wintypes.DWORD,
                  ctypes.POINTER(Donnees))):
@@ -89,9 +111,18 @@ class Zone:
         self.suivis.pop(fenetre, None)
         self.user32.DestroyWindow(fenetre)
 
+    def cote(self):
+        """Taille d'une petite icône, en pixels : elle suit l'échelle de Windows."""
+        return self.user32.GetSystemMetrics(49)
+
     def charger(self, chemin):
-        cote = self.user32.GetSystemMetrics(49)  # petite icône
+        cote = self.cote()
         return self.user32.LoadImageW(None, chemin, 1, cote, cote, 0x10)
+
+    def convertir(self, image):
+        donnees, cote = format_icone(image), image.width()
+        return self.user32.CreateIconFromResourceEx(donnees, len(donnees), True, 0x30000,
+                                                    cote, cote, 0)
 
     def liberer(self, icone):
         self.user32.DestroyIcon(icone)
@@ -190,3 +221,57 @@ class Notification(QObject):
         self.attente.stop()
         self.duree.stop()
         self.oter()
+
+
+class LogoAnime(QObject):
+    """Le logo près de l'horloge, sa roue tourne. Un clic n'y fait rien ; au survol, une bulle dit ce
+    qui est en cours."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.donnees, self.images, self.rang = None, [], 0
+        self.present, self.essai = False, 0
+        self.rotation = QTimer(self)
+        self.rotation.timeout.connect(self.tourner)
+
+    def montrer(self, bulle):
+        """Le fait apparaître, ou change seulement la bulle."""
+        windows = zone()
+        if self.donnees is None:
+            fenetre = windows and windows.ouvrir(lambda evenement: None)
+            if not fenetre:
+                return
+            pas, cote = 360 / icones.DENTS / IMAGES, max(16, windows.cote())
+            self.images = [windows.convertir(icones.petit_logo(cote, n * pas))
+                           for n in range(IMAGES)]
+            self.donnees = Donnees(taille=ctypes.sizeof(Donnees), fenetre=fenetre, numero=1)
+            self.rotation.start(RYTHME)
+        self.donnees.bulle = couper(bulle, 127)
+        self.dessiner(CHAMP_BULLE)
+
+    def tourner(self):
+        self.rang = (self.rang + 1) % IMAGES
+        self.dessiner()
+
+    def dessiner(self, champs=0):
+        """Si la barre des tâches n'est pas prête ou redémarre, l'icône est redemandée plus tard."""
+        d = self.donnees
+        d.icone = self.images[self.rang]
+        if self.present:
+            d.champs = CHAMP_ICONE | champs
+            self.present = zone().demander(MODIFIER, d)
+        if not self.present and time.monotonic() >= self.essai:
+            d.champs = CHAMP_ICONE | CHAMP_BULLE
+            self.present = zone().demander(AJOUTER, d)
+            self.essai = time.monotonic() + REPRISE
+
+    def retirer(self):
+        """Sans effet s'il n'est pas là."""
+        self.rotation.stop()
+        d, self.donnees = self.donnees, None
+        if d is not None:
+            zone().demander(RETIRER, d)
+            zone().fermer(d.fenetre)
+            for image in filter(None, self.images):
+                zone().liberer(image)
+        self.images, self.present, self.essai = [], False, 0

@@ -1,6 +1,10 @@
-"""Icônes du panneau de gauche : celles de Windows, et celles que l'application dessine."""
+"""Icônes du panneau de gauche, celles de Windows et celles que l'application dessine, et logo
+animé de la zone de notification."""
+import math
+
 from PyQt5.QtCore import QBuffer, QPointF, QRectF, Qt
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtGui import (QColor, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
+                         QPixmap, QPolygonF)
 from PyQt5.QtWidgets import QLabel
 
 ICONES = {
@@ -175,3 +179,64 @@ class Icone(QLabel):
         peintre.setRenderHint(QPainter.Antialiasing)
         peintre.translate((self.width() - self.COTE) / 2, (self.height() - self.COTE) / 2)
         self.dessin(peintre)
+
+
+# ---------- logo de la zone de notification ----------
+
+DENTS = 8  # seize, comme dans la fenêtre, se confondent à 16 pixels : la roue semble immobile
+K1 = ("k....1", "k...11", "k.k..1", "kk...1", "kk...1", "k.k..1", "k.k..1")  # un signe, un pixel
+BLANC, VERT = "#ffffff", "#7fffe8"
+
+
+def petit_logo(cote, angle):
+    """Image du logo : la roue tournée de l'angle donné (en degrés), le « k1 » fixe et calé sur
+    des pixels entiers, sinon ses traits sont flous."""
+    finesse, unite, centre = 16, cote / 16, cote / 2
+
+    def polygone(points):
+        peintre.drawPolygon(QPolygonF([QPointF(*p) for p in points]))
+
+    image = QImage(cote * finesse, cote * finesse, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    peintre = QPainter(image)
+    peintre.setRenderHint(QPainter.Antialiasing)
+    peintre.scale(finesse, finesse)
+    peintre.setPen(Qt.NoPen)
+    degrade = QLinearGradient(cote * .12, cote * .12, cote * .85, cote * .85)
+    for position, couleur in ((0, "#45c4d8"), (.5, "#6c7ee6"), (1, "#8a3fd0")):
+        degrade.setColorAt(position, QColor(couleur))
+    peintre.setBrush(degrade)
+    contour = []
+    for dent in range(DENTS):
+        for ecart, rayon in ((-17, 6.1), (-10, 8), (10, 8), (17, 6.1)):
+            a = math.radians(angle + dent * 360 / DENTS + ecart)
+            contour.append((centre + rayon * unite * math.cos(a),
+                            centre + rayon * unite * math.sin(a)))
+    polygone(contour)
+    peintre.setBrush(QColor("#111428"))
+    peintre.drawEllipse(QPointF(centre, centre), 4.95 * unite, 4.95 * unite)
+    if cote < 20:
+        for y, ligne in enumerate(K1):
+            for x, signe in enumerate(ligne):
+                if signe != ".":
+                    peintre.fillRect(QRectF(5 + x, 5 + y, 1, 1),
+                                     QColor(BLANC if signe == "k" else VERT))
+    else:
+        h, trait = round(6.2 * unite), round(1.35 * unite)
+        x, y = round(centre - 3.9 * unite), round(centre - h / 2)
+        milieu, bras, large = y + h * .56, x + trait, h * .5
+        f = trait * 1.15
+        peintre.setBrush(QColor(BLANC))
+        peintre.drawRect(QRectF(x, y, trait, h))
+        polygone(((bras, milieu - f * .55), (bras + large - f, y + h * .26),
+                  (bras + large + f * .1, y + h * .26), (bras + f * .55, milieu + f * .25)))
+        polygone(((bras + f * .1, milieu - f * .15), (bras + f * .9, milieu - f * .45),
+                  (bras + large + f * .25, y + h), (bras + large - f * .9, y + h)))
+        x, trait = round(bras + large + max(1, h * .14)), max(1, round(trait * 1.1))
+        drapeau = max(1, round(h * .16))
+        peintre.setBrush(QColor(VERT))
+        polygone(((x, y + drapeau * 1.15), (x + trait, y), (x + 2 * trait, y),
+                  (x + 2 * trait, y + h), (x + trait, y + h), (x + trait, y + drapeau * 1.6),
+                  (x, y + drapeau * 2.2)))
+    peintre.end()
+    return image.scaled(cote, cote, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)

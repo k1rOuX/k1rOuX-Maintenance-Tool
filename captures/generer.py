@@ -451,6 +451,23 @@ def reparation(atelier, chemin, langue, theme):
     atelier.cadre(fenetre).save(chemin, optimize=True)
 
 
+def logo(atelier, chemin):
+    """Le logo de la zone de notification, à sa taille réelle à 100, 125, 150, 200 et 300 %."""
+    import icones
+    from cadre import vers_pillow
+    from PyQt5.QtGui import QColor, QImage, QPainter
+    image = QImage(240, 120, QImage.Format_RGB32)
+    peintre = QPainter(image)
+    for y, fond in ((0, "#1c1f26"), (60, "#e9eff6")):
+        peintre.fillRect(0, y, 240, 60, QColor(fond))
+        x = 12
+        for cote in (16, 20, 24, 32, 48):
+            peintre.drawImage(x, y + (60 - cote) // 2, icones.petit_logo(cote, 0))
+            x += cote + 18
+    peintre.end()
+    vers_pillow(image).save(chemin, optimize=True)
+
+
 def langue_entiere(atelier, chemin, langue):
     """Tous les groupes ouverts, dans une fenêtre assez haute pour les montrer."""
     fenetre = atelier.ouvrir(langue, "sombre", [g for g, _ in atelier.main.GROUPES], [ANALYSE])
@@ -588,6 +605,7 @@ def liste_des_images():
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
             images[f"controle/{prendre.__name__}_{echelle * 100:g}_{theme}.png"] = (
                 echelle, prendre, "fr", theme)
+    images["controle/logo_maintenance.png"] = 1, logo
     for page, vue in enumerate(("courbes", "detail", "liste")):
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
             images[f"controle/historique_{vue}_{echelle * 100:g}_{theme}.png"] = (

@@ -148,7 +148,7 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Rapport HTML** : lit en parallèle les informations système, les disques et le réseau, puis enregistre un rapport avec les résultats de la session, et l'ouvre.
 - **Annuler l'analyse** : interrompt l'analyse de l'espace disque.
 - **Fermer pendant une analyse** : la fenêtre peut se fermer pendant une simple lecture (disques, erreurs, réseau…), même si Windows ne répond plus. Pendant une opération qui modifie le PC, elle reste ouverte jusqu'à la fin.
-- **Maintenance mensuelle planifiée** (⚙️) : chaque mois, elle supprime les fichiers temporaires de plus de 24 h, vérifie le disque (CHKDSK), l'image et les fichiers de Windows (DISM et SFC), puis lit la santé des disques, les erreurs récentes et les pilotes en problème. Elle contrôle sans réparer. Une notification prévient au début et à la fin ; si un problème est trouvé, l'application recommande la réparation adaptée à son ouverture suivante. Par défaut, elle se fait le 1er du mois à 12:00, même sur batterie ; le jour (de 1 à 28) et l'heure se choisissent, et la prochaine date est affichée dans ⚙️. Si le PC est éteint, si la session est fermée ou si l'application est ouverte à ce moment-là, elle se fait plus tard, environ 10 minutes après l'ouverture de la session. Le `.exe` doit être placé dans `C:\Program Files`. Après une mise à jour, ouvrez une fois la nouvelle version depuis ce dossier : la tâche l'utilisera. Désactivez l'option avant de déplacer ou de supprimer le `.exe`.
+- **Maintenance mensuelle planifiée** (⚙️) : chaque mois, elle supprime les fichiers temporaires de plus de 24 h, vérifie le disque (CHKDSK), l'image et les fichiers de Windows (DISM et SFC), puis lit la santé des disques, les erreurs récentes et les pilotes en problème. Elle contrôle sans réparer. Une notification prévient au début et à la fin. Entre les deux seulement, le logo de l'application tourne près de l'horloge (Windows peut le ranger derrière la flèche ^) ; au survol, il indique l'étape en cours. Si un problème est trouvé, l'application recommande la réparation adaptée à son ouverture suivante. Par défaut, elle se fait le 1er du mois à 12:00, même sur batterie ; le jour (de 1 à 28) et l'heure se choisissent, et la prochaine date est affichée dans ⚙️. Si le PC est éteint, si la session est fermée ou si l'application est ouverte à ce moment-là, elle se fait plus tard, environ 10 minutes après l'ouverture de la session. Le `.exe` doit être placé dans `C:\Program Files`. Après une mise à jour, ouvrez une fois la nouvelle version depuis ce dossier : la tâche l'utilisera. Désactivez l'option avant de déplacer ou de supprimer le `.exe`.
 - **À propos** (⚙️) : version, README et journal d'erreurs. **Effacer** supprime ce journal après confirmation ; **Ouvrir le dossier** montre son fichier.
 
 ## Confort
@@ -156,7 +156,7 @@ Si CHKDSK signale un problème, un bouton propose de vérifier et réparer le di
 - **Tableau de bord** : quatre pastilles au-dessus du journal (disques, espace libre, erreurs Windows, pilotes), colorées selon la gravité. L'espace libre est lu immédiatement ; les trois autres restent grises tant que rien n'est vérifié. Un clic lance ou relance l'analyse.
 - **Analyse au démarrage** : la santé des disques, les erreurs Windows et les pilotes sont vérifiés à l'ouverture, sans rien modifier. Désactivable dans ⚙️.
 - **Thème personnalisé** (⚙️ → Thème → Personnalisé…) : 11 couleurs au choix, avec aperçu. Choisissez à nouveau cette entrée pour les modifier. Enregistré sous la sous-clé `perso`.
-- **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. Un clic sur la notification ramène la fenêtre au premier plan. Aucune icône ne s'ajoute près de l'horloge, sauf si Windows n'affiche pas la notification sans elle : l'icône y reste alors 15 secondes au plus.
+- **Notifications Windows** : à la fin d'une opération longue (désactivable dans ⚙️) et quand une nouvelle version est disponible. Un clic sur la notification ramène la fenêtre au premier plan. Ces notifications n'ajoutent aucune icône près de l'horloge, sauf si Windows ne les affiche pas autrement : l'icône y reste alors 15 secondes au plus.
 - **Nouvelles versions** : avec votre accord (demandé au premier lancement, modifiable dans ⚙️), l'application interroge GitHub au démarrage et affiche un bouton si une version plus récente existe. Rien n'est téléchargé ni installé automatiquement.
 - **Bandeau d'état** : date de la dernière maintenance (en couleur après 30 jours ; elle change après une maintenance menée à son terme ou une maintenance mensuelle, pas après une opération lancée seule) et redémarrage en attente.
 - **Barre des tâches** : affiche la progression de l'opération.
@@ -295,10 +295,10 @@ La maintenance s'interrompt et vous demande quoi faire : continuer sans point, o
 | `tableau.py` | Logique du tableau de bord |
 | `perso.py` | Thème personnalisé |
 | `questions.py` | Confirmations Oui / Non dans la langue de l'appli |
-| `icones.py` | Icônes du panneau latéral |
+| `icones.py` | Icônes du panneau latéral et logo de la zone de notification |
 | `affichage.py` | Échelle de Windows, taille des fenêtres, listes à cocher, menus et journal |
 | `version_exe.py` | Informations de version du `.exe` |
-| `notification.py` | Notifications de Windows, sans icône près de l'horloge |
+| `notification.py` | Notifications de Windows, sans icône près de l'horloge, et logo animé de la maintenance mensuelle |
 | `memoire.py` | Test de la mémoire libre |
 | `performances.py` | Mesure des performances (WinSAT) |
 | `historique.py` | Historique des mesures : enregistrement et comparaison |
