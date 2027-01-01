@@ -124,6 +124,54 @@ DEMARRAGE = [
 
 DECOCHE = "Steam"  # le programme que l'on décoche dans les images des README
 
+GIO = 1024 ** 3
+FICHIERS = [  # « Suppression de fichiers » : octets, chemin
+    (int(taille * GIO), chemin) for taille, chemin in (
+        (18.42, r"D:\Montages\Vacances 2025\projet final.mov"),
+        (9.87, DOSSIER + r"\Downloads\ubuntu-24.04.3-desktop-amd64.iso"),
+        (7.31, DOSSIER + r"\OneDrive\Vidéos\Mariage de Léa et Hugo.mp4"),
+        (6.05, r"D:\Sauvegardes\ancien-pc\Images\Photos 2012 à 2019\archive complète.zip"),
+        (4.66, DOSSIER + r"\Videos\Captures\partie du 14 mars.mp4"),
+        (3.28, DOSSIER + r"\OneDrive\Documents\Archives\Cours de musique.zip"),
+        (2.94, DOSSIER + r"\Downloads\pilote-graphique-installation.exe"),
+        (1.73, r"D:\Musique\Enregistrements\concert.wav"),
+        (1.12, DOSSIER + r"\Documents\machine-virtuelle.vhdx"))]
+CHOISIS = 1, 2, 5  # cochés avant la question ; les deux derniers sont aussi en ligne
+
+
+def copies_en_ligne(chemins):
+    return {c for c in chemins if "OneDrive" in c}
+
+
+EMPREINTE = "3f7a91c2d05e4b8896e1f0ab7c24d3589be60f1742ac8d35e97b06f4c1d82a5e"  # inventée
+
+
+def fiche(nom, editeur, dossier, fichier, suite, signature, **infos):
+    """« Détails » d'un programme au démarrage : l'élément de la liste, et ce qui en est lu."""
+    chemin = dossier + "\\" + fichier
+    commande = f'"{chemin}" {suite}'
+    return ({**programme("approuve", nom, editeur, commande), "ruche": "HKCU"},
+            {"editeur": editeur, "commande": commande, "fichier": chemin, "relais": False,
+             "emplacement": r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+             "date": MAINTENANT - timedelta(days=23, hours=2), "signature": signature, **infos})
+
+
+DETAILS = {
+    "valide": fiche("Steam", "Valve Corporation", r"C:\Program Files (x86)\Steam", "steam.exe",
+                    "-silent", ("Valve Corp.", "Valid"), produit="Steam", logiciel="Steam",
+                    version="10.10.42.7", taille=4_812_000),
+    "alerte": fiche("Assistant Photo", "Exemple Logiciels", DOSSIER + r"\AppData\Roaming\AssistantPhoto",
+                    "assistant.exe", "/demarrage", ("Exemple Logiciels", "HashMismatch"),
+                    produit="Assistant d'importation de photos", logiciel="Assistant Photo",
+                    version="2.3.0.0", taille=1_264_000)}
+
+MEMOIRE = int(31.9 * GIO), int(23.4 * GIO)  # installée, libre
+MINUTES, CYCLES = 15, 14  # durée du test de la mémoire, et cycles faits pendant ce temps
+RELECTURES = 12  # de toute la mémoire testée, à chaque cycle
+VU = 6, "bits"  # cycle et essai en cours, sur l'image du test
+ABIMES = {"bits": {4211, 4212}, "hasard": {4211}}  # blocs en erreur, par essai
+DECOUVERTE = 3, "bits"  # cycle et essai de la première erreur
+
 MATERIEL = {"cpu": "AMD Ryzen 7 7800X3D 8-Core Processor", "ram": 32,
             "disque": "WD_BLACK SN850X 1TB"}
 VITESSES = (  # jours écoulés, cpu, ram, gros fichiers, petits fichiers, espace libre, température
@@ -163,6 +211,7 @@ REPONSES = (  # ce que contient la commande, réponse de Windows, durée en seco
     ("--id", "", 0),  # durée comptée par telechargement()
     ("Get-NetIPConfiguration", CARTE_RESEAU, 0.8),
     ("Get-PhysicalDisk", DISQUES, 2.4),
+    ("WHEA-Logger", "whea|0", 0.6),  # avant la ligne suivante, qui le contient aussi
     ("Get-WinEvent", ERREURS, 1.3),
     ("Win32_PnPEntity", PILOTES, 1.1),
     ("winget", tableau_winget(), 3.25))

@@ -114,7 +114,9 @@ def charger_application(reglages, rythme):
     import erreurs
     import historique
     import main
+    import memoire
     import mensuelle
+    import parcours
     import serveurs_dns
     import smart
     import suivi_maj
@@ -146,6 +148,12 @@ def charger_application(reglages, rythme):
     core.time = SimpleNamespace(**{**vars(time), "monotonic": rythme.ecoulees})
     affichage.place = place
     demarrage.detecter = lambda: (donnees.DEMARRAGE, [])
+    demarrage.Empreinte.run = empreinte
+    parcours.copies_en_ligne = donnees.copies_en_ligne
+    memoire.physique = lambda: donnees.MEMOIRE
+    memoire.reserver = lambda taille: [range(taille)]  # la taille seulement, sans la mémoire
+    memoire.verrouiller = lambda zones, _: sum(map(len, zones))
+    memoire.liberer = lambda _: None
     historique.charger = lambda: donnees.mesures(historique.mesure)
     smart.lire = lambda numero, *_: donnees.SANTE[numero]
     tailles.chercher = lambda identifiant, _: donnees.TAILLES[identifiant]
@@ -166,6 +174,13 @@ def charger_application(reglages, rythme):
     main.shutil = SimpleNamespace(disk_usage=lambda _: SimpleNamespace(
         total=donnees.ESPACE_TOTAL, free=donnees.ESPACE_LIBRE))
     return main, donnees
+
+
+def empreinte(calcul):
+    """À la place de la lecture du fichier, qui n'existe pas."""
+    import donnees
+    calcul.resultat = donnees.EMPREINTE
+    calcul.fini.emit()
 
 
 def simuler_nettoyage(coeur, diagnostic, donnees, rythme):
@@ -261,7 +276,7 @@ class Atelier:
         """ouvrir() montre une fenêtre de choix. Une fois prête, elle est photographiée, ou
         passée à prendre(fenêtre), puis refermée par « Annuler », ou validée."""
         from PyQt5.QtCore import Qt
-        from PyQt5.QtWidgets import QDialog
+        from PyQt5.QtWidgets import QDialog, QMessageBox
         origine, images = QDialog.exec_, []
 
         def executer(dialogue):
@@ -275,6 +290,9 @@ class Atelier:
             cacher(dialogue)
             dialogue.show()
             attendre(lambda: pret(dialogue))
+            if isinstance(dialogue, QMessageBox):  # en s'ouvrant, Qt l'a limitée au vrai écran
+                largeur = max(dialogue.width(), dialogue.layout().totalMinimumSize().width())
+                dialogue.setFixedSize(largeur, dialogue.layout().totalHeightForWidth(largeur))
             images.append((prendre or self.cadre)(dialogue))
             dialogue.hide()
             return QDialog.Accepted if valider else QDialog.Rejected
@@ -404,6 +422,101 @@ def nettoyage(atelier, chemin, langue, theme):
 def demarrage(atelier, chemin, langue, theme):
     fenetre = atelier.ouvrir(langue, theme)
     ouvrir_demarrage(atelier, fenetre, langue).save(chemin, optimize=True)
+
+
+def fichiers(atelier, chemin, langue, theme, question=False):
+    """« Suppression de fichiers » : la liste, ou la question posée ensuite. Des nuages y
+    signalent les fichiers présents aussi en ligne."""
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QListWidget
+    fenetre, vues = atelier.ouvrir(langue, theme), []
+    fenetre.fichiers = atelier.donnees.FICHIERS
+
+    def prendre(dialogue):
+        liste = dialogue.findChild(QListWidget)
+        if liste:  # la question n'en a pas
+            for rang in atelier.donnees.CHOISIS:
+                liste.item(rang).setCheckState(Qt.Checked)
+            attendre(lambda: True)
+        vues.append(atelier.cadre(dialogue))
+
+    # la question s'ouvre une fois la liste validée ; rien n'est supprimé après elle
+    atelier.dialogue(fenetre.choisir_fichiers, prendre, valider=question)
+    vues[-1].save(chemin, optimize=True)
+
+
+def details(atelier, chemin, langue, theme, cas="valide"):
+    """« Détails » d'un programme au démarrage, selon sa signature."""
+    import demarrage as module
+    fenetre = atelier.ouvrir(langue, theme)
+    element, infos = atelier.donnees.DETAILS[cas]
+    lecture = module.Lecture(element)
+    lecture.resultat = infos, infos["fichier"]  # déjà lue
+    atelier.dialogue(lambda: module.FenetreDetails(
+        fenetre, langue, element, lecture, atelier.main.couleurs_fenetre()).exec_(),
+                     pret=lambda d: d.bouton_avis.isEnabled()).save(chemin, optimize=True)
+
+
+def duree_memoire(atelier, chemin, langue, theme):
+    """Test de la mémoire : le choix de la durée."""
+    fenetre = atelier.ouvrir(langue, theme)
+    atelier.dialogue(fenetre.choisir_duree_memoire).save(chemin, optimize=True)
+
+
+def test_memoire(atelier, chemin, langue, theme, abimee=False, en_cours=False):
+    """Test de la mémoire, sans y toucher : pendant qu'il tourne, ou son bilan, dans une fenêtre
+    assez haute pour le montrer en entier."""
+    import memoire as module
+    from PyQt5.QtWidgets import QRadioButton
+    donnees, rythme = atelier.donnees, atelier.rythme
+
+    def tester(zones, duree, suivi, *_):
+        bilan = module.Bilan(blocs=sum(map(len, zones)) // module.MIO, complet=True)
+        pas = duree / donnees.CYCLES / len(module.TESTS)
+        for bilan.cycles in range(1, donnees.CYCLES + 1):
+            for essai in module.TESTS:
+                suivi.etape(bilan.cycles, essai, bilan.erreurs)
+                if en_cours and (bilan.cycles, essai) == donnees.VU:
+                    rythme.annonce.release()
+                    rythme.suite.acquire()  # jusqu'à la fin du processus : l'image suffit
+                rythme.ajouter(pas)
+                suivi.avancer(min(99, int(100 * rythme.ecoulees() / duree)))
+                if abimee and (bilan.cycles, essai) == donnees.DECOUVERTE:
+                    suivi.premiere_erreur(essai)
+                if abimee and (bilan.cycles, essai) >= donnees.DECOUVERTE:
+                    for bloc in donnees.ABIMES.get(essai, ()):
+                        bilan.fautes[bloc] += 1
+                        bilan.essais.setdefault(essai, set()).add(bloc)
+            if bilan.cycles < donnees.CYCLES:
+                suivi.cycle_fini(bilan.cycles, bilan.erreurs)
+        bilan.relus = bilan.blocs * module.MIO * bilan.cycles * donnees.RELECTURES
+        suivi.avancer(100)
+        return bilan
+
+    def choisir(dialogue):
+        dialogue.findChildren(QRadioButton)[(5, 15, 30).index(donnees.MINUTES)].setChecked(True)
+
+    def avancer(cycle, essai, erreurs):  # l'heure de la fenêtre suit celle du test
+        faits = (cycle - 1) * len(module.TESTS) + module.TESTS.index(essai)
+        passees = 60 * donnees.MINUTES * faits / donnees.CYCLES / len(module.TESTS)
+        rythme.ajouter(debut + passees - rythme.ecoulees())
+        suivre(cycle, essai, erreurs)
+
+    module.tester = tester
+    fenetre = atelier.ouvrir(langue, theme, ["grp_diag"], [ANALYSE])
+    fenetre.lignes.clear()
+    fenetre.journal.clear()
+    debut, suivre, fenetre.suivre_memoire = rythme.ecoulees(), fenetre.suivre_memoire, avancer
+    fenetre.action_notif.setChecked(False)  # sans la fenêtre de fin : le journal suffit
+    atelier.dialogue(lambda: fenetre.lancer(["memory"]), choisir, valider=True)
+    if en_cours:
+        attendre(lambda: rythme.annonce.acquire(blocking=False))
+    else:
+        attendre(fenetre.boutons[0].isEnabled)
+        manque = fenetre.journal.verticalScrollBar().maximum()
+        fenetre.setFixedSize(fenetre.width(), fenetre.height() + manque)
+    attendre(lambda: True)
+    atelier.cadre(fenetre).save(chemin, optimize=True)
 
 
 def erreurs(atelier, chemin, langue, theme):
@@ -601,10 +714,18 @@ def liste_des_images():
         for theme in ("sombre", "clair"):
             images[f"controle/principale_{echelle * 100:g}_{theme}.png"] = (
                 echelle, principale, "fr", theme, ("grp_nettoyage", "grp_logiciels"))
-    for prendre in (nettoyage, demarrage, erreurs, mensuelle, reparation):
+    vues = {prendre.__name__: (prendre,) for prendre in (
+        nettoyage, demarrage, erreurs, mensuelle, reparation, fichiers, details, duree_memoire)}
+    vues |= {"fichiers_question": (fichiers, True), "details_alerte": (details, "alerte"),
+             "memoire_en_cours": (test_memoire, False, True), "memoire_bilan": (test_memoire,),
+             "memoire_erreurs": (test_memoire, True)}
+    for vue, (prendre, *options) in vues.items():
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
-            images[f"controle/{prendre.__name__}_{echelle * 100:g}_{theme}.png"] = (
-                echelle, prendre, "fr", theme)
+            images[f"controle/{vue}_{echelle * 100:g}_{theme}.png"] = (
+                echelle, prendre, "fr", theme, *options)
+    for vue in ("fichiers_question", "details", "memoire_erreurs"):
+        prendre, *options = vues[vue]
+        images[f"controle/{vue}_ar.png"] = 1, prendre, "ar", "sombre", *options
     images["controle/logo_maintenance.png"] = 1, logo
     for page, vue in enumerate(("courbes", "detail", "liste")):
         for echelle, theme in ((1, "sombre"), (2.5, "clair")):
