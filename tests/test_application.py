@@ -3705,6 +3705,8 @@ class ProgrammesDeWindows(unittest.TestCase):
             compiler, _, publier = texte.partition("\n  publier:")
             self.assertNotIn(": write", compiler)
             self.assertNotIn("checkout", publier)
+            if publier:  # « Latest » se choisit à la main, après l'analyse des antivirus
+                self.assertIn("--latest=false", publier)
         for parties in (("requirements.txt",), ("captures", "requirements.txt")):
             texte = re.sub(r"\\\n\s*", "", lire(*parties))
             for ligne in texte.splitlines():

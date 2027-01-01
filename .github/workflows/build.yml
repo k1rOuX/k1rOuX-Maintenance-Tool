@@ -92,6 +92,8 @@ jobs:
           tr -d '\r' < SHA256.txt | sha256sum --check --strict -
           gh release list --limit 1
 
+      # Jamais « Latest » d'office : l'application proposerait la mise à jour à tout le monde avant
+      # l'analyse des antivirus. À cocher ensuite à la main, sur la page de la version.
       - name: Publier la version
         if: github.ref_type == 'tag'
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest=false --title "$GITHUB_REF_NAME" --generate-notes
