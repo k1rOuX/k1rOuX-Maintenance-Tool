@@ -122,7 +122,7 @@ DEMARRAGE = [
               r"C:\Windows\system32\SearchIndexer.exe /Embedding"),
     programme("lecture", "Userinit", "Microsoft Corporation", r"C:\Windows\system32\userinit.exe")]
 
-DECOCHE = "Steam"  # le programme que l'on décoche dans les images des README
+DECOCHE = DETAILLE = "Steam"  # le programme décoché, et ouvert, dans les images des README
 
 GIO = 1024 ** 3
 FICHIERS = [  # « Suppression de fichiers » : octets, chemin

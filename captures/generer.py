@@ -402,70 +402,69 @@ def choix_du_demarrage(atelier, langue):
     return [cadre.superposer(dessous, vue, (195, 196)) for vue in vues]
 
 
-def ouvrir_demarrage(atelier, fenetre, langue, *arguments, **options):
-    return atelier.dialogue(lambda: atelier.main.FenetreDemarrage(
-        fenetre, langue, atelier.main.couleurs_fenetre()).exec_(),
-                            *arguments, pret=lambda d: d.analyse.isFinished() and d.lignes,
-                            **options)
+def details_du_demarrage(atelier, langue):
+    """« Programmes au démarrage » et, par-dessus, les « Détails » de l'un d'eux."""
+    import cadre
+    fenetre = atelier.ouvrir(langue, "sombre", ["grp_logiciels"], [ANALYSE])
+
+    def prendre(dialogue):
+        dialogue.arbre.setCurrentItem(next(ligne for ligne, e in dialogue.lignes
+                                           if e["nom"] == atelier.donnees.DETAILLE))
+        attendre(lambda: True)
+        return atelier.cadre(dialogue, active=False)
+
+    liste = ouvrir_demarrage(atelier, fenetre, langue, prendre, taille=(780, 420))
+    dessous = cadre.superposer(atelier.cadre(fenetre, active=False), liste, (195, 196))
+    return [cadre.superposer(dessous, ouvrir_details(atelier, fenetre, langue), (372, 150))]
 
 
-def apres_le_choix(atelier, chemin, langue, montrer):
-    montrer(atelier, langue)[-1].save(chemin, optimize=True)
+def ouvrir_details(atelier, fenetre, langue, cas="valide"):
+    import demarrage as module
+    element, infos = atelier.donnees.DETAILS[cas]
+    lecture = module.Lecture(element)
+    lecture.resultat = infos, infos["fichier"]  # déjà lue
+    return atelier.dialogue(lambda: module.FenetreDetails(
+        fenetre, langue, element, lecture, atelier.main.couleurs_fenetre()).exec_(),
+                            taille=(620, 450) if cas == "valide" else None,
+                            pret=lambda d: d.bouton_avis.isEnabled())
 
 
-def nettoyage(atelier, chemin, langue, theme):
-    fenetre = atelier.ouvrir(langue, theme)
-    fenetre.categories = atelier.donnees.NETTOYAGE
-    atelier.dialogue(fenetre.choisir_nettoyage).save(chemin, optimize=True)
-
-
-def demarrage(atelier, chemin, langue, theme):
-    fenetre = atelier.ouvrir(langue, theme)
-    ouvrir_demarrage(atelier, fenetre, langue).save(chemin, optimize=True)
-
-
-def fichiers(atelier, chemin, langue, theme, question=False):
-    """« Suppression de fichiers » : la liste, ou la question posée ensuite. Des nuages y
-    signalent les fichiers présents aussi en ligne."""
+def vues_des_fichiers(atelier, fenetre, taille=None):
+    """« Suppression de fichiers » : la liste, la même derrière une autre fenêtre, et la question
+    posée ensuite. Des nuages y signalent les fichiers présents aussi en ligne."""
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QListWidget
-    fenetre, vues = atelier.ouvrir(langue, theme), []
-    fenetre.fichiers = atelier.donnees.FICHIERS
+    fenetre.fichiers, vues = atelier.donnees.FICHIERS, []
 
     def prendre(dialogue):
         liste = dialogue.findChild(QListWidget)
         if liste:  # la question n'en a pas
+            if taille:
+                dialogue.setFixedSize(*taille)
             for rang in atelier.donnees.CHOISIS:
                 liste.item(rang).setCheckState(Qt.Checked)
             attendre(lambda: True)
-        vues.append(atelier.cadre(dialogue))
+            vues.append(atelier.cadre(dialogue))
+        vues.append(atelier.cadre(dialogue, active=not liste))
 
     # la question s'ouvre une fois la liste validée ; rien n'est supprimé après elle
-    atelier.dialogue(fenetre.choisir_fichiers, prendre, valider=question)
-    vues[-1].save(chemin, optimize=True)
+    atelier.dialogue(fenetre.choisir_fichiers, prendre, valider=True)
+    return vues
 
 
-def details(atelier, chemin, langue, theme, cas="valide"):
-    """« Détails » d'un programme au démarrage, selon sa signature."""
-    import demarrage as module
-    fenetre = atelier.ouvrir(langue, theme)
-    element, infos = atelier.donnees.DETAILS[cas]
-    lecture = module.Lecture(element)
-    lecture.resultat = infos, infos["fichier"]  # déjà lue
-    atelier.dialogue(lambda: module.FenetreDetails(
-        fenetre, langue, element, lecture, atelier.main.couleurs_fenetre()).exec_(),
-                     pret=lambda d: d.bouton_avis.isEnabled()).save(chemin, optimize=True)
+def choix_des_fichiers(atelier, langue):
+    """Deux images : les plus gros fichiers, puis la question qui prévient pour ceux en ligne."""
+    import cadre
+    fenetre = atelier.ouvrir(langue, "sombre", ["grp_nettoyage"], [ANALYSE])
+    liste, derriere, question = vues_des_fichiers(atelier, fenetre, (800, 440))
+    dessous = atelier.cadre(fenetre, active=False)
+    ensemble = cadre.superposer(dessous, derriere, (40, 70))
+    return (cadre.superposer(dessous, liste, (40, 70)),
+            cadre.superposer(ensemble, question, (980 - question.width, 380)))
 
 
-def duree_memoire(atelier, chemin, langue, theme):
-    """Test de la mémoire : le choix de la durée."""
-    fenetre = atelier.ouvrir(langue, theme)
-    atelier.dialogue(fenetre.choisir_duree_memoire).save(chemin, optimize=True)
-
-
-def test_memoire(atelier, chemin, langue, theme, abimee=False, en_cours=False):
-    """Test de la mémoire, sans y toucher : pendant qu'il tourne, ou son bilan, dans une fenêtre
-    assez haute pour le montrer en entier."""
+def lancer_memoire(atelier, fenetre, pendant, abimee=False):
+    """Test de la mémoire, sans y toucher. pendant() : ce qu'il faut faire au milieu du test."""
     import memoire as module
     from PyQt5.QtWidgets import QRadioButton
     donnees, rythme = atelier.donnees, atelier.rythme
@@ -476,9 +475,9 @@ def test_memoire(atelier, chemin, langue, theme, abimee=False, en_cours=False):
         for bilan.cycles in range(1, donnees.CYCLES + 1):
             for essai in module.TESTS:
                 suivi.etape(bilan.cycles, essai, bilan.erreurs)
-                if en_cours and (bilan.cycles, essai) == donnees.VU:
+                if (bilan.cycles, essai) == donnees.VU:
                     rythme.annonce.release()
-                    rythme.suite.acquire()  # jusqu'à la fin du processus : l'image suffit
+                    rythme.suite.acquire()
                 rythme.ajouter(pas)
                 suivi.avancer(min(99, int(100 * rythme.ecoulees() / duree)))
                 if abimee and (bilan.cycles, essai) == donnees.DECOUVERTE:
@@ -503,20 +502,93 @@ def test_memoire(atelier, chemin, langue, theme, abimee=False, en_cours=False):
         suivre(cycle, essai, erreurs)
 
     module.tester = tester
-    fenetre = atelier.ouvrir(langue, theme, ["grp_diag"], [ANALYSE])
     fenetre.lignes.clear()
     fenetre.journal.clear()
     debut, suivre, fenetre.suivre_memoire = rythme.ecoulees(), fenetre.suivre_memoire, avancer
     fenetre.action_notif.setChecked(False)  # sans la fenêtre de fin : le journal suffit
     atelier.dialogue(lambda: fenetre.lancer(["memory"]), choisir, valider=True)
-    if en_cours:
-        attendre(lambda: rythme.annonce.acquire(blocking=False))
-    else:
-        attendre(fenetre.boutons[0].isEnabled)
+    attendre(lambda: rythme.annonce.acquire(blocking=False))
+    pendant()
+    rythme.suite.release()
+    attendre(fenetre.boutons[0].isEnabled)
+
+
+def test_de_la_memoire(atelier, langue):
+    """Plusieurs images : le test, dont la roue tourne, puis son bilan."""
+    fenetre, vues = atelier.ouvrir(langue, "cx", ["grp_diag"], [ANALYSE]), []
+    lancer_memoire(atelier, fenetre, lambda: vues.extend(tourner(atelier, fenetre, 20)))
+    return [*vues, atelier.cadre(fenetre)]
+
+
+def reglage_mensuel(atelier, langue):
+    """Trois images : la maintenance mensuelle, un autre jour choisi, puis son rappel au journal."""
+    import cadre
+    from PyQt5.QtWidgets import QSpinBox
+    fenetre = atelier.ouvrir(langue, "cx", (), [ANALYSE])
+
+    def choisir(dialogue):
+        for champ, valeur in zip(dialogue.findChildren(QSpinBox), (15, 20 * 60)):
+            champ.setValue(valeur)
+
+    vues = atelier.dialogue(lambda: fenetre.choisir_mensuelle(None), avant_et_apres(atelier, choisir))
+    dessous = atelier.cadre(fenetre, active=False)
+    fenetre.lignes.clear()
+    fenetre.journal.clear()
+    rappeler(atelier, fenetre, langue)
+    return [*(cadre.superposer(dessous, v, (980 - v.width, 200)) for v in vues),
+            atelier.cadre(fenetre)]
+
+
+def ouvrir_demarrage(atelier, fenetre, langue, *arguments, **options):
+    return atelier.dialogue(lambda: atelier.main.FenetreDemarrage(
+        fenetre, langue, atelier.main.couleurs_fenetre()).exec_(),
+                            *arguments, pret=lambda d: d.analyse.isFinished() and d.lignes,
+                            **options)
+
+
+def apres_le_choix(atelier, chemin, langue, montrer, rang=-1):
+    montrer(atelier, langue)[rang].save(chemin, optimize=True)
+
+
+def nettoyage(atelier, chemin, langue, theme):
+    fenetre = atelier.ouvrir(langue, theme)
+    fenetre.categories = atelier.donnees.NETTOYAGE
+    atelier.dialogue(fenetre.choisir_nettoyage).save(chemin, optimize=True)
+
+
+def demarrage(atelier, chemin, langue, theme):
+    fenetre = atelier.ouvrir(langue, theme)
+    ouvrir_demarrage(atelier, fenetre, langue).save(chemin, optimize=True)
+
+
+def fichiers(atelier, chemin, langue, theme, question=False):
+    """« Suppression de fichiers » : la liste, ou la question posée ensuite."""
+    fenetre = atelier.ouvrir(langue, theme)
+    vues_des_fichiers(atelier, fenetre)[2 if question else 0].save(chemin, optimize=True)
+
+
+def details(atelier, chemin, langue, theme, cas="valide"):
+    """« Détails » d'un programme au démarrage, selon sa signature."""
+    ouvrir_details(atelier, atelier.ouvrir(langue, theme), langue, cas).save(chemin, optimize=True)
+
+
+def duree_memoire(atelier, chemin, langue, theme):
+    """Test de la mémoire : le choix de la durée."""
+    fenetre = atelier.ouvrir(langue, theme)
+    atelier.dialogue(fenetre.choisir_duree_memoire).save(chemin, optimize=True)
+
+
+def test_memoire(atelier, chemin, langue, theme, abimee=False, en_cours=False):
+    """Test de la mémoire : pendant qu'il tourne, ou son bilan, dans une fenêtre assez haute pour
+    le montrer en entier."""
+    fenetre, vues = atelier.ouvrir(langue, theme, ["grp_diag"], [ANALYSE]), []
+    lancer_memoire(atelier, fenetre, lambda: vues.append(atelier.cadre(fenetre)), abimee)
+    if not en_cours:
         manque = fenetre.journal.verticalScrollBar().maximum()
         fenetre.setFixedSize(fenetre.width(), fenetre.height() + manque)
-    attendre(lambda: True)
-    atelier.cadre(fenetre).save(chemin, optimize=True)
+        attendre(lambda: True)
+        vues.append(atelier.cadre(fenetre))
+    vues[-1].save(chemin, optimize=True)
 
 
 def erreurs(atelier, chemin, langue, theme):
@@ -551,8 +623,13 @@ def mensuelle(atelier, chemin, langue, theme, activee=False):
 
 def reparation(atelier, chemin, langue, theme):
     """Le rappel du journal après une maintenance mensuelle, avec les réparations conseillées."""
-    from langues import t
     fenetre = atelier.ouvrir(langue, theme)
+    rappeler(atelier, fenetre, langue)
+    atelier.cadre(fenetre).save(chemin, optimize=True)
+
+
+def rappeler(atelier, fenetre, langue):
+    from langues import t
     preferences, date = atelier.main.preferences(), atelier.donnees.MAINTENANT - timedelta(days=1)
     preferences.setValue("mensuelle/reparer", "chkdsk,sfc")
     preferences.setValue("mensuelle/bilan", "\n".join((
@@ -561,7 +638,6 @@ def reparation(atelier, chemin, langue, theme):
         "⚠️ " + t(langue, "op_sfc"), t(langue, "sfc_abime"))))
     fenetre.montrer_mensuelle()
     attendre(lambda: True)
-    atelier.cadre(fenetre).save(chemin, optimize=True)
 
 
 def logo(atelier, chemin):
@@ -663,6 +739,16 @@ def theme_personnalise(atelier, fenetre):
     return cadre.superposer(image, vues["couleur"], (14, 640 - vues["couleur"].height))
 
 
+def tourner(atelier, fenetre, nombre):
+    """La roue de l'application, pendant une opération."""
+    roue, images = fenetre.findChild(atelier.main.Roue), []
+    roue.rotation.stop()
+    for _ in range(nombre):
+        roue.angle += 360 / roue.DENTS / 4  # le mouvement se répète sans à-coup
+        images.append(atelier.cadre(fenetre))
+    return images
+
+
 def animation(atelier, chemin, langue):
     import cadre
     scenes = []
@@ -670,31 +756,43 @@ def animation(atelier, chemin, langue):
     def montrer(image, duree, degrades=False):
         scenes.append(([(image, duree)], degrades))
 
-    montrer(atelier.cadre(atelier.ouvrir(langue, "cx", (), [ANALYSE])), 2400)
+    def enchainer(images, *durees):  # des fenêtres l'une sur l'autre : leur ombre est un dégradé
+        scenes.append((list(zip(images, durees)), True))
+
+    montrer(atelier.cadre(atelier.ouvrir(langue, "cx", (), [ANALYSE])), 1700)
     # mises à jour : choix, installation, résultat
     fenetre = atelier.ouvrir(langue, "sombre", ["grp_logiciels"], [ANALYSE, ["updates"]],
                              atelier.donnees.EXCLUS_ANIMATION)
     fenetre.action_notif.setChecked(False)  # sans la fenêtre de fin : le journal suffit
     montrer(choix_des_mises_a_jour(atelier, fenetre, lambda: fenetre.lancer(["upgrade"]),
-                                   valider=True), 2800, degrades=True)  # l'ombre
+                                   valider=True), 3000, degrades=True)  # l'ombre
     scenes.append((installation(atelier, fenetre), False))
-    montrer(atelier.cadre(fenetre), 1800)
-    # nettoyage, puis programmes au démarrage : la fenêtre, et un choix
-    for choix in (choix_du_nettoyage, choix_du_demarrage):
-        scenes.append((list(zip(choix(atelier, langue), (1700, 2500))), True))
+    montrer(atelier.cadre(fenetre), 2000)
+    # nettoyage, suppression de fichiers, puis programmes au démarrage
+    enchainer(choix_du_nettoyage(atelier, langue), 1200, 2800)
+    enchainer(choix_des_fichiers(atelier, langue), 2600, 4200)
+    liste, decoche = choix_du_demarrage(atelier, langue)
+    enchainer((liste, *details_du_demarrage(atelier, langue), decoche), 1500, 4200, 1500)
+    # test de la mémoire, puis maintenance mensuelle
+    *pendant, bilan = test_de_la_memoire(atelier, langue)
+    scenes.append(([(image, 60) for image in pendant], False))
+    montrer(bilan, 3000)
+    *_, reglage, rappel = reglage_mensuel(atelier, langue)
+    montrer(reglage, 4000, degrades=True)
+    montrer(rappel, 3200)
     # thèmes
     fenetre = atelier.ouvrir(langue, "cx", ["grp_diag"], [ANALYSE])
-    montrer(menu_des_reglages(atelier, fenetre, "theme"), 1600)
+    montrer(menu_des_reglages(atelier, fenetre, "theme"), 800)
     for theme in ("clair", "laiton", "ocean"):
         fenetre.regler("theme", theme)
         attendre(lambda: True)
-        montrer(atelier.cadre(fenetre), 900)
-    montrer(theme_personnalise(atelier, fenetre), 2200, degrades=True)
+        montrer(atelier.cadre(fenetre), 600)
+    montrer(theme_personnalise(atelier, fenetre), 1300, degrades=True)
     # langues
     fenetre = atelier.ouvrir(langue, "cx", (), [ANALYSE])
-    montrer(menu_des_reglages(atelier, fenetre, "langue"), 2000)
+    montrer(menu_des_reglages(atelier, fenetre, "langue"), 1000)
     for autre in ("ja", "ar"):
-        montrer(atelier.cadre(atelier.ouvrir(autre, "cx", (), [ANALYSE])), 1400)
+        montrer(atelier.cadre(atelier.ouvrir(autre, "cx", (), [ANALYSE])), 800)
     cadre.ecrire_gif(scenes, chemin)
 
 
@@ -709,6 +807,10 @@ def liste_des_images():
         images[f"readme/changer_dns{fin}.png"] = 1, changer_dns, langue
         images[f"readme/nettoyage{fin}.png"] = 1, apres_le_choix, langue, choix_du_nettoyage
         images[f"readme/demarrage{fin}.png"] = 1, apres_le_choix, langue, choix_du_demarrage
+        images[f"readme/details{fin}.png"] = 1, apres_le_choix, langue, details_du_demarrage
+        images[f"readme/suppression{fin}.png"] = 1, apres_le_choix, langue, choix_des_fichiers
+        images[f"readme/memoire{fin}.png"] = 1, apres_le_choix, langue, test_de_la_memoire
+        images[f"readme/mensuelle{fin}.png"] = 1, apres_le_choix, langue, reglage_mensuel, 1
         images[f"readme/performances{fin}.png"] = 1, historique, langue, "sombre"
     for echelle in (1, 1.5, 2, 2.5):
         for theme in ("sombre", "clair"):
