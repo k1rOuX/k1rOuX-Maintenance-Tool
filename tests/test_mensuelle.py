@@ -1,5 +1,6 @@
 """Tests de la maintenance mensuelle : la tâche planifiée, l'exécution sans fenêtre, les réglages."""
 import ctypes
+import faulthandler
 import gc
 import os
 import sys
@@ -12,7 +13,7 @@ if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt5.QtCore import QEventLoop, QSettings, Qt, QTimer
+from PyQt5.QtCore import QEvent, QEventLoop, QSettings, Qt, QTimer
 from PyQt5.QtGui import QFont, QFontInfo
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
@@ -25,6 +26,7 @@ from langues import t
 from notification import couper
 
 application = QApplication.instance() or QApplication([])
+faulthandler.enable()  # un arrêt brutal de Python dit où il s'est produit
 MAINTENANT = datetime(2027, 1, 20, 18, 30)
 SUIVANTE = datetime(2027, 2, 1, 12)
 PROGRAMME = r"C:\Program Files\k1rOuX\k1rOuX-v1.44.exe"
@@ -570,7 +572,14 @@ class ControleSansReparation(unittest.TestCase):
 
 
 class Fond(AvecReglages):
-    """Le processus lancé par le Planificateur : notifications seulement."""
+    """Le processus lancé par le Planificateur : notifications et logo seulement."""
+
+    def setUp(self):
+        """Qt garde les fenêtres des tests précédents jusqu'à la première vraie boucle. Les détruire
+        ici : pendant la maintenance, cela pouvait durer plus que le délai de secours."""
+        super().setUp()
+        application.sendPostedEvents(None, QEvent.DeferredDelete)
+        gc.collect()
 
     def lancer(self, maintenance, notifications="oui"):
         self.reglages.setValue("notifications", notifications)
@@ -582,6 +591,7 @@ class Fond(AvecReglages):
             def montrer(self, titre, texte):
                 essai.montrees.append(texte)
                 self.duree.start(20)  # Windows prévient que la notification est partie
+
         class Logo(main.LogoAnime):
             def montrer(self, bulle):
                 essai.logo.append(bulle)
@@ -594,10 +604,14 @@ class Fond(AvecReglages):
         secours = QTimer(singleShot=True)
         secours.timeout.connect(lambda: self.bloquees.append(1) or boucle.quit())
         self.bloquees = []
-        secours.start(5000)
+        secours.start(30000)
+
+        def arreter(code):  # le vrai fermerait tous les tests, sans rien dire
+            raise AssertionError("le processus s'est arrêté avant la fin de la maintenance")
         with mock.patch.object(main, "QApplication", return_value=appli), \
                 mock.patch.object(main, "Notification", Notif), \
                 mock.patch.object(main, "LogoAnime", Logo), \
+                mock.patch.object(main.os, "_exit", arreter), \
                 mock.patch.object(main, "dater_maintenance") as dater, \
                 mock.patch.object(mensuelle, "maintenance_auto", maintenance):
             main.maintenance_en_fond()
