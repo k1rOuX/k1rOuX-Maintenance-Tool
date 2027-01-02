@@ -3023,15 +3023,18 @@ class ReglageDNS(unittest.TestCase):
             # sans Internet en IPv6, un DNS IPv6 public n'est pas déclaré en panne
             self.assertEqual(analyse["non_testes"], ["2001:db8::1"])
 
-    def test_raison_de_quad9_seulement_s_il_est_seul_muet(self):
+    def test_raison_d_un_serveur_muet_seulement_si_d_autres_repondent(self):
         config = serveurs_dns.lire_config(config_windows())
-        for muets, raison in ((("9.9.9.9", "149.112.112.112"), "dns_quad9_france"),
-                              ((), None), (None, None)):  # None : aucun ne répond
+        quad9, cloudflare = ("9.9.9.9", "149.112.112.112"), ("1.1.1.1", "1.0.0.1")
+        for muets, raisons in (
+                (quad9, {"quad9": "dns_quad9_france"}),
+                (cloudflare, {"cloudflare": "dns_cloudflare_belgique"}),
+                (("1.1.1.2", "1.0.0.2"), {}),  # rien n'est annoncé pour celui-ci
+                ((), {}), (None, {})):  # None : aucun ne répond
             choix = serveurs_dns.propositions(config, "FR", False, lambda l: {
                 a: None if muets is None or a in muets else 9 for a in l})["choix"]
             with self.subTest(muets=muets):
-                self.assertEqual({c["id"]: c["raison"] for c in choix if c["raison"]},
-                                 {"quad9": raison} if raison else {})
+                self.assertEqual({c["id"]: c["raison"] for c in choix if c["raison"]}, raisons)
 
     def test_script_refuse_les_valeurs_douteuses(self):
         script = serveurs_dns.script_reglage(GUID, ["1.1.1.1", "2606:4700:4700::1111"], False)

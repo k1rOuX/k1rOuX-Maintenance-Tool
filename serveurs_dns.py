@@ -25,8 +25,10 @@ Fournisseur = namedtuple(
     "Fournisseur", "id marque genre categorie v4 v6 bloque avantage inconvenient zone")
 MENACES = ("malveillants", "hameconnage")
 # pourquoi un service peut rester muet, quand son fournisseur l'a annoncé
-# (https://quad9.net/news/blog/au-revoir-france/, relu le 2 janvier 2027)
-RAISONS = {"quad9": "dns_quad9_france"}
+# (https://quad9.net/news/blog/au-revoir-france/ et
+# https://blog.cloudflare.com/1111-withdrawal-from-belgium/, relus le 2 janvier 2027)
+# Cloudflare n'a rien annoncé pour 1.1.1.2 et 1.1.1.3 : muets, ils restent sans explication
+RAISONS = {"quad9": "dns_quad9_france", "cloudflare": "dns_cloudflare_belgique"}
 
 FOURNISSEURS = (
     Fournisseur("cloudflare", "Cloudflare", "sans", "sans", ("1.1.1.1", "1.0.0.1"),
@@ -84,6 +86,11 @@ FOURNISSEURS = (
                 ("2a13:1001::86:54:11:12", "2a13:1001::86:54:11:212"),
                 MENACES + ("botnets", "adultes", "violence", "drogues"),
                 "av_europe", "in_recent", "europe"),
+    Fournisseur("dns4eu_famille_pub", "DNS4EU", "famille_pub", "famille",
+                ("86.54.11.11", "86.54.11.211"),
+                ("2a13:1001::86:54:11:11", "2a13:1001::86:54:11:211"),
+                MENACES + ("botnets", "adultes", "violence", "drogues", "pub", "pisteurs"),
+                "av_europe", "in_casse", "europe"),
     Fournisseur("cleanbrowsing_famille", "CleanBrowsing", "famille", "famille",
                 ("185.228.168.168", "185.228.169.168"), ("2a0d:2a00:1::", "2a0d:2a00:2::"),
                 MENACES + ("adultes", "mixtes", "vpn"), "av_recherche", "in_strict", None),
