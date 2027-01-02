@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import QSettings, Qt
+from PyQt5.QtGui import QFont
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QDialog, QWidget
 
@@ -183,7 +184,7 @@ class Journal(unittest.TestCase):
             coeur, _, details = self.examiner(sortie + suite)
             self.assertEqual((coeur.partiel, coeur.securite), (False, ()))
             self.assertIn("✅ Antivirus             : Exemple Antivirus, actif d'après Windows", details)
-            self.assertIn("🔵 Exclusions Defender   : sans effet, Defender n'est pas l'antivirus actif",
+            self.assertIn("🔵 Exclusions Defender   : sans effet, Microsoft Defender n'est pas l'antivirus actif",
                           details)
 
     def test_aucun_antivirus(self):
@@ -389,6 +390,9 @@ class BoutonsSousLeJournal(unittest.TestCase):
         ouverte.assert_called_once_with()
 
     def test_les_deux_boutons_tiennent_dans_toutes_les_langues(self):
+        police = application.font()
+        self.addCleanup(application.setFont, police)
+        application.setFont(QFont(police.family(), 8))  # la taille de Windows
         for langue in LANGUES:
             self.fenetre.langue = langue
             self.fenetre.traduire()
