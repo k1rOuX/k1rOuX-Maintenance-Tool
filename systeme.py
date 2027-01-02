@@ -81,6 +81,16 @@ def dossier_local():
     return os.path.join(tampon.value, "AppData", "Local") if trouve else ""
 
 
+def animations():
+    """Réglage « Effets d'animation » de Windows ; faux s'il est illisible."""
+    if sys.platform != "win32":
+        return True
+    actif = ctypes.c_int()
+    lu = ctypes.windll.user32.SystemParametersInfoW(  # SPI_GETCLIENTAREAANIMATION
+        0x1042, 0, ctypes.byref(actif), 0)
+    return bool(lu and actif.value)
+
+
 def fiabiliser_environnement():
     """Un programme sans droits administrateur peut modifier les variables du compte ;
     l'application et les outils qu'elle lance en hériteraient avec ces droits."""

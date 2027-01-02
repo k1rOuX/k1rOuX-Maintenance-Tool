@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QRadioButton, QTextEdit, QWidget)
 
 import affichage
+import clair_obscur
 import courbes
 import demarrage
 import erreurs
@@ -1781,6 +1782,12 @@ class LisibiliteDesThemes(unittest.TestCase):
             for a, b in ((texte, barre), (texte, zone), (discret, fond), (discret, zone)):
                 self.assertGreaterEqual(perso.contraste(a, b), 4.5, (nom, a, b))
 
+    def test_journal_lisible(self):
+        for nom, couleurs in main.COULEURS_JOURNAL.items():
+            for role, couleur in couleurs.items():
+                self.assertGreaterEqual(perso.contraste(couleur, main.THEMES[nom][1]), 4.5,
+                                        (nom, role))
+
 
 class DateDeMaintenance(unittest.TestCase):
     def test_une_etape_lancee_seule_ne_compte_pas(self):
@@ -2444,6 +2451,170 @@ class FinDeMaintenance(VraieFenetre):
         texte = self.fenetre_bilan.call_args[0][2]
         self.assertTrue(texte.startswith("✅ Maintenance terminée\u00a0: aucun problème\n\n✅ Point"))
         self.assertEqual(self.notification.call_args[0][1], texte)
+
+
+class ClairObscur(FinDeMaintenance):
+    """Les clins d'œil du thème « Clair-obscur » : avec lui seul, et jamais là où il faut être clair."""
+    for _nom in [n for n in dir(FinDeMaintenance) if n.startswith("test_")]:
+        locals()[_nom] = None  # déjà lancés par FinDeMaintenance
+    del _nom
+
+    def ouvrir(self, langue="fr", theme=clair_obscur.NOM):
+        self.reglages.setValue("theme", theme)
+        main.appliquer_theme(theme)
+        return super().ouvrir(langue)
+
+    def test_ce_theme_seulement(self):
+        fenetre = self.ouvrir()
+        fenetre.accueillir()
+        fenetre.ajouter_log("✅ Fait")
+        fenetre.avancement(27)
+        clins = [langues.t("fr", cle) for cle in langues.TEXTES if cle.startswith("clin_")
+                 and cle != "clin_reste"]
+        for theme in [*main.THEMES, clair_obscur.NOM]:
+            if theme != "perso":  # ouvrirait la fenêtre des couleurs
+                fenetre.regler("theme", theme)
+            else:
+                self.reglages.setValue("theme", theme)
+                fenetre.appliquer_reglages()
+            actif = theme == clair_obscur.NOM
+            vu = fenetre.journal.toPlainText() + "".join(
+                e.toolTip().replace("&#x27;", "'") for e in fenetre.findChildren(QWidget))
+            self.assertEqual(any(clin in vu for clin in clins), actif, theme)
+            self.assertEqual(fenetre.barre.text(), "Reste 73\u00a0%" if actif else "27%", theme)
+            self.assertEqual("Demain viendra." in fenetre.journal.toPlainText(), actif, theme)
+            self.assertIn("✅ Fait", fenetre.journal.toPlainText())
+
+    def test_info_bulles(self):
+        """L'explication utile reste entière, au-dessus du clin d'œil, dans toutes les langues."""
+        for langue in ("fr", "en", *langues.AUTRES):
+            fenetre = self.ouvrir(langue)
+            for cle, element in {**fenetre.tuiles, "complet": fenetre.boutons[0],
+                                 "compteur": fenetre.compteur}.items():
+                if cle != "startup":  # aucune info-bulle, dans aucun thème
+                    document = QTextDocument()
+                    document.setHtml(element.toolTip())
+                    self.assertEqual(
+                        document.toPlainText().split("\n"),
+                        [langues.t(langue, debut + cle).replace("\u00a0", " ")
+                         for debut in ("aide_", "clin_")], (langue, cle))
+
+    def test_absents_du_journal_enregistre(self):
+        fenetre = self.ouvrir()
+        for texte, role in (("Début", "clin"), ("Un", ""), ("Milieu", "clin"), ("Deux", "ok"),
+                            ("Fin", "clin")):
+            fenetre.ecrire(texte, role)
+        self.assertEqual(fenetre.journal.toPlainText(), "Début\nUn\nMilieu\nDeux\nFin")
+        self.assertEqual(fenetre.journal.texte_entier(), "Un\nDeux")
+
+    def test_effacer_un_journal_sans_resultat(self):
+        """Seul le clin d'œil s'y trouve, peut-être invisible : rien à confirmer."""
+        fenetre = self.ouvrir(theme="cx")
+        fenetre.accueillir()
+        with mock.patch.object(fenetre, "confirmer", return_value=False) as question:
+            fenetre.effacer_journal()
+            question.assert_not_called()
+            fenetre.ajouter_log("✅ Fait")
+            fenetre.effacer_journal()
+            question.assert_called_once()
+
+    def test_compte_a_rebours(self):
+        """Le texte seulement : la barre se remplit comme avec les autres thèmes."""
+        fenetre = self.ouvrir()
+        for valeur, texte in ((0, "Reste 100\u00a0%"), (27, "Reste 73\u00a0%"),
+                              (100, "Reste 0\u00a0%"), (-1, "")):
+            fenetre.avancement(valeur)
+            self.assertEqual(fenetre.barre.text(), texte)
+            if valeur >= 0:
+                self.assertEqual(fenetre.barre.value(), valeur)
+        fenetre.avancement(27)
+        for langue in ("en", *langues.AUTRES):
+            fenetre.regler("langue", langue)
+            self.assertIn("73", fenetre.barre.text(), langue)
+
+    def test_compteur_d_etapes(self):
+        vus, montrer = [], main.MainWindow.montrer_compteur
+
+        def noter(fenetre):
+            montrer(fenetre)
+            if fenetre.compteur.isVisibleTo(fenetre.progression):
+                vus.append(fenetre.compteur.text())
+
+        with mock.patch.object(main.MainWindow, "montrer_compteur", noter):
+            fenetre = self.maintenance()
+            self.assertEqual(list(dict.fromkeys(vus)), ["4", "3", "2", "1"])
+            # des lectures lancées ensuite n'ont pas d'étapes : l'ancien nombre ne reste pas
+            with mock.patch.object(main, "Worker"), mock.patch.object(fenetre, "activer"):
+                fenetre.lancer(["disks", "events"])
+            self.assertFalse(fenetre.compteur.isVisibleTo(fenetre.progression))
+            fenetre.worker = None
+            vus.clear()
+            self.maintenance(choix=["clean"])  # une seule étape : rien à compter
+        self.assertEqual(vus, [])
+
+    def test_fin_de_maintenance(self):
+        """Une phrase et des pétales seulement quand tout s'est bien passé."""
+        for cas, reussie in (({}, True), ({"echecs": ["dns"]}, False),
+                             ({"lus": {"disks": ("Santé des disques", "⚠️", "")}}, False),
+                             ({"choix": ["clean", "chkdsk"], "arret": "clean"}, False)):
+            fenetre = self.maintenance(**cas)
+            self.assertEqual("Nous continuons." in fenetre.journal.toPlainText(), reussie, cas)
+            self.assertNotIn("Nous continuons.", fenetre.journal.texte_entier())
+            self.assertEqual(fenetre.a_feter, reussie, cas)
+
+    def test_petales(self):
+        fenetre = self.ouvrir()
+        petales = fenetre.petales
+        with mock.patch.object(fenetre, "isActiveWindow", return_value=True) as active, \
+                mock.patch.object(main.systeme, "animations", return_value=True) as animations:
+            fenetre.feter()
+            self.assertFalse(petales.isVisibleTo(fenetre))  # rien à fêter
+            fenetre.a_feter, active.return_value = True, False
+            fenetre.feter()
+            self.assertFalse(petales.isVisibleTo(fenetre))  # pas encore vue : elle attend
+            active.return_value = True
+            fenetre.worker = mock.Mock()
+            fenetre.feter()
+            self.assertFalse(petales.isVisibleTo(fenetre))  # une opération est en cours
+            fenetre.worker = None
+            fenetre.feter()
+            self.assertTrue(petales.isVisibleTo(fenetre))
+            self.assertTrue(petales.testAttribute(Qt.WA_TransparentForMouseEvents))
+            self.assertFalse(fenetre.a_feter)  # une seule fois
+            petales.debut -= petales.DUREE + 1
+            petales.avancer()
+            self.assertFalse(petales.isVisibleTo(fenetre) or petales.minuterie.isActive())
+            petales.envoler()
+            with mock.patch.object(main, "Worker"), mock.patch.object(fenetre, "activer"):
+                fenetre.lancer(["disks"])  # jamais pendant une opération
+            self.assertFalse(petales.isVisibleTo(fenetre) or petales.minuterie.isActive())
+            fenetre.worker = None
+            fenetre.a_feter, animations.return_value = True, False
+            fenetre.feter()
+            self.assertFalse(petales.isVisibleTo(fenetre))
+
+    def test_effets_d_animation_de_windows(self):
+        """Désactivés ou illisibles : aucun pétale."""
+        for lu, reglage, attendu in ((1, 1, True), (1, 0, False), (0, 1, False)):
+            def lire(_action, _taille, actif, _options):
+                actif._obj.value = reglage
+                return lu
+            fenetres = mock.Mock()
+            fenetres.user32.SystemParametersInfoW = lire
+            with mock.patch.object(main.systeme.sys, "platform", "win32"), \
+                    mock.patch.object(main.systeme.ctypes, "windll", fenetres, create=True):
+                self.assertEqual(main.systeme.animations(), attendu, (lu, reglage))
+
+    def test_logo(self):
+        fenetre = self.ouvrir()
+        with mock.patch.object(main.QToolTip, "showText") as bulle:
+            for attendu in ("Wheeee", "Whooo", "Wheeee"):
+                QTest.mouseClick(fenetre.roue, Qt.LeftButton)
+                self.assertIn(attendu, bulle.call_args[0][1])
+            fenetre.regler("theme", "cx")
+            bulle.reset_mock()
+            QTest.mouseClick(fenetre.roue, Qt.LeftButton)
+            bulle.assert_not_called()
 
 
 class JournalDErreurs(unittest.TestCase):

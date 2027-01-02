@@ -315,6 +315,7 @@ class Journal(QTextEdit):
     """Les chemins des listes y tiennent sur une ligne, abrégés selon la largeur.
     Le chemin entier reste dans l'info-bulle, la copie et le journal enregistré."""
     OMIS = QTextFormat.UserProperty + 1  # sur le « … » : la partie du chemin qu'il remplace
+    CLIN = QTextFormat.UserProperty + 2  # clin d'œil d'un thème, absent du journal enregistré
 
     def __init__(self):
         super().__init__()
@@ -423,8 +424,26 @@ class Journal(QTextEdit):
             curseur.insertText(forme.property(self.OMIS))
         return copie
 
+    def marquer_clin(self, bloc):
+        forme, curseur = QTextCharFormat(), QTextCursor(bloc)
+        forme.setProperty(self.CLIN, True)
+        curseur.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        curseur.mergeCharFormat(forme)
+
     def texte_entier(self):
-        return self.entier(QTextDocumentFragment(self.document())).toPlainText()
+        """Ce que « Enregistrer le journal » écrit : tout, sauf les clins d'œil d'un thème."""
+        copie = self.entier(QTextDocumentFragment(self.document()))
+        bloc = copie.lastBlock()
+        while bloc.isValid():
+            precedent, morceaux = bloc.previous(), bloc.begin()
+            if not morceaux.atEnd() and morceaux.fragment().charFormat().hasProperty(self.CLIN):
+                curseur = QTextCursor(bloc)
+                curseur.select(QTextCursor.BlockUnderCursor)  # avec le retour qui le précède
+                curseur.removeSelectedText()
+                if not precedent.isValid():  # première ligne : celui qui la suit
+                    curseur.deleteChar()
+            bloc = precedent
+        return copie.toPlainText()
 
     def createMimeDataFromSelection(self):
         copie = self.entier(self.textCursor().selection())

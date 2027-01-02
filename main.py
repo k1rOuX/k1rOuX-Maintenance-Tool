@@ -21,7 +21,7 @@ from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, QSize, Qt, QEvent, QSe
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat, QValidator
 from PyQt5.QtWidgets import (
     QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QSpinBox, QGridLayout, QStackedWidget, QListWidget, QListWidgetItem,
-    QProgressBar, QPushButton, QVBoxLayout, QWidget,
+    QPushButton, QToolTip, QVBoxLayout, QWidget,
 )
 
 try:  # progression dans la barre des tâches, absente de certaines installations
@@ -32,6 +32,7 @@ except ImportError:
 from core import (OPERATIONS, OUTILS, CoreMaintenance, est_admin, batterie_presente, nom_affiche,
                   taille_lisible, protection_desactivee, lire_corbeille)
 import affichage
+import clair_obscur
 import erreurs
 import extras
 import icones
@@ -67,6 +68,7 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
     "violet": ("#1c1a29", "#272438", "#ebe7f7", "#aaa3c4", "#474064", "#6d4bc3", "#5b3fa6"),
     "sepia": ("#efe6d5", "#faf4e8", "#3b2f22", "#75634d", "#cdbb9c", "#8b4513", "#d9a866"),
     "cx": ("#111428", "#1c1f3b", "#eef0ff", "#a3a9d0", "#453a7a", "#7b2cb5", "#6a179f"),
+    clair_obscur.NOM: ("#0d0f14", "#171a21", "#f0ead9", "#a8a391", "#6b5a36", "#8c1f2f", "#7a1a29"),
 }
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
@@ -82,6 +84,7 @@ GROUPES = (("grp_nettoyage", ("clean", "bin", "space", "winsxs")),
 class Roue(QWidget):
     """Logo de l'application : la roue dentée tourne, le « k1 » reste fixe.
     Animée seulement lorsqu'elle est visible. Coordonnées sur un carré de 496."""
+    touche = pyqtSignal()
 
     TAILLE = 32
     CENTRE = (248, 244)
@@ -101,6 +104,10 @@ class Roue(QWidget):
     def tourner(self):
         self.angle = (self.angle + 4) % 360
         self.update()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
+            self.touche.emit()
 
     def showEvent(self, event):
         self.rotation.start(30)
@@ -407,6 +414,7 @@ COULEURS_JOURNAL = {
         "violet": ("#bd9bff", "#8fdca0", "#ff9ab0", "#ffc97a"),
         "sepia": ("#7a3b10", "#3f6b1f", "#9e2a1e", "#855300"),
         "cx": ("#5cc4ee", "#8fe6a8", "#ff9ab0", "#ffc97a"),
+        clair_obscur.NOM: ("#d9b25f", "#8fce9b", "#ff8f8f", "#f0b45a"),
     }.items()
 }
 
@@ -451,6 +459,11 @@ METHODES = {**TOUTES, "repair": "planifier_chkdsk", "upgrade": "update_all", "de
 
 def preferences():
     return QSettings("k1rOuX", "MaintenanceTool")
+
+
+def clins_d_oeil():
+    """Vrai avec le thème « Clair-obscur », le seul qui en a."""
+    return preferences().value("theme", "clair") == clair_obscur.NOM
 
 
 # code : (nom dans sa langue, bandes du drapeau)
@@ -637,6 +650,8 @@ def appliquer_theme(theme):
         " font-size:8pt; }"
         "QLabel#icone { font-size:12pt; }"
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
+        f"QLabel#compteur {{ color:{COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL['clair'])['titre']};"
+        " font-family:Georgia; font-size:24pt; }"
         "QLabel#bandeau { padding:0 14px; }"
         # ce qu'il faut faire avant de continuer : couleur des alertes du thème, sur fond teinté
         + perso.style_consigne(alerte, fond) +
@@ -1205,16 +1220,23 @@ class MainWindow(QMainWindow):
         suivi = QVBoxLayout(self.progression)
         suivi.setContentsMargins(0, 0, 0, 0)
         ligne = QHBoxLayout()
-        ligne.addWidget(Roue())
+        self.roue, self.saluts = Roue(), 0
+        self.roue.touche.connect(self.saluer)
+        ligne.addWidget(self.roue)
         self.statut = QLabel()
         self.statut.setObjectName("statut")
         self.statut.setWordWrap(True)  # un long nom n'élargit pas la fenêtre
         ligne.addWidget(self.statut, 1)
+        self.compteur = QLabel()  # étapes restantes, avec le thème « Clair-obscur »
+        self.compteur.setObjectName("compteur")
+        self.compteur.setContentsMargins(6, 0, 6, 0)
+        self.compteur.hide()
+        ligne.addWidget(self.compteur)
         self.annuler = QPushButton()
         self.annuler.clicked.connect(self.demander_arret)
         ligne.addWidget(self.annuler)
         suivi.addLayout(ligne)
-        self.barre = QProgressBar()
+        self.barre = clair_obscur.Barre()
         suivi.addWidget(self.barre)
         self.segments = BarreSegments()  # à la place de la barre pendant les mises à jour
         self.segments.hide()
@@ -1229,6 +1251,7 @@ class MainWindow(QMainWindow):
         self.fin_maintenance.setWordWrap(True)
         self.fin_maintenance.hide()
         principal.addWidget(self.fin_maintenance)
+        self.petales, self.a_feter = clair_obscur.Petales(self), False
 
         self.minuterie = QTimer(self)
         self.minuterie.setSingleShot(True)
@@ -1426,8 +1449,10 @@ class MainWindow(QMainWindow):
         preferences().setValue(reglage, valeur)
         if reglage == "theme":
             appliquer_theme(valeur)
+            self.petales.arreter()
             self.redessiner()
             self.actualiser_bandeau()
+            self.poser_bulles()
         else:
             self.langue = valeur
             orienter(valeur)
@@ -1458,12 +1483,10 @@ class MainWindow(QMainWindow):
         for cle, tuile in self.tuiles.items():
             nom = t(self.langue, "op_" + cle)
             if cle in ("startup", "orphans", "dnstool"):  # fenêtres à part, sans date
-                if cle != "startup":
-                    tuile.setToolTip(t(self.langue, "aide_" + cle))
                 tuile.definir(cle, nom, t(self.langue, "desc_" + cle))
             else:
-                tuile.setToolTip(t(self.langue, "aide_" + cle))
                 tuile.definir(cle, nom, preferences().value(f"dernier/{cle}", "—"))
+        self.poser_bulles()
         for groupe in self.titres:
             self.titrer(groupe)
         self.titre_journal.setText(t(self.langue, "journal").upper())
@@ -1507,6 +1530,47 @@ class MainWindow(QMainWindow):
             self.statut.setText(t(self.langue, "pret"))
         if self.fin:
             self.fin_maintenance.setText(tableau.phrase_fin(self.langue, *self.fin))
+
+    def poser_bulles(self):
+        """Info-bulles du panneau, et ce que le thème « Clair-obscur » ajoute dans la fenêtre."""
+        clins = clins_d_oeil()
+        discret = THEMES[clair_obscur.NOM][3]
+        for cle, tuile in self.tuiles.items():
+            if cle != "startup":
+                aide = t(self.langue, "aide_" + cle)
+                tuile.setToolTip(
+                    clair_obscur.bulle(self.langue, cle, discret, aide) if clins else aide)
+        for cle, element in (("complet", self.boutons[0]), ("compteur", self.compteur)):
+            element.setToolTip(clair_obscur.bulle(
+                self.langue, cle, discret, t(self.langue, "aide_" + cle)) if clins else "")
+        self.roue.setCursor(Qt.PointingHandCursor if clins else Qt.ArrowCursor)
+        self.barre.compter(self.langue if clins else None)
+        self.montrer_compteur()
+
+    def saluer(self):
+        """Clic sur le logo animé : un clin d'œil du thème « Clair-obscur »."""
+        if clins_d_oeil():
+            self.saluts += 1
+            QToolTip.showText(
+                self.roue.mapToGlobal(QPoint(0, -60)),
+                clair_obscur.bulle(self.langue, "logo_1" if self.saluts % 2 else "logo_2",
+                                   THEMES[clair_obscur.NOM][3]), self.roue)
+
+    def accueillir(self):
+        self.ecrire(t(self.langue, "clin_accueil"), "clin")
+
+    def feter(self):
+        """L'envolée de pétales attend d'être vue : fenêtre au premier plan, bilan refermé."""
+        if (self.a_feter and self.isActiveWindow() and not QApplication.activeModalWidget()
+                and not (self.worker and self.worker.isRunning())):
+            self.a_feter = False
+            if clins_d_oeil() and systeme.animations():
+                self.petales.envoler()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.a_feter:
+            QTimer.singleShot(300, self.feter)
 
     def compter_etapes(self, *_):
         cochees = sum(action.isChecked() for action in self.actions_etapes.values())
@@ -1608,7 +1672,8 @@ class MainWindow(QMainWindow):
         self.titres[groupe].setText(f"{fleche}  {t(self.langue, groupe).upper()}")
 
     def effacer_journal(self):
-        if not self.lignes or not self.confirmer("confirmer_effacer"):
+        if (all(role == "clin" for _, role, _ in self.lignes)
+                or not self.confirmer("confirmer_effacer")):
             return
         self.lignes.clear()
         self.rapports.clear()
@@ -1645,8 +1710,12 @@ class MainWindow(QMainWindow):
     def afficher(self, texte, role, retrait):
         theme = preferences().value("theme", "clair")
         palette = palette_journal(theme)
+        clin = role == "clin"  # du thème « Clair-obscur » : gardé, mais invisible avec les autres
+        if clin and theme != clair_obscur.NOM:
+            return
         # « conseil_x » : la couleur de x, sans le gras
-        style = f"color:{palette[role.replace('conseil_', '')]};" if role else ""
+        style = (clair_obscur.style(self.langue, THEMES[theme][3]) if clin
+                 else f"color:{palette[role.replace('conseil_', '')]};" if role else "")
         if role in ("titre", "info", "ok", "erreur"):
             style += " font-weight:bold;"
         if retrait:
@@ -1664,6 +1733,8 @@ class MainWindow(QMainWindow):
         # escape : la sortie des commandes ne doit pas être lue comme du HTML
         self.journal.append(
             f'<div style="white-space:pre-wrap; {style}">{escape(texte)}</div>')
+        if clin:
+            self.journal.marquer_clin(self.journal.document().lastBlock())
         # marge et sens fixés à chaque ligne : sinon la suivante hériterait de la précédente
         self.aligner(self.journal.document().lastBlock(), 24 if retrait else 0, arabe)
         self.journal.abreger_chemin(self.journal.document().lastBlock())
@@ -1820,6 +1891,9 @@ class MainWindow(QMainWindow):
         self.debut = time.monotonic()
         self.lus, self.rang, self.fin = lus, 0, None
         self.fin_maintenance.hide()
+        self.a_feter = False
+        self.montrer_compteur()  # celui d'une maintenance précédente disparaît
+        self.petales.arreter()
         self.worker = Worker(cles, self.langue, selection)
         self.worker.activer_protection = activer
         self.worker.depuis_outil = outil
@@ -2295,7 +2369,20 @@ class MainWindow(QMainWindow):
 
     def suivre_etape(self, nom):
         self.rang += 1
+        self.montrer_compteur()
         self.demarrer_chrono(nom)
+
+    def etapes_comptees(self):
+        """Maintenance de plusieurs étapes, sauf si elles sont lues toutes ensemble."""
+        return (self.lus is not None and len(self.worker.cles) > 1
+                and not LECTURES.issuperset(self.worker.cles))
+
+    def montrer_compteur(self):
+        """Étapes qui restent, celle en cours comprise."""
+        visible = bool(self.rang and clins_d_oeil() and self.etapes_comptees())
+        if visible:
+            self.compteur.setText(str(len(self.worker.cles) - self.rang + 1))
+        self.compteur.setVisible(visible)
 
     def demarrer_chrono(self, nom):
         self.etape_nom, self.etape_debut = nom, time.monotonic()
@@ -2312,8 +2399,7 @@ class MainWindow(QMainWindow):
         minutes, secondes = divmod(int(time.monotonic() - self.etape_debut), 60)
         if self.etat_maj and self.etat_maj.nom:
             texte = self.etat_maj.texte(self.langue, taille_lisible)
-        elif (self.lus is not None and len(self.worker.cles) > 1
-              and not LECTURES.issuperset(self.worker.cles)):  # lues toutes ensemble
+        elif self.etapes_comptees():
             texte = t(self.langue, "etape_en_cours", n=self.rang, total=len(self.worker.cles),
                       nom=self.etape_nom)
         else:
@@ -2612,6 +2698,8 @@ class MainWindow(QMainWindow):
         self.maj.setEnabled(libre)
         self.nettoyer.setEnabled(libre)
         if libre:
+            if self.a_feter:
+                QTimer.singleShot(300, self.feter)
             self.minuterie.stop()
             self.traduire()  # actualise les dates de dernière exécution
         for bouton in self.boutons:
@@ -2642,6 +2730,9 @@ class MainWindow(QMainWindow):
         self.ajouter_titre(t(self.langue, "bilan"))
         self.ajouter_log(tableau.bilan_maintenance(
             self.langue, points, len(faites), total, titres.values(), self.fin[2]))
+        self.a_feter = self.fin[0] and not points
+        if self.a_feter:
+            self.ecrire("\u00a0" * 6 + t(self.langue, "clin_fin"), "clin")
         self.fin_maintenance.setText(tableau.phrase_fin(self.langue, *self.fin))
         self.fin_maintenance.show()
         return tableau.phrase_fin(self.langue, *self.fin[:2])
@@ -2850,6 +2941,7 @@ def main():
     fenetre.show()
     if not fenetre.taille_retrouvee:  # première ouverture : taille réaffirmée
         fenetre.resize(*fenetre.taille_depart)
+    fenetre.accueillir()
     fenetre.montrer_mensuelle()
     QTimer.singleShot(1200, fenetre.demander_maj)
     if fenetre.action_demarrage.isChecked():
