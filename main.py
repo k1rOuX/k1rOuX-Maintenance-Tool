@@ -52,6 +52,7 @@ from demarrage import FenetreDemarrage
 from orphelins import FenetreOrphelins
 import maj
 import mensuelle
+import redirections
 from notification import LogoAnime, Notification
 from memoire import TESTS
 from performances import PARTS
@@ -860,6 +861,7 @@ class Worker(QThread):
         self.cles = cles
         self.erreurs = None
         self.reseau = None
+        self.a_voir = None
         self.dns = None
         self.dns_restaurable = None
         self.depuis_outil = False  # DNS changés depuis Outils : la tuile réseau n'en dit rien
@@ -956,6 +958,7 @@ class Worker(QThread):
             self.conclure(cle, libelle, cores[cle], *taches[cle].result(), resultats)
             if cores[cle].reseau is not None:
                 self.reseau = cores[cle].reseau
+                self.a_voir = cores[cle].a_voir
                 self.dns = cores[cle].dns
                 self.dns_restaurable = cores[cle].dns_restaurable
 
@@ -1012,6 +1015,7 @@ class Worker(QThread):
             self.erreur_memoire = core.erreur_memoire
             if core.reseau is not None:
                 self.reseau = core.reseau
+                self.a_voir = core.a_voir
                 self.dns = core.dns
             if cle == "dnstool":
                 self.dns = core.dns
@@ -1221,17 +1225,18 @@ class MainWindow(QMainWindow):
         self.bouton_reseau.clicked.connect(lambda: self.lancer([self.suite_reseau]))
         self.bouton_reseau.hide()
         principal.addWidget(self.bouton_reseau)
-        # deux façons de confirmer une erreur de mémoire, côte à côte
-        self.confirmer_memoire = QWidget()
-        cote_a_cote = QHBoxLayout(self.confirmer_memoire)
-        cote_a_cote.setContentsMargins(0, 0, 0, 0)
+        # deux boutons côte à côte : réglages à vérifier après un diagnostic réseau, puis deux
+        # façons de confirmer une erreur de mémoire
+        self.bouton_hosts, self.bouton_proxy = QPushButton(), QPushButton()
+        self.bouton_hosts.clicked.connect(self.ouvrir_hosts)
+        self.bouton_proxy.clicked.connect(self.ouvrir_proxy)
+        self.verifier_reglages = self.cote_a_cote(self.bouton_hosts, self.bouton_proxy)
+        principal.addWidget(self.verifier_reglages)
         self.site_memtest, self.diagnostic_memoire = QPushButton(), QPushButton()
         self.site_memtest.setObjectName("principal")
         self.site_memtest.clicked.connect(self.ouvrir_memtest)
         self.diagnostic_memoire.clicked.connect(self.ouvrir_diagnostic_memoire)
-        for bouton in (self.site_memtest, self.diagnostic_memoire):
-            cote_a_cote.addWidget(bouton, 1)
-        self.confirmer_memoire.hide()
+        self.confirmer_memoire = self.cote_a_cote(self.site_memtest, self.diagnostic_memoire)
         principal.addWidget(self.confirmer_memoire)
         self.dns = None  # propositions du dernier diagnostic
         self.restaurer_dns = QPushButton()
@@ -1304,6 +1309,17 @@ class MainWindow(QMainWindow):
         for zone in (self.journal.viewport(), self.journal.coin):
             zone.installEventFilter(self)  # Ctrl + molette
         self.traduire()
+
+    @staticmethod
+    def cote_a_cote(*boutons):
+        """Rangée de boutons de même largeur, cachée au départ."""
+        rangee = QWidget()
+        disposition = QHBoxLayout(rangee)
+        disposition.setContentsMargins(0, 0, 0, 0)
+        for bouton in boutons:
+            disposition.addWidget(bouton, 1)
+        rangee.hide()
+        return rangee
 
     def signaler(self, titre, texte):
         self.notification.montrer(titre, texte)
@@ -1530,6 +1546,8 @@ class MainWindow(QMainWindow):
         self.reparer_windows.setText(t(self.langue, "reparer_windows"))
         self.reparer_windows.setToolTip(t(self.langue, "aide_reparer_windows"))
         self.restaurer_dns.setText(t(self.langue, "op_dnsrestore"))
+        self.bouton_hosts.setText(t(self.langue, "hosts_voir"))
+        self.bouton_proxy.setText(t(self.langue, "proxy_reglages"))
         self.site_memtest.setText(t(self.langue, "mem_site"))
         self.diagnostic_memoire.setText(t(self.langue, "mem_windows"))
         if self.suite_reseau:
@@ -2485,15 +2503,36 @@ class MainWindow(QMainWindow):
               nom=t(self.langue, "mem_t_" + essai))))
         self.actualiser_statut()
 
-    def ouvrir_memtest(self):
+    def conseils(self, avis, *cles):
+        """Une phrase, puis une liste : le détail d'une question. avis : début des clés."""
         # en arabe, une marque invisible aligne aussi à droite une ligne en lettres latines
         puce = "\u200f•  " if self.langue == "ar" else "•  "
+        return t(self.langue, avis + "rien") + "\n\n" + "\n".join(
+            puce + t(self.langue, avis + cle) for cle in cles)
+
+    def ouvrir_memtest(self):
         if oui_non(self, self.windowTitle(), t(self.langue, "confirmer_memtest"), self.langue,
-                   detail=t(self.langue, "avis_memtest_rien") + "\n\n" + "\n".join(
-                       puce + t(self.langue, "avis_memtest_" + cle)
-                       for cle in ("cle", "secure", "bitlocker")),
+                   detail=self.conseils("avis_memtest_", "cle", "secure", "bitlocker"),
                    oui="mem_ouvrir_site", non="annuler"):
             maj.ouvrir(maj.PAGE_MEMTEST)
+
+    def montrer_a_voir(self, reglages):
+        """Un bouton par réglage à vérifier ; le premier est coloré, comme ailleurs."""
+        for cle, bouton in (("hosts", self.bouton_hosts), ("proxy", self.bouton_proxy)):
+            bouton.setVisible(cle in reglages)
+            bouton.setObjectName("principal" if reglages and cle == reglages[0] else "")
+            bouton.style().unpolish(bouton)  # le style dépend du nom
+            bouton.style().polish(bouton)
+        self.verifier_reglages.setVisible(bool(reglages))
+
+    def ouvrir_hosts(self):
+        redirections.FenetreHosts(self, self.langue).exec_()
+
+    def ouvrir_proxy(self):
+        if oui_non(self, t(self.langue, "op_net"), t(self.langue, "confirmer_proxy"), self.langue,
+                   detail=self.conseils("avis_proxy_", "couper", "remettre"),
+                   oui="proxy_ouvrir", non="annuler"):
+            maj.ouvrir(maj.REGLAGES_PROXY)
 
     def ouvrir_diagnostic_memoire(self):
         """L'outil de Windows demande lui-même quand redémarrer."""
@@ -2746,6 +2785,7 @@ class MainWindow(QMainWindow):
         self.reparer.setEnabled(libre)
         self.reparer_windows.setEnabled(libre)
         self.bouton_reseau.setEnabled(libre)
+        self.verifier_reglages.setEnabled(libre)
         self.confirmer_memoire.setEnabled(libre)
         self.restaurer_dns.setEnabled(libre)
         self.maj.setEnabled(libre)
@@ -2813,6 +2853,8 @@ class MainWindow(QMainWindow):
             if self.suite_reseau:
                 self.bouton_reseau.setText(t(self.langue, "op_" + self.suite_reseau))
             self.bouton_reseau.setVisible(bool(self.suite_reseau))
+        if self.worker.a_voir is not None:
+            self.montrer_a_voir(self.worker.a_voir)
         if self.worker.erreur_memoire is not None:
             self.confirmer_memoire.setVisible(self.worker.erreur_memoire)
         if self.worker.maj is not None:

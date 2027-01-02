@@ -675,6 +675,7 @@ class CoreMaintenance(Diagnostic):
         self.erreurs_disque = None  # None : pas encore analysé
         self.reseau = None  # réparation à proposer ; "" : plus aucune
         self.panne = None  # résumé du dernier diagnostic réseau
+        self.a_voir = None  # « hosts » et « proxy », s'ils sont à vérifier, après un diagnostic
         self.dns = None  # DNS en panne : ce que la fenêtre de choix doit afficher
         self.dns_restaurable = None  # un réglage DNS d'origine est enregistré
         self.etat = None  # (niveau, nombre) pour la pastille du tableau de bord
@@ -1264,6 +1265,7 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
         return True, "\n".join(lignes)
 
     def network_test(self):
+        import redirections  # pas en tête : ce module a besoin de celui-ci
         script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
 function P($cle, $hote) { $p = New-Object Net.NetworkInformation.Ping; $ms = @()
   1..4 | ForEach-Object { try { $r = $p.Send($hote, 1500); if ($r.Status -eq 'Success') { $ms += $r.RoundtripTime } } catch {} }
@@ -1340,7 +1342,13 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
                 self.reseau = "dnschange"
                 self.dns = self._choix_dns(config, pays, analyse, True)
                 lignes.append(par_phrases(t(self.langue, "net_dns_proposer")))
-        return resolu, "\n".join([par_phrases(t(self.langue, self.panne))] + lignes)
+        reglages, self.a_voir = redirections.examiner(self.langue)
+        resume = self.panne
+        if self.a_voir and resolu:  # une panne reste une panne
+            self.partiel = True
+            if resume == "net_ok":
+                resume = "net_ok_un" if len(self.a_voir) == 1 else "net_ok_deux"
+        return resolu, "\n".join([par_phrases(t(self.langue, resume))] + lignes + reglages)
 
     def _windows_resout(self):
         """Second avis quand le test direct échoue. Un nom tiré au hasard ne peut pas

@@ -16,6 +16,7 @@ DEPOT = "k1rOuX/k1rOuX-Maintenance-Tool"
 PAGE = f"https://github.com/{DEPOT}"
 PAGE_TELECHARGEMENT = f"{PAGE}/releases/latest"
 PAGE_MEMTEST = "https://www.memtest.org/"
+REGLAGES_PROXY = "ms-settings:network-proxy"  # page des Réglages de Windows, sans accès au réseau
 API = f"https://api.github.com/repos/{DEPOT}/releases/latest"
 
 

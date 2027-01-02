@@ -517,7 +517,8 @@ class ToucheEntree(unittest.TestCase):
 class Coeur:
     """Remplace CoreMaintenance : note les étapes lancées, sans toucher au PC."""
     partiel, annule, etat, rapport = False, False, None, ""
-    categories = erreurs_disque = reseau = dns = dns_restaurable = erreur_memoire = None
+    categories = erreurs_disque = reseau = a_voir = dns = None
+    dns_restaurable = erreur_memoire = None
     maj_disponibles = gros_fichiers = None
     paquets, a_cibler = [], set()
 
@@ -2529,7 +2530,7 @@ class FinDeMaintenance(VraieFenetre):
         """Hors maintenance, le résultat est déjà dans le journal."""
         fenetre = self.ouvrir()
         fenetre.worker, fenetre.debut = mock.Mock(cles=["clean"], erreurs=None, maj=None,
-                                                  dns_restaurable=None, reseau=None,
+                                                  dns_restaurable=None, reseau=None, a_voir=None,
                                                   erreur_memoire=None, fichiers=None,
                                                   abandon=False), time.monotonic()
         fenetre.afficher_bilan([("Nettoyage temporaire", True, "✅")])

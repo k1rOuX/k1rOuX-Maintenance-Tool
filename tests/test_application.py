@@ -43,6 +43,7 @@ import maj
 import orphelins
 import parcours
 import perso
+import redirections
 import reglages
 import smart
 import suivi_maj
@@ -50,6 +51,20 @@ import tailles
 import tableau
 import traductions
 from version import VERSION
+
+# le fichier « hosts » et le proxy du PC qui lance les tests ne doivent pas changer les résultats
+REGLAGES_RESEAU = (patch.object(redirections, "lire_hosts", return_value=([], True)),
+                   patch.object(redirections, "lire_proxy", return_value=("", "")))
+
+
+def setUpModule():
+    for remplacement in REGLAGES_RESEAU:
+        remplacement.start()
+
+
+def tearDownModule():
+    for remplacement in REGLAGES_RESEAU:
+        remplacement.stop()
 
 
 class Versions(unittest.TestCase):
