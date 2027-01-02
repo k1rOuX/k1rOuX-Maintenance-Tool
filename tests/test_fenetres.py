@@ -12,6 +12,7 @@ from unittest import mock
 if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import pyqtSignal, QObject, QPoint, QRect, QSettings, Qt
 from PyQt5.QtGui import (
@@ -32,6 +33,7 @@ import historique
 import icones
 import langues
 import main
+import menage  # détruit les fenêtres après chaque test
 import notification
 import originaux
 import orphelins
@@ -51,6 +53,23 @@ def garder_apparence(test):
     # Python détruirait une fenêtre d'un test précédent pendant que Qt les parcourt toutes
     test.addCleanup(gc.collect)
     gc.collect()
+
+
+class Menage(unittest.TestCase):
+    def test_fenetres_detruites_apres_chaque_test(self):
+        # Gardées, elles ralentissaient tous les tests suivants (12 minutes sur GitHub)
+        detruites = []
+
+        class Essai(unittest.TestCase):
+            def runTest(self):
+                fenetre = QWidget()
+                fenetre.destroyed.connect(lambda: detruites.append(1))
+                self.addCleanup(fenetre.deleteLater)
+
+        resultat = unittest.TestResult()
+        Essai().run(resultat)
+        self.assertTrue(resultat.wasSuccessful())
+        self.assertEqual(detruites, [1])
 
 
 class Fenetre(QWidget):

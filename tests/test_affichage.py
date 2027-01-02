@@ -14,6 +14,7 @@ if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
 import PyQt5
 from PyQt5 import sip
@@ -30,6 +31,7 @@ import core
 import demarrage
 import langues
 import main
+import menage  # détruit les fenêtres après chaque test
 import orphelins
 
 application = QApplication.instance() or QApplication([])

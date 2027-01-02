@@ -12,6 +12,7 @@ from unittest import mock
 if sys.platform != "win32":
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import QEvent, QEventLoop, QSettings, Qt, QTimer
 from PyQt5.QtGui import QFont, QFontInfo
@@ -21,6 +22,7 @@ from PyQt5.QtWidgets import (
 
 import core
 import main
+import menage  # détruit les fenêtres après chaque test
 import mensuelle
 from langues import t
 from notification import couper
