@@ -2491,13 +2491,18 @@ class ClairObscur(FinDeMaintenance):
             fenetre = self.ouvrir(langue)
             for cle, element in {**fenetre.tuiles, "complet": fenetre.boutons[0],
                                  "compteur": fenetre.compteur}.items():
-                if cle != "startup":  # aucune info-bulle, dans aucun thème
-                    document = QTextDocument()
-                    document.setHtml(element.toolTip())
-                    self.assertEqual(
-                        document.toPlainText().split("\n"),
-                        [langues.t(langue, debut + cle).replace("\u00a0", " ")
-                         for debut in ("aide_", "clin_")], (langue, cle))
+                document = QTextDocument()
+                document.setHtml(element.toolTip())
+                self.assertEqual(
+                    document.toPlainText().split("\n"),
+                    [langues.t(langue, debut + cle).replace("\u00a0", " ")
+                     for debut in ("aide_", "clin_")], (langue, cle))
+
+    def test_tous_les_boutons_du_panneau_en_ont_une(self):
+        """« Programmes au démarrage » n'en avait pas, dans aucun thème."""
+        fenetre = self.ouvrir(theme="cx")
+        for cle, tuile in fenetre.tuiles.items():
+            self.assertEqual(tuile.toolTip(), langues.t("fr", "aide_" + cle), cle)
 
     def test_absents_du_journal_enregistre(self):
         fenetre = self.ouvrir()
@@ -2611,10 +2616,97 @@ class ClairObscur(FinDeMaintenance):
             for attendu in ("Wheeee", "Whooo", "Wheeee"):
                 QTest.mouseClick(fenetre.roue, Qt.LeftButton)
                 self.assertIn(attendu, bulle.call_args[0][1])
+                self.assertTrue(fenetre.petales.minuterie.isActive())
             fenetre.regler("theme", "cx")
             bulle.reset_mock()
             QTest.mouseClick(fenetre.roue, Qt.LeftButton)
             bulle.assert_not_called()
+            self.assertFalse(fenetre.petales.minuterie.isActive())
+
+    def test_case_impossible_a_cocher(self):
+        """Plus effacée que les autres : les contours dorés de ce thème attiraient l'œil dessus."""
+        _, zone, _, discret, bord, _, _ = main.THEMES[clair_obscur.NOM]
+        for couleur in (discret, bord):
+            self.assertLess(perso.contraste(clair_obscur.ETEINT, zone),
+                            perso.contraste(couleur, zone))
+
+    def a_propos(self, fenetre, pendant):
+        """Ouvre « À propos » et y fait ceci ; rend ses textes."""
+        textes = []
+
+        def ouverte(dialogue):
+            dialogue.show()
+            textes.extend(label.text() for label in dialogue.findChildren(QLabel))
+            pendant(dialogue)
+            dialogue.reject()
+
+        with mock.patch.object(extras.maj, "Verification"), \
+                mock.patch.object(extras.QDialog, "exec_", ouverte):
+            fenetre.ouvrir_a_propos()
+        return "\n".join(textes)
+
+    def test_a_propos(self):
+        """Une dédicace et la mention « non officiel », avec ce thème seulement."""
+        for langue in ("fr", "en", *langues.AUTRES):
+            fenetre = self.ouvrir(langue)
+            for theme in (clair_obscur.NOM, "cx"):
+                fenetre.regler("theme", theme)
+                textes = self.a_propos(fenetre, lambda _: None)
+                for ajout in (langues.t(langue, "clin_complet"), langues.t(langue, "hommage"),
+                              "Clair Obscur: Expedition 33"):
+                    self.assertEqual(ajout in textes, theme == clair_obscur.NOM, (langue, theme))
+                self.assertIn("GNU GPL v3", textes)
+
+    def test_dialogue_cache_de_a_propos(self):
+        """Chaque clic sur le logo fait avancer le dialogue, sans changer la taille de la fenêtre."""
+        for langue in ("fr", "de", "ar"):
+            fenetre, petales = self.ouvrir(langue), []
+
+            def cliquer(dialogue):
+                logo = next(x for x in dialogue.findChildren(QLabel) if x.pixmap())
+                taille = dialogue.sizeHint()
+                for vus, caches in ((("alicia",), ("complet", "maelle")),
+                                    (("maelle",), ("complet", "alicia")),
+                                    (("complet",), ("alicia", "maelle"))):
+                    QTest.mouseClick(logo, Qt.LeftButton)
+                    textes = [x.text() for x in dialogue.findChildren(QLabel)]
+                    for cle in vus + caches:
+                        self.assertEqual(langues.t(langue, "clin_" + cle) in textes, cle in vus)
+                    self.assertEqual([n for n in ("Alicia", "Maelle") if n in textes],
+                                     [cle.capitalize() for cle in vus if cle != "complet"])
+                    self.assertEqual(dialogue.sizeHint(), taille, langue)
+                petales.extend(dialogue.findChildren(clair_obscur.Petales))
+                self.assertTrue(petales[0].minuterie.isActive())
+
+            # demandés par un clic : même sans les animations de Windows
+            with mock.patch.object(main.systeme, "animations", return_value=False):
+                self.a_propos(fenetre, cliquer)
+            self.assertFalse(petales[0].minuterie.isActive())  # arrêtés à la fermeture
+
+    def test_logo_aux_couleurs_du_theme(self):
+        """Avec ce thème seulement, dans la fenêtre et dans « À propos »."""
+        def presentes(image, couleurs):
+            image = image.toImage()
+            vues = {image.pixelColor(x, y).name() for x in range(image.width())
+                    for y in range(image.height())}
+            return {couleurs["k"], couleurs["un"]} <= vues
+
+        fenetre = self.ouvrir()
+        for theme, siennes in ((clair_obscur.NOM, clair_obscur.LOGO), ("cx", main.Roue.COULEURS)):
+            fenetre.regler("theme", theme)
+            images = [fenetre.roue.grab()]
+            self.a_propos(fenetre, lambda dialogue: images.append(
+                next(x.pixmap() for x in dialogue.findChildren(QLabel) if x.pixmap())))
+            self.assertTrue(presentes(images[0], siennes), theme)
+            for image in images:
+                self.assertEqual(presentes(image, clair_obscur.LOGO), theme == clair_obscur.NOM)
+
+    def test_logo_de_a_propos_dans_un_autre_theme(self):
+        def cliquer(dialogue):
+            QTest.mouseClick(next(x for x in dialogue.findChildren(QLabel) if x.pixmap()),
+                             Qt.LeftButton)
+            self.assertEqual(dialogue.findChildren(clair_obscur.Petales), [])
+        self.assertNotIn("Alicia", self.a_propos(self.ouvrir(theme="cx"), cliquer))
 
 
 class JournalDErreurs(unittest.TestCase):

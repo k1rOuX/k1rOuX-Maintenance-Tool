@@ -14,6 +14,9 @@ from PyQt5.QtWidgets import QProgressBar, QWidget
 from langues import t
 
 NOM = "clairobscur"
+ETEINT = "#6b5a36"  # case impossible à cocher : plus effacée que les contours dorés
+LOGO = {"roue": ("#f0d48c", "#b98a3c", "#7a1a29"), "contour": "#2a1216", "disque": "#120d10",
+        "reflet": "#cbbd9a", "k": "#f0ead9", "un": "#d9b25f"}  # de l'or au bordeaux
 SANS_ITALIQUE = {"zh", "ja", "ar", "ko"}  # l'italique n'existe pas dans ces écritures
 
 
@@ -51,7 +54,7 @@ class Barre(QProgressBar):
 class Petales(QWidget):
     """Une envolée de pétales par-dessus la fenêtre, qui laisse passer la souris et le doigt."""
     COULEURS = "#c22b41", "#a3243a", "#d8465a", "#e4c67a"
-    NOMBRE = 70
+    NOMBRE, QUELQUES = 70, 30  # en fin de maintenance, puis au clic sur un logo
     DUREE = 7  # secondes, au plus
     CADENCE = 33  # millisecondes entre deux images
 
@@ -70,7 +73,7 @@ class Petales(QWidget):
             self.setGeometry(self.parent().rect())
         return False
 
-    def envoler(self):
+    def envoler(self, nombre=NOMBRE):
         zone = self.parent().rect()
         self.setGeometry(zone)
         self.petales = [{
@@ -78,7 +81,7 @@ class Petales(QWidget):
             "vx": random.uniform(15, 75), "vy": random.uniform(0.18, 0.42) * zone.height() + 40,
             "angle": random.uniform(0, 360), "tour": random.uniform(-120, 120),
             "taille": random.uniform(6, 13), "phase": random.uniform(0, 6),
-            "couleur": QColor(self.COULEURS[i % len(self.COULEURS)])} for i in range(self.NOMBRE)]
+            "couleur": QColor(self.COULEURS[i % len(self.COULEURS)])} for i in range(nombre)]
         self.debut, self.ecoule = time.monotonic(), 0
         self.show()
         self.raise_()

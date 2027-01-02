@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QMes
                              QPushButton, QTextBrowser, QVBoxLayout)
 
 import affichage
+import clair_obscur
 import erreurs
 import maj
 from demarrage import montrer_dans_explorateur
@@ -128,7 +129,9 @@ def lire(chemin):
         return f.read()
 
 
-def a_propos(parent, langue, ressource):
+def a_propos(parent, langue, ressource, doree="", image=None):
+    """doree, image : couleur de la dédicace et logo du thème « Clair-obscur » ; rien avec les
+    autres."""
     dialogue = QDialog(parent)
     dialogue.setWindowTitle(t(langue, "apropos"))
     dialogue.setWindowFlags(dialogue.windowFlags() & ~Qt.WindowContextHelpButtonHint)
@@ -146,7 +149,7 @@ def a_propos(parent, langue, ressource):
         return label
 
     logo = centre()
-    logo.setPixmap(QIcon(ressource("icone.ico")).pixmap(128, 128))
+    logo.setPixmap(image or QIcon(ressource("icone.ico")).pixmap(128, 128))
     disposition.addSpacing(6)
     centre("k1rOuX Maintenance Tool", style="font-size:17pt; font-weight:bold;")
     centre(f"Version {VERSION}", "discret", "font-size:10pt;")
@@ -159,6 +162,35 @@ def a_propos(parent, langue, ressource):
     disposition.addWidget(trait)
     disposition.addSpacing(6)
     centre(f"© 2026 {AUTEUR}  •  GNU GPL v3", "discret", "font-size:9pt;")
+    if doree:
+        disposition.addSpacing(8)
+        phrase = centre(style="font-size:10pt; " + clair_obscur.style(langue, doree))
+        nom = centre("", "discret", "font-size:8pt;")
+        # caché derrière le logo : Alicia, puis la réponse de Maelle
+        repliques = [(t(langue, cle), qui) for cle, qui in (
+            ("clin_maelle", "Maelle"), ("clin_alicia", "Alicia"), ("clin_complet", "\u00a0"))]
+
+        def repliquer(rang):
+            for label, texte in zip((phrase, nom), repliques[rang]):
+                label.setText(texte)
+
+        largeurs = []
+        for rang in range(len(repliques)):  # fini par la dédicace, montrée à l'ouverture
+            repliquer(rang)
+            largeurs.append(phrase.sizeHint().width())
+        phrase.setMinimumWidth(max(largeurs))  # la fenêtre garde sa taille
+        centre(t(langue, "hommage") + "\nClair Obscur: Expedition 33", "discret", "font-size:8pt;")
+        petales = clair_obscur.Petales(dialogue)
+        dialogue.finished.connect(petales.arreter)
+
+        def cliquer(evenement):
+            if evenement.button() != Qt.LeftButton:
+                return
+            repliques.insert(0, repliques.pop())
+            repliquer(-1)
+            if not petales.minuterie.isActive():
+                petales.envoler(petales.QUELQUES)
+        logo.mousePressEvent = cliquer
     disposition.addSpacing(10)
 
     en_ligne = QHBoxLayout()

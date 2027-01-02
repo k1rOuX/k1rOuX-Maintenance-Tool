@@ -68,7 +68,7 @@ THEMES = {  # fond, surfaces, texte, texte discret, bordures, accent, barre
     "violet": ("#1c1a29", "#272438", "#ebe7f7", "#aaa3c4", "#474064", "#6d4bc3", "#5b3fa6"),
     "sepia": ("#efe6d5", "#faf4e8", "#3b2f22", "#75634d", "#cdbb9c", "#8b4513", "#d9a866"),
     "cx": ("#111428", "#1c1f3b", "#eef0ff", "#a3a9d0", "#453a7a", "#7b2cb5", "#6a179f"),
-    clair_obscur.NOM: ("#0d0f14", "#171a21", "#f0ead9", "#a8a391", "#6b5a36", "#8c1f2f", "#7a1a29"),
+    clair_obscur.NOM: ("#0d0f14", "#171a21", "#f0ead9", "#a8a391", "#9a7733", "#5f1c28", "#7a1a29"),
 }
 # entrée « Personnalisé », remplacée au démarrage par les couleurs enregistrées
 THEMES["perso"] = THEMES["sombre"]
@@ -93,9 +93,12 @@ class Roue(QWidget):
          (276, 340), (221, 340), (178, 293), (166, 307), (166, 340), (122, 340))
     UN = ((298, 185), (346, 148), (373, 148), (373, 340), (329, 340), (329, 204),
           (298, 227))
+    COULEURS = {"roue": ("#86e4ea", "#8f9be0", "#7b3fb5"), "contour": "#241b3d",
+                "disque": "#111428", "reflet": "#c4c4cc", "k": "#ffffff", "un": "#7fffe8"}
 
     def __init__(self):
         super().__init__()
+        self.couleurs = self.COULEURS
         self.setFixedSize(self.TAILLE, self.TAILLE)
         self.angle = 0
         self.rotation = QTimer(self)
@@ -130,33 +133,55 @@ class Roue(QWidget):
         return points
 
     def paintEvent(self, event):
+        peintre = QPainter(self)
+        peintre.scale(self.TAILLE / 496, self.TAILLE / 496)
+        self.dessiner(peintre, self.angle, self.couleurs)
+
+    @classmethod
+    def dessiner(cls, peintre, angle, couleurs):
         def polygone(points):
             return QPolygonF([QPointF(*p) for p in points])
 
-        peintre = QPainter(self)
         peintre.setRenderHint(QPainter.Antialiasing)
-        peintre.scale(self.TAILLE / 496, self.TAILLE / 496)
         # le dégradé reste fixe : seules les dents tournent
         degrade = QLinearGradient(80, 80, 420, 420)
-        for position, couleur in ((0, "#86e4ea"), (0.5, "#8f9be0"), (1, "#7b3fb5")):
+        for position, couleur in zip((0, 0.5, 1), couleurs["roue"]):
             degrade.setColorAt(position, QColor(couleur))
-        peintre.setPen(QPen(QColor("#241b3d"), 8))
+        peintre.setPen(QPen(QColor(couleurs["contour"]), 8))
         peintre.setBrush(QBrush(degrade))
-        peintre.drawPolygon(polygone(self.contour(self.angle)))
-        centre = QPointF(*self.CENTRE)
+        peintre.drawPolygon(polygone(cls.contour(angle)))
+        centre = QPointF(*cls.CENTRE)
         peintre.setPen(Qt.NoPen)
-        for rayon, couleur in ((157, "#241b3d"), (142, "#111428")):
+        for rayon, couleur in ((157, couleurs["contour"]), (142, couleurs["disque"])):
             peintre.setBrush(QColor(couleur))
             peintre.drawEllipse(centre, rayon, rayon)
         reflet = QPainterPath(QPointF(186, 129))
         reflet.quadTo(QPointF(248, 97), QPointF(309, 129))
         peintre.setBrush(Qt.NoBrush)
-        peintre.setPen(QPen(QColor("#c4c4cc"), 11, Qt.SolidLine, Qt.RoundCap))
+        peintre.setPen(QPen(QColor(couleurs["reflet"]), 11, Qt.SolidLine, Qt.RoundCap))
         peintre.drawPath(reflet)
         peintre.setPen(Qt.NoPen)
-        for couleur, points in (("#ffffff", self.K), ("#7fffe8", self.UN)):
+        for couleur, points in ((couleurs["k"], cls.K), (couleurs["un"], cls.UN)):
             peintre.setBrush(QColor(couleur))
             peintre.drawPolygon(polygone(points))
+
+    @classmethod
+    def grand(cls, cote, couleurs):
+        """Le logo entier dans d'autres couleurs, avec les points qui suivent la roue."""
+        image = affichage.image_nette(cote, cote)
+        image.fill(Qt.transparent)
+        peintre = QPainter(image)
+        peintre.setRenderHint(QPainter.Antialiasing)
+        peintre.scale(cote / 512, cote / 512)
+        suite = QPainterPath(QPointF(372, 396))
+        suite.quadTo(QPointF(462, 412), QPointF(478, 500))
+        for couleur, largeur in ((couleurs["contour"], 23), (couleurs["roue"][1], 15)):
+            points = QPen(QColor(couleur), largeur, Qt.CustomDashLine, Qt.RoundCap)
+            points.setDashPattern([6 / largeur, 24 / largeur])
+            peintre.strokePath(suite, points)
+        cls.dessiner(peintre, 0, couleurs)
+        peintre.end()
+        return image
 
 
 def question_corbeille(langue, delai=2):
@@ -634,6 +659,7 @@ TAILLES = 8, 24  # la plus petite et la plus grande taille du texte du journal
 
 def appliquer_theme(theme):
     fond, zone, texte, discret, bord, accent, barre = THEMES.get(theme, THEMES["clair"])
+    eteint = clair_obscur.ETEINT if theme == clair_obscur.NOM else bord
     annonce = couleur_annonce(theme, fond)
     alerte = COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL["clair"])["alerte"]
     # liens des textes (README) : lisibles sur le fond de chaque thème
@@ -673,7 +699,7 @@ def appliquer_theme(theme):
         f"QMenu::item:selected {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
         f"QMenu::indicator {{ left:8px; width:14px; height:14px; border:1px solid {discret};"
         f" border-radius:3px; background:{fond}; }}"
-        f"QMenu::indicator:disabled {{ border-color:{bord}; }}"
+        f"QMenu::indicator:disabled {{ border-color:{eteint}; }}"
         "QMenu::indicator:non-exclusive:checked"
         f' {{ border-color:{accent}; image:url("{image_coche(accent)}"); }}'
         # sur la ligne désignée, de la même couleur que la case cochée
@@ -684,7 +710,7 @@ def appliquer_theme(theme):
         f' image:url("{image_rond(discret, fond)}"); }}'
         "QMenu::indicator:exclusive:selected"
         f' {{ image:url("{image_rond(perso.texte_sur(accent), fond)}"); }}'
-        f'QRadioButton::indicator:disabled {{ image:url("{image_rond(bord, fond)}"); }}'
+        f'QRadioButton::indicator:disabled {{ image:url("{image_rond(eteint, fond)}"); }}'
         "QMenu::indicator:exclusive:checked, QRadioButton::indicator:checked"
         f' {{ image:url("{image_rond(accent, perso.texte_sur(accent), 4.4)}"); }}'
         "QMenu::indicator:exclusive:checked:selected"
@@ -741,7 +767,7 @@ def appliquer_theme(theme):
         "QHeaderView::section { padding:3px 4px; }"  # titres alignés sur leur colonne
         # un élément qu'on ne peut pas cocher se voit : la flèche du clavier le saute
         f"QListWidget::item:disabled {{ color:{discret}; }}"
-        f"QListWidget::indicator:disabled {{ border-color:{bord}; }}"
+        f"QListWidget::indicator:disabled {{ border-color:{eteint}; }}"
         "QTreeWidget::item:selected, QListWidget::item:selected"
         f" {{ background:{accent}; color:{perso.texte_sur(accent)}; }}"
         # barres de défilement fines, aux couleurs du thème
@@ -1342,8 +1368,7 @@ class MainWindow(QMainWindow):
         self.action_importer = menu.addAction("")
         self.action_importer.triggered.connect(self.importer_reglages)
         self.action_apropos = menu.addAction("")
-        self.action_apropos.triggered.connect(
-            lambda: extras.a_propos(self, self.langue, chemin_ressource))
+        self.action_apropos.triggered.connect(self.ouvrir_a_propos)
         for action in menu.actions():
             if not action.isCheckable():
                 action.setIcon(affichage.cale())
@@ -1536,20 +1561,23 @@ class MainWindow(QMainWindow):
         clins = clins_d_oeil()
         discret = THEMES[clair_obscur.NOM][3]
         for cle, tuile in self.tuiles.items():
-            if cle != "startup":
-                aide = t(self.langue, "aide_" + cle)
-                tuile.setToolTip(
-                    clair_obscur.bulle(self.langue, cle, discret, aide) if clins else aide)
+            aide = t(self.langue, "aide_" + cle)
+            tuile.setToolTip(clair_obscur.bulle(self.langue, cle, discret, aide) if clins else aide)
         for cle, element in (("complet", self.boutons[0]), ("compteur", self.compteur)):
             element.setToolTip(clair_obscur.bulle(
                 self.langue, cle, discret, t(self.langue, "aide_" + cle)) if clins else "")
         self.roue.setCursor(Qt.PointingHandCursor if clins else Qt.ArrowCursor)
+        self.roue.couleurs = clair_obscur.LOGO if clins else Roue.COULEURS
+        self.roue.update()
         self.barre.compter(self.langue if clins else None)
         self.montrer_compteur()
 
     def saluer(self):
-        """Clic sur le logo animé : un clin d'œil du thème « Clair-obscur »."""
+        """Clic sur le logo animé : un clin d'œil du thème « Clair-obscur ». Les pétales demandés
+        ainsi s'envolent même si les animations de Windows sont désactivées."""
         if clins_d_oeil():
+            if not self.petales.minuterie.isActive():
+                self.petales.envoler(self.petales.QUELQUES)
             self.saluts += 1
             QToolTip.showText(
                 self.roue.mapToGlobal(QPoint(0, -60)),
@@ -1566,6 +1594,12 @@ class MainWindow(QMainWindow):
             self.a_feter = False
             if clins_d_oeil() and systeme.animations():
                 self.petales.envoler()
+
+    def ouvrir_a_propos(self):
+        """Avec le thème « Clair-obscur » : une dédicace, et ce qui se cache derrière le logo."""
+        extras.a_propos(self, self.langue, chemin_ressource, *(
+            (COULEURS_JOURNAL[clair_obscur.NOM]["titre"], Roue.grand(128, clair_obscur.LOGO))
+            if clins_d_oeil() else ()))
 
     def changeEvent(self, event):
         super().changeEvent(event)
