@@ -301,13 +301,13 @@ class FenetreExclusions(QDialog):
         disposition.addWidget(self.arbre)
         bas = QHBoxLayout()
         self.boutons = {}
-        for cle, action in (("sec_ouvrir", lambda: maj.ouvrir(maj.EXCLUSIONS_WINDOWS)),
+        for cle, action in (("sec_ouvrir_exclusions", lambda: maj.ouvrir(maj.EXCLUSIONS_WINDOWS)),
                             ("actualiser", self.lire), ("fermer", self.reject)):
             bouton = self.boutons[cle] = QPushButton(t(langue, cle))
             bouton.setAutoDefault(False)
             bouton.clicked.connect(action)
             bas.addWidget(bouton)
-            if cle == "sec_ouvrir":
+            if cle == "sec_ouvrir_exclusions":
                 bas.addStretch()  # l'action à gauche, le reste à droite
         disposition.addLayout(bas)
         self.boutons["fermer"].setDefault(True)

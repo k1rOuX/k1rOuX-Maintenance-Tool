@@ -269,7 +269,7 @@ class Fenetre(unittest.TestCase):
         self.assertEqual(len(avis), 2)
         self.assertTrue(texte(avis[0]).startswith("⚠️ Un dossier temporaire est exclu"))
         self.assertEqual(dialogue.consigne.objectName(), "consigne")
-        self.assertIn("mène à la page", texte(dialogue.info.text()))
+        self.assertIn(dialogue.boutons["sec_ouvrir_exclusions"].text(), dialogue.info.text())
 
     def test_sans_alerte(self):
         for lues, vide, alerte in ((([LUES[0][0]], False), False, ""), (([], False), True, ""),
@@ -299,7 +299,7 @@ class Fenetre(unittest.TestCase):
             QTest.keyClick(dialogue, Qt.Key_Return)
             self.assertFalse(dialogue.isVisible())
             page.assert_not_called()
-            dialogue.boutons["sec_ouvrir"].click()
+            dialogue.boutons["sec_ouvrir_exclusions"].click()
         page.assert_called_once_with("windowsdefender://exclusions/")
 
     def test_boutons_et_taille_dans_toutes_les_langues(self):
