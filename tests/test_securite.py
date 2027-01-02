@@ -134,7 +134,7 @@ class Journal(unittest.TestCase):
             "✅ Chiffrement du disque : C: chiffré (BitLocker)",
             "💡 Disque chiffré : gardez votre clé de récupération ailleurs que sur ce PC. Windows peut "
             "la demander après un changement dans le BIOS.",
-            "✅ Isolation du noyau    : active",
+            "✅ Isolation du noyau    : intégrité de la mémoire activée",
             "✅ Antivirus             : Microsoft Defender, protection en temps réel active",
             "✅ Exclusions Defender   : aucune"])
 
@@ -172,8 +172,9 @@ class Journal(unittest.TestCase):
 
     def test_isolation_demandee_mais_pas_en_service(self):
         details = self.examiner(remplacer(noyau="/2"))[2]
-        self.assertIn("🔵 Isolation du noyau    : activée, mais pas encore en service", details)
-        self.assertIn("🔵 Isolation du noyau    : inactive", self.examiner(remplacer(noyau="12/12"))[2])
+        debut = "🔵 Isolation du noyau    : intégrité de la mémoire "
+        self.assertIn(debut + "activée, mais pas encore en service", details)
+        self.assertIn(debut + "désactivée", self.examiner(remplacer(noyau="12/12"))[2])
 
     def test_autre_antivirus(self):
         """Les exclusions de Defender ne comptent pas quand il ne protège pas le PC."""
@@ -268,7 +269,7 @@ class Fenetre(unittest.TestCase):
         self.assertEqual(len(avis), 2)
         self.assertTrue(texte(avis[0]).startswith("⚠️ Un dossier temporaire est exclu"))
         self.assertEqual(dialogue.consigne.objectName(), "consigne")
-        self.assertIn("tout en bas de la page", texte(dialogue.info.text()))
+        self.assertIn("mène à la page", texte(dialogue.info.text()))
 
     def test_sans_alerte(self):
         for lues, vide, alerte in ((([LUES[0][0]], False), False, ""), (([], False), True, ""),
@@ -299,7 +300,7 @@ class Fenetre(unittest.TestCase):
             self.assertFalse(dialogue.isVisible())
             page.assert_not_called()
             dialogue.boutons["sec_ouvrir"].click()
-        page.assert_called_once_with("windowsdefender://threatsettings/")
+        page.assert_called_once_with("windowsdefender://exclusions/")
 
     def test_boutons_et_taille_dans_toutes_les_langues(self):
         tout = LUES[0] + [("Path", "C:\\", "dossier", True), ("Process", "cmd.exe", "programme", None)]

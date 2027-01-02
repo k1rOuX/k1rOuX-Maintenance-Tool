@@ -301,7 +301,7 @@ class FenetreExclusions(QDialog):
         disposition.addWidget(self.arbre)
         bas = QHBoxLayout()
         self.boutons = {}
-        for cle, action in (("sec_ouvrir", lambda: maj.ouvrir(maj.SECURITE_WINDOWS)),
+        for cle, action in (("sec_ouvrir", lambda: maj.ouvrir(maj.EXCLUSIONS_WINDOWS)),
                             ("actualiser", self.lire), ("fermer", self.reject)):
             bouton = self.boutons[cle] = QPushButton(t(langue, cle))
             bouton.setAutoDefault(False)
