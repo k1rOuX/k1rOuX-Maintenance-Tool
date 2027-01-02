@@ -121,6 +121,23 @@ def nuage(peintre):
     peintre.drawPath(forme.united(base))
 
 
+def engrenage(peintre, couleur):
+    """Roue dentée des réglages, d'une seule couleur : l'emoji ⚙ de Windows est parfois entouré
+    d'un liseré vif. Coordonnées sur un carré de 20."""
+    contour = []
+    for dent in range(8):
+        for ecart, rayon in ((-15, 6.2), (-9, 8.6), (9, 8.6), (15, 6.2)):
+            a = math.radians(dent * 45 + ecart)
+            contour.append(QPointF(10 + rayon * math.cos(a), 10 + rayon * math.sin(a)))
+    roue, trou = QPainterPath(), QPainterPath()
+    roue.addPolygon(QPolygonF(contour))
+    roue.closeSubpath()
+    trou.addEllipse(QPointF(10, 10), 2.9, 2.9)
+    peintre.setPen(Qt.NoPen)
+    peintre.setBrush(QColor(couleur))
+    peintre.drawPath(roue.subtracted(trou))
+
+
 def image(dessin=None, cote=64):
     """Dessin de l'application en image ; sans dessin, image vide de la même taille."""
     pixels = QPixmap(cote, cote)

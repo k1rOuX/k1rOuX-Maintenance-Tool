@@ -244,6 +244,21 @@ class Tuile(QPushButton):
         aligner_textes(self.nom, self.date)
 
 
+class BoutonReglages(QPushButton):
+    """Bouton ⚙, dont la roue est dessinée dans la couleur du thème."""
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("reglages")
+        self.setFixedSize(48, BoutonMaintenance.HAUTEUR)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        peintre = QPainter(self)
+        peintre.setRenderHint(QPainter.Antialiasing)
+        peintre.translate((self.width() - 20) / 2, (self.height() - 20) / 2)
+        icones.engrenage(peintre, self.palette().color(QPalette.ButtonText))
+
+
 class BoutonMaintenance(QPushButton):
     """« Lancer la maintenance » : l'icône a la taille de celles du panneau, pas celle du texte."""
     HAUTEUR = 40  # confortable au doigt ; la même pour ⚙, à côté
@@ -748,7 +763,7 @@ def appliquer_theme(theme):
         f"QPushButton#groupe {{ background:transparent; border:none; color:{discret};"
         " font-weight:bold; text-align:left; padding:8px 0 2px 0; }"
         f"QPushButton#groupe:hover {{ color:{texte}; }}"
-        "QPushButton#reglages { font-size:12pt; padding:0 12px; }"  # comme les autres icônes
+        f"QPushButton#reglages {{ color:{discret}; }}"  # la roue dessinée
         "QWidget#bande { background:transparent; }"
         "QPushButton#zoom { padding:0; min-width:38px; min-height:32px; font-size:10pt; }"
         "QPushButton#etapes { background:transparent; border:none; padding:0; }"
@@ -1084,9 +1099,7 @@ class MainWindow(QMainWindow):
         complet = BoutonMaintenance()
         complet.clicked.connect(self.maintenance_complete)
         haut.addWidget(complet, 1)
-        self.reglages = QPushButton("⚙️")
-        self.reglages.setObjectName("reglages")
-        self.reglages.setFixedHeight(complet.HAUTEUR)
+        self.reglages = BoutonReglages()
         haut.addWidget(self.reglages)
         # sans espace autour de la ligne des étapes : elle l'occupe, pour le doigt
         debut = QVBoxLayout()
@@ -1544,6 +1557,7 @@ class MainWindow(QMainWindow):
         self.action_importer.setText(t(self.langue, "importer"))
         self.annuler.setText(t(self.langue, "arret"))
         self.reglages.setToolTip(t(self.langue, "reglages"))
+        self.reglages.setAccessibleName(t(self.langue, "reglages"))  # pour un lecteur d'écran
         for reglage, sous_menu in self.sous_menus.items():
             sous_menu.setTitle(t(self.langue, reglage))
         self.action_notif.setText(t(self.langue, "notifications"))

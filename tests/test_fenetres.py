@@ -1782,6 +1782,19 @@ class LisibiliteDesThemes(unittest.TestCase):
             for a, b in ((texte, barre), (texte, zone), (discret, fond), (discret, zone)):
                 self.assertGreaterEqual(perso.contraste(a, b), 4.5, (nom, a, b))
 
+    def test_roue_des_reglages(self):
+        """Dessinée, dans la couleur du thème : Windows entourait parfois l'emoji d'un liseré."""
+        bouton = main.BoutonReglages()
+        self.addCleanup(bouton.deleteLater)
+        self.assertEqual(bouton.text(), "")
+        self.addCleanup(QApplication.instance().setStyleSheet, "")
+        for theme in main.THEMES:
+            main.appliquer_theme(theme)
+            image = bouton.grab().toImage()
+            centre, dent = image.rect().center(), image.rect().center() + QPoint(5, 0)
+            self.assertEqual(image.pixelColor(dent).name(), main.THEMES[theme][3], theme)
+            self.assertEqual(image.pixelColor(centre).name(), main.THEMES[theme][1], theme)
+
     def test_journal_lisible(self):
         for nom, couleurs in main.COULEURS_JOURNAL.items():
             for role, couleur in couleurs.items():
