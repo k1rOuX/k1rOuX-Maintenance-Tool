@@ -2239,9 +2239,16 @@ class PanneauDeGauche(VraieFenetre):
         self.assertEqual(bouton.accessibleName(), bouton.nom.text())
         self.assertGreaterEqual(bouton.height(), 40)
         self.assertEqual((bouton.y(), bouton.height()), (reglages.y(), reglages.height()))
-        attendue = fenetre.tuiles["clean"].icone.font().pointSize()
-        for icone in (bouton.icone, reglages):
-            self.assertEqual(icone.font().pointSize(), attendue)
+        self.assertEqual(bouton.icone.font().pointSize(),
+                         fenetre.tuiles["clean"].icone.font().pointSize())
+        # la roue est dessinée, pas écrite : sa largeur se mesure sur l'image du bouton
+        image = reglages.grab().toImage()
+        couleur = reglages.palette().color(QPalette.ButtonText)
+        colonnes = [x for x in range(image.width()) if any(
+            image.pixelColor(x, y) == couleur for y in range(image.height()))]
+        largeur = (colonnes[-1] - colonnes[0] + 1) / image.devicePixelRatio()
+        self.assertGreaterEqual(largeur, main.icones.Icone.COTE * 0.7)
+        self.assertLessEqual(largeur, main.icones.Icone.COTE)
 
     def test_ligne_des_etapes_entiere_dans_les_12_langues(self):
         police = QFont("Tahoma", 8)
@@ -2500,8 +2507,9 @@ class ClairObscur(FinDeMaintenance):
 
     def test_info_bulles(self):
         """L'explication utile reste entière, au-dessus du clin d'œil, dans toutes les langues."""
+        fenetre = self.ouvrir()
         for langue in ("fr", "en", *langues.AUTRES):
-            fenetre = self.ouvrir(langue)
+            fenetre.regler("langue", langue)
             for cle, element in {**fenetre.tuiles, "complet": fenetre.boutons[0],
                                  "compteur": fenetre.compteur}.items():
                 document = QTextDocument()
@@ -2680,10 +2688,11 @@ class ClairObscur(FinDeMaintenance):
 
     def test_a_propos(self):
         """Une dédicace et la mention « non officiel », avec ce thème seulement."""
-        for langue in ("fr", "en", *langues.AUTRES):
-            fenetre = self.ouvrir(langue)
-            for theme in (clair_obscur.NOM, "cx"):
-                fenetre.regler("theme", theme)
+        fenetre = self.ouvrir()
+        for theme in (clair_obscur.NOM, "cx"):
+            fenetre.regler("theme", theme)
+            for langue in ("fr", "en", *langues.AUTRES):
+                fenetre.regler("langue", langue)
                 textes = self.a_propos(fenetre, lambda _: None)
                 for ajout in (langues.t(langue, "clin_complet"), langues.t(langue, "hommage"),
                               "Clair Obscur: Expedition 33"):
