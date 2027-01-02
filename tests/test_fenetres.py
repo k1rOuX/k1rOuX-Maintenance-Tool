@@ -2557,6 +2557,26 @@ class ClairObscur(FinDeMaintenance):
             self.maintenance(choix=["clean"])  # une seule étape : rien à compter
         self.assertEqual(vus, [])
 
+    def test_chiffres_du_compteur(self):
+        """Chaque chiffre est dessiné, différent des autres, dans l'or du thème, et tient entier."""
+        compteur, images = self.ouvrir().compteur, []
+        for nombre in range(10):
+            compteur.setText(str(nombre))
+            compteur.resize(compteur.sizeHint())
+            image = compteur.grab().toImage()
+            largeur, hauteur, fond = image.width(), image.height(), image.pixelColor(0, 0)
+            bord = [(x, y) for x in range(largeur) for y in (0, hauteur - 1)]
+            bord += [(x, y) for y in range(hauteur) for x in (0, largeur - 1)]
+            self.assertTrue(all(image.pixelColor(x, y) == fond for x, y in bord), nombre)
+            self.assertIn(main.COULEURS_JOURNAL[clair_obscur.NOM]["titre"],
+                          {image.pixelColor(x, y).name() for x in range(largeur)
+                           for y in range(hauteur)}, nombre)
+            self.assertNotIn(image, images, nombre)
+            images.append(image)
+        simple = compteur.sizeHint().width()
+        compteur.setText("10")
+        self.assertGreater(compteur.sizeHint().width(), simple)
+
     def test_fin_de_maintenance(self):
         """Une phrase et des pétales seulement quand tout s'est bien passé."""
         for cas, reussie in (({}, True), ({"echecs": ["dns"]}, False),

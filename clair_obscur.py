@@ -7,9 +7,9 @@ import random
 import time
 from html import escape
 
-from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QPainter, QPainterPath, QRegion
-from PyQt5.QtWidgets import QProgressBar, QWidget
+from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer
+from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QRegion
+from PyQt5.QtWidgets import QLabel, QProgressBar, QWidget
 
 from langues import t
 
@@ -49,6 +49,50 @@ class Barre(QProgressBar):
         if not self.langue or not texte:
             return texte
         return t(self.langue, "clin_reste", n=self.maximum() - self.value())
+
+
+class Compteur(QLabel):
+    """Étapes restantes, en chiffres anguleux dessinés pour ce thème : un trait, doublé d'un plus
+    fin. Chaque chiffre tient sur une grille de 12 sur 20."""
+    CHIFFRES = {  # (traits, traits fins)
+        "0": (((6, 0, 12, 10, 6, 20, 0, 10, 6, 0),), ((6, 5, 9, 10, 6, 15, 3, 10, 6, 5),)),
+        "1": (((2, 5, 6, 0, 6, 20), (2, 20, 11, 20)), ((6, 0, 8.6, 3, 8.6, 20),)),
+        "2": (((0, 6, 6, 0, 12, 6, 0, 20, 12, 20),), ((3, 6.4, 6, 3.6, 8.4, 6, 0, 15.8),)),
+        "3": (((1, 4.5, 6, 0, 11.5, 5, 5, 10, 12, 14.5, 6, 20, 0, 15),),
+              ((3.6, 5.4, 6, 3.4, 8, 5.1, 3.4, 8.6), (8.6, 14.8, 6, 17, 2.8, 14.4))),
+        "4": (((9, 20, 9, 0, 0, 14, 12, 14),), ((6.3, 7.8, 6.3, 20),)),
+        "5": (((11, 0, 2, 0, 2, 9, 6, 6.5, 12, 13, 6, 20, 0, 14.5),),
+              ((10, 2.8, 4.8, 2.8), (6, 10.2, 8.6, 13.1, 6, 16.2, 3, 13.4))),
+        "6": (((10, 0, 0, 13.5, 6, 20, 12, 13.5, 6, 7.5, 3, 10.6),),
+              ((6, 11, 8.6, 13.6, 6, 16.4, 3.5, 13.6, 6, 11),)),
+        "7": (((0, 0, 12, 0, 4, 20),), ((1.6, 2.8, 8, 2.8, 1, 20),)),
+        "8": (((6, 0, 11, 4.8, 0, 14.6, 6, 20, 12, 14.6, 1, 4.8, 6, 0),),
+              ((6, 3.2, 7.8, 4.9, 6, 6.6, 4.2, 4.9, 6, 3.2),
+               (6, 12.4, 8.7, 14.6, 6, 17, 3.3, 14.6, 6, 12.4))),
+        "9": (((2, 20, 12, 6.5, 6, 0, 0, 6.5, 6, 12.5, 9, 9.4),),
+              ((6, 9, 3.4, 6.4, 6, 3.6, 8.5, 6.4, 6, 9),))}
+    HAUTEUR, ECART, MARGE = 32, 7, 8
+
+    def sizeHint(self):
+        nombre = max(1, len(self.text()))
+        return QSize(round(nombre * self.HAUTEUR * 0.6 + (nombre - 1) * self.ECART) + 2 * self.MARGE,
+                     self.HAUTEUR + 10)  # les pointes dépassent un peu
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _):
+        peintre = QPainter(self)
+        peintre.setRenderHint(QPainter.Antialiasing)
+        unite = self.HAUTEUR / 20
+        peintre.translate(self.MARGE, (self.height() - self.HAUTEUR) / 2)
+        couleur = self.palette().color(QPalette.WindowText)
+        for chiffre in self.text():
+            for traits, largeur in zip(self.CHIFFRES[chiffre], (1.9, 0.9)):
+                peintre.setPen(QPen(couleur, largeur, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+                for trait in traits:
+                    peintre.drawPolyline(QPolygonF([
+                        QPointF(x * unite, y * unite) for x, y in zip(trait[::2], trait[1::2])]))
+            peintre.translate(12 * unite + self.ECART, 0)
 
 
 class Petales(QWidget):

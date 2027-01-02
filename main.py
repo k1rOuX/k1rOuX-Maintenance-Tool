@@ -676,8 +676,7 @@ def appliquer_theme(theme):
         " font-size:8pt; }"
         "QLabel#icone { font-size:12pt; }"
         "QLabel#statut { font-size:10pt; }"  # à la mesure du logo animé
-        f"QLabel#compteur {{ color:{COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL['clair'])['titre']};"
-        " font-family:Georgia; font-size:24pt; }"
+        f"QLabel#compteur {{ color:{COULEURS_JOURNAL.get(theme, COULEURS_JOURNAL['clair'])['titre']}; }}"
         "QLabel#bandeau { padding:0 14px; }"
         # ce qu'il faut faire avant de continuer : couleur des alertes du thème, sur fond teinté
         + perso.style_consigne(alerte, fond) +
@@ -1253,9 +1252,8 @@ class MainWindow(QMainWindow):
         self.statut.setObjectName("statut")
         self.statut.setWordWrap(True)  # un long nom n'élargit pas la fenêtre
         ligne.addWidget(self.statut, 1)
-        self.compteur = QLabel()  # étapes restantes, avec le thème « Clair-obscur »
+        self.compteur = clair_obscur.Compteur()  # étapes restantes, avec le thème « Clair-obscur »
         self.compteur.setObjectName("compteur")
-        self.compteur.setContentsMargins(6, 0, 6, 0)
         self.compteur.hide()
         ligne.addWidget(self.compteur)
         self.annuler = QPushButton()
