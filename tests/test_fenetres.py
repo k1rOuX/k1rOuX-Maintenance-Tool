@@ -491,6 +491,7 @@ class ToucheEntree(unittest.TestCase):
                           for c in self.fenetre.dns["choix"])
             self.assertEqual((nombre, defile), (attendu, depasse), onglet)
 
+    def test_fenetre_des_dns_tient_dans_un_petit_ecran(self):
         self.touche, hauteurs = Qt.Key_Return, []
         self.preparer = lambda d: hauteurs.append(
             (d.minimumSizeHint().height(), d.findChild(main.QScrollArea).minimumHeight()))
