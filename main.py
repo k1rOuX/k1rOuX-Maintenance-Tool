@@ -2053,7 +2053,7 @@ class MainWindow(QMainWindow):
         disposition.addWidget(avis)
         groupe, cases = QButtonGroup(dialogue), {}
 
-        def ajouter(ou, identifiant, nom, temps, possible, blocage, details):
+        def ajouter(ou, identifiant, nom, temps, possible, blocage, details, raison=None):
             etat = (lisible(self.langue, f"{temps} ms") if temps is not None
                     else "—" if possible else t(self.langue, "dns_muet"))
             if identifiant == donnees["actuel"]:
@@ -2061,14 +2061,17 @@ class MainWindow(QMainWindow):
             case = QRadioButton(f"{nom}  —  {etat}")
             case.setEnabled(possible)
             ou.addWidget(case)
+            textes = [(blocage, False, possible), ("\n".join(details), True, possible)]
+            if raison:  # pourquoi il est grisé : seul texte à rester lisible
+                textes.insert(0, (t(self.langue, raison), False, True))
             # ce qui est bloqué se lit en premier, le reste est plus discret
-            for texte, discret in ((blocage, False), ("\n".join(details), True)):
+            for texte, discret, actif in textes:
                 ligne = QLabel(texte)
                 ligne.setObjectName("discret" if discret else "")
                 ligne.setWordWrap(True)
                 marge = (0, 24) if self.layoutDirection() == Qt.RightToLeft else (24, 0)
                 ligne.setContentsMargins(marge[0], 0, marge[1], 6 if discret else 0)
-                ligne.setEnabled(possible)  # impossible à choisir : tout son texte est grisé
+                ligne.setEnabled(actif)  # impossible à choisir : tout son texte est grisé
                 ou.addWidget(ligne)
             groupe.addButton(case)
             cases[case] = (identifiant, nom, blocage)
@@ -2105,7 +2108,8 @@ class MainWindow(QMainWindow):
                             serveurs_dns.blocage(self.langue, c["bloque"]),
                             [f"{signe} {t(self.langue, cle)}" for signe, cle in
                              (("+", c["avantage"]), ("−", c["inconvenient"])) if cle]
-                            + ["   ".join(lisible(self.langue, a) for a in (v4, v6) if a)])
+                            + ["   ".join(lisible(self.langue, a) for a in (v4, v6) if a)],
+                            c.get("raison"))
             liste.addStretch()
             pages.addWidget(page)
         pages.setCurrentIndex(serveurs_dns.CATEGORIES.index(ouvert))

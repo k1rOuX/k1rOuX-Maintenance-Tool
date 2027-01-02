@@ -24,6 +24,9 @@ DOMAINES = ("www.microsoft.com", "example.com")
 Fournisseur = namedtuple(
     "Fournisseur", "id marque genre categorie v4 v6 bloque avantage inconvenient zone")
 MENACES = ("malveillants", "hameconnage")
+# pourquoi un service peut rester muet, quand son fournisseur l'a annoncé
+# (https://quad9.net/news/blog/au-revoir-france/, relu le 2 janvier 2027)
+RAISONS = {"quad9": "dns_quad9_france"}
 
 FOURNISSEURS = (
     Fournisseur("cloudflare", "Cloudflare", "sans", "sans", ("1.1.1.1", "1.0.0.1"),
@@ -295,6 +298,10 @@ def propositions(config, code, ipv6, sonde=None):
               "bloque": f.bloque, "avantage": f.avantage, "inconvenient": f.inconvenient,
               "adresses": list(f.v4 + (f.v6 if ecrit6 else ())),
               "ms": meilleur(f.v4 + (f.v6 if ipv6 else ()))} for f in liste]
+    # si tout est muet, la panne est ailleurs : cette raison ne s'affiche pas
+    repond = any(c["ms"] is not None for c in choix)
+    for c in choix:
+        c["raison"] = RAISONS.get(c["id"]) if repond and c["ms"] is None else None
     # adresses de la box inconnues : le choix reste possible, le contrôle tranchera
     auto = {"ms": meilleur(config["dhcp4"]), "possible": True}
     if config["dhcp4"] and auto["ms"] is None:

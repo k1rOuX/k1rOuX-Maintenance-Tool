@@ -413,6 +413,28 @@ class ToucheEntree(unittest.TestCase):
             self.assertEqual(vus["Quad9"], [(False, False)] * 2, theme)
             self.assertEqual(vus["CleanBrowsing"][0], (True, True), theme)
 
+    def test_raison_d_un_serveur_muet_lisible(self):
+        """Quad9 était grisé en France, sans explication."""
+        raison = langues.t("fr", "dns_quad9_france")
+        for ms, cle in ((None, "dns_quad9_france"), (9, None)):
+            choix = [dict(c, ms=ms, raison=cle) if c["id"] == "quad9" else c
+                     for c in self.fenetre.dns["choix"]]
+            vus = []
+
+            def regarder(dialogue):
+                case = next(b for b in dialogue.findChildren(QRadioButton)
+                            if b.text().startswith("Quad9"))
+                bloc = case.parentWidget().layout()
+                suivant = bloc.itemAt(bloc.indexOf(case) + 1).widget()
+                vus.append((case.isEnabled(), suivant.text() == raison, suivant.isEnabled()))
+                vus.append(sum(z.text() == raison for z in dialogue.findChildren(QLabel)))
+                return QDialog.Rejected
+
+            with self.subTest(ms=ms), mock.patch.dict(self.fenetre.dns, choix=choix), \
+                    mock.patch.object(main.QDialog, "exec_", regarder):
+                main.MainWindow.choisir_dns(self.fenetre)
+                self.assertEqual(vus, [(False, True, True), 1] if cle else [(True, False, True), 0])
+
     def test_ce_que_bloque_un_dns_est_dit_avant_de_choisir(self):
         """L'onglet « Anti-publicités » taisait la protection contre les sites malveillants."""
         self.touche = Qt.Key_Return

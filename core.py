@@ -1677,11 +1677,13 @@ try { "cartes|$(@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object Stat
         if not paquets:  # format inattendu : la réponse complète est dans le rapport
             return True, "\n".join([t(self.langue, "maj_illisible"), t(self.langue, "rapport")])
         resume = [t(self.langue, "maj_nombre", n=len(paquets))]
+        # les flèches s'alignent sur la version installée la plus longue
+        colonne = max(len(ancienne) for _, _, ancienne, _ in paquets)
         for nom, _, ancienne, nouvelle in paquets:
             nom = nom_affiche(nom, ancienne)
             if len(nom) > 46:  # la coupure doit se voir
                 nom = nom[:45] + "…"
-            resume.append(f"•  {nom:<46}  {ancienne}  →  {nouvelle}")
+            resume.append(f"•  {nom:<46}  {ancienne:<{colonne}}  →  {nouvelle}")
         return True, "\n".join(resume + note + [t(self.langue, "rapport")])
 
     def _lire_mises_a_jour(self, lignes):

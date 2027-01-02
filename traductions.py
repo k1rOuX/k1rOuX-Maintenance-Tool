@@ -1424,3 +1424,15 @@ for ligne in TABLE_45.strip().splitlines():
     NOUVEAUX[cle] = (fr, en)
     for code, texte in zip(CODES_3, textes):
         AUTRES[code][cle] = texte
+
+
+# 1.45 : pourquoi Quad9 ne répond pas
+TABLE_45_DNS = """
+dns_quad9_france~Ne répond pas depuis votre connexion. Quad9 a cessé de répondre en France en novembre 2026, à la suite d'une décision de justice.~Does not answer from your connection. Quad9 stopped answering in France in November 2026, following a court ruling.~Antwortet über Ihre Verbindung nicht. Quad9 hat im November 2026 nach einer Gerichtsentscheidung aufgehört, in Frankreich zu antworten.~Не отвечает через ваше подключение. В ноябре 2026 года Quad9 перестал отвечать во Франции после решения суда.~通过您的网络连接无响应。因法院裁决，Quad9 已于 2026 年 11 月在法国停止响应。~お使いの接続からは応答がありません。Quad9 は裁判所の決定を受け、2026 年 11 月にフランスでの応答を停止しました。~لا يستجيب عبر اتصالك. توقفت خدمة Quad9 عن الاستجابة في فرنسا في نوفمبر 2026 بعد حكم قضائي.~No responde desde su conexión. Quad9 dejó de responder en Francia en noviembre de 2026, a raíz de una decisión judicial.~Não responde a partir da sua conexão. O Quad9 deixou de responder na França em novembro de 2026, após uma decisão judicial.~Non risponde dalla sua connessione. Quad9 ha smesso di rispondere in Francia a novembre 2026, in seguito a una decisione giudiziaria.~Nie odpowiada przez Twoje połączenie. Quad9 przestał odpowiadać we Francji w listopadzie 2026 roku po orzeczeniu sądu.~현재 연결에서는 응답하지 않습니다. Quad9은 법원 결정에 따라 2026년 11월 프랑스에서 응답을 중단했습니다.
+"""
+for ligne in TABLE_45_DNS.strip().splitlines():
+    cle, fr, en, *textes = ligne.split("~")
+    assert len(textes) == len(CODES_3), cle
+    NOUVEAUX[cle] = (fr, en)
+    for code, texte in zip(CODES_3, textes):
+        AUTRES[code][cle] = texte

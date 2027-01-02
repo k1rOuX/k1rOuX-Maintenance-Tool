@@ -3023,6 +3023,16 @@ class ReglageDNS(unittest.TestCase):
             # sans Internet en IPv6, un DNS IPv6 public n'est pas déclaré en panne
             self.assertEqual(analyse["non_testes"], ["2001:db8::1"])
 
+    def test_raison_de_quad9_seulement_s_il_est_seul_muet(self):
+        config = serveurs_dns.lire_config(config_windows())
+        for muets, raison in ((("9.9.9.9", "149.112.112.112"), "dns_quad9_france"),
+                              ((), None), (None, None)):  # None : aucun ne répond
+            choix = serveurs_dns.propositions(config, "FR", False, lambda l: {
+                a: None if muets is None or a in muets else 9 for a in l})["choix"]
+            with self.subTest(muets=muets):
+                self.assertEqual({c["id"]: c["raison"] for c in choix if c["raison"]},
+                                 {"quad9": raison} if raison else {})
+
     def test_script_refuse_les_valeurs_douteuses(self):
         script = serveurs_dns.script_reglage(GUID, ["1.1.1.1", "2606:4700:4700::1111"], False)
         # une commande par famille d'adresses
@@ -4184,6 +4194,17 @@ Au caractère Ligne:1 : 155
     def test_reponse_du_conseil_identique_au_bouton(self):
         for code in ("fr", "en", *langues.AUTRES):
             self.assertIn(langues.t(code, "oui"), langues.t(code, "point_protection_conseil"))
+
+    def test_fleches_des_mises_a_jour_alignees(self):
+        """Un long numéro de version, comme celui de VLC, décalait sa flèche."""
+        coeur = self.coeur("-" * 20, code=0)
+        coeur._lire_mises_a_jour = lambda _: [
+            ("7-Zip", "a", "24.09", "25.01"), ("VLC media player", "b", "3.0.21.0-rc12", "3.0.23"),
+            ("N" * 60, "c", "1", "2")]
+        lignes = [l for l in coeur.check_updates()[1].splitlines() if "→" in l]
+        self.assertEqual(len(lignes), 3)
+        self.assertEqual(len({l.index("→") for l in lignes}), 1, lignes)
+        self.assertIn("3.0.21.0-rc12  →  3.0.23", lignes[1])
 
     def test_winget_a_jour_garde_une_ligne(self):
         coeur = self.coeur("Conditions du magasin\nAucune mise à jour disponible.", code=0)
