@@ -461,7 +461,36 @@ class ToucheEntree(unittest.TestCase):
         self.assertIn("DNS4EU (anti-malveillants + anti-publicités)", lignes[0])
         self.assertEqual(lignes[1], attendu)
 
-    def test_fenetre_des_dns_tient_dans_un_petit_ecran(self):
+    def test_defilement_des_dns_selon_l_onglet_ouvert(self):
+        """La barre de défilement suivait l'onglet le plus long, même quand tout tenait."""
+        vus = {}
+
+        def regarder(dialogue):
+            dialogue.setAttribute(Qt.WA_DontShowOnScreen)
+            dialogue.show()
+            zone = dialogue.findChild(main.QScrollArea)
+            for bouton in dialogue.findChildren(main.QPushButton):
+                if bouton.objectName() != "categorie":
+                    continue
+                bouton.click()
+                for _ in range(5):
+                    QApplication.processEvents()
+                visibles = [c for c in zone.findChildren(QRadioButton) if c.isVisible()]
+                # hauteur des textes de l'onglet, comparée à la place disponible
+                page = visibles[0].parentWidget()
+                besoin = page.layout().totalHeightForWidth(zone.viewport().width())
+                vus[bouton.text()] = (len(visibles), max(0, besoin - zone.viewport().height()),
+                                      zone.verticalScrollBar().maximum())
+            return QDialog.Rejected
+
+        with mock.patch.object(main.QDialog, "exec_", regarder):
+            main.MainWindow.choisir_dns(self.fenetre)
+        self.assertEqual(len(vus), 4)
+        for onglet, (nombre, depasse, defile) in vus.items():
+            attendu = sum(langues.t("fr", "dns_cat_" + c["categorie"]).lower() == onglet.lower()
+                          for c in self.fenetre.dns["choix"])
+            self.assertEqual((nombre, defile), (attendu, depasse), onglet)
+
         self.touche, hauteurs = Qt.Key_Return, []
         self.preparer = lambda d: hauteurs.append(
             (d.minimumSizeHint().height(), d.findChild(main.QScrollArea).minimumHeight()))

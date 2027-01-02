@@ -20,7 +20,7 @@ from datetime import datetime
 from PyQt5.QtCore import QLocale, QPoint, QObject, QRect, QSize, Qt, QEvent, QSettings, QPointF, QThread, QTimer, pyqtSignal, QLibraryInfo, QTranslator
 from PyQt5.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPolygonF, QTextCursor, QTextFormat, QValidator
 from PyQt5.QtWidgets import (
-    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QSpinBox, QGridLayout, QStackedWidget, QListWidget, QListWidgetItem,
+    QAction, QActionGroup, QApplication, QFileDialog, QHBoxLayout, QMenu, QLabel, QMainWindow, QMessageBox, QScrollArea, QDialog, QDialogButtonBox, QCheckBox, QRadioButton, QButtonGroup, QSpinBox, QGridLayout, QListWidget, QListWidgetItem,
     QPushButton, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -2081,11 +2081,14 @@ class MainWindow(QMainWindow):
                 auto["possible"], t(self.langue, "dns_bloque_box"),
                 [t(self.langue, "dns_automatique_desc")])
         onglets, boutons_onglets = QHBoxLayout(), QButtonGroup(dialogue)
-        pages = QStackedWidget()
+        # une seule page visible : la zone qui défile prend sa hauteur, pas celle de la plus longue
+        pages = QWidget()
+        pile = QVBoxLayout(pages)
+        pile.setContentsMargins(0, 0, 0, 0)
         # la fenêtre s'ouvre sur l'onglet du réglage en place
         ouvert = next((c["categorie"] for c in donnees["choix"]
                        if c["id"] == donnees["actuel"]), serveurs_dns.CATEGORIES[0])
-        for rang, categorie in enumerate(serveurs_dns.CATEGORIES):
+        for categorie in serveurs_dns.CATEGORIES:
             titre = t(self.langue, "dns_cat_" + categorie)
             bouton = QPushButton(titre[0].upper() + titre[1:])
             bouton.setObjectName("categorie")
@@ -2094,8 +2097,9 @@ class MainWindow(QMainWindow):
             bouton.setChecked(categorie == ouvert)
             boutons_onglets.addButton(bouton)
             onglets.addWidget(bouton)
-            bouton.clicked.connect(lambda _, i=rang: pages.setCurrentIndex(i))
             page = QWidget()
+            page.setVisible(categorie == ouvert)
+            bouton.toggled.connect(page.setVisible)
             liste = QVBoxLayout(page)
             liste.setContentsMargins(0, 0, 0, 0)
             for c in donnees["choix"]:
@@ -2111,8 +2115,7 @@ class MainWindow(QMainWindow):
                             + ["   ".join(lisible(self.langue, a) for a in (v4, v6) if a)],
                             c.get("raison"))
             liste.addStretch()
-            pages.addWidget(page)
-        pages.setCurrentIndex(serveurs_dns.CATEGORIES.index(ouvert))
+            pile.addWidget(page)
         disposition.addLayout(onglets)
         defilement = QScrollArea()
         defilement.setWidgetResizable(True)

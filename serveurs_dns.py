@@ -75,6 +75,10 @@ FOURNISSEURS = (
     Fournisseur("dns4eu_pub", "DNS4EU", "pub", "pub", ("86.54.11.13", "86.54.11.213"),
                 ("2a13:1001::86:54:11:13", "2a13:1001::86:54:11:213"),
                 MENACES + ("botnets", "pub", "pisteurs"), "av_europe", "in_casse", "europe"),
+    # https://controld.com/free-dns et https://controld.com/blog/control-d-vs-quad9/, lus le 2 janvier 2027
+    Fournisseur("controld_pub", "Control D", "pub", "pub", ("76.76.2.2", "76.76.10.2"),
+                ("2606:1a40::2", "2606:1a40:1::2"),
+                MENACES + ("pub", "pisteurs"), None, "in_casse", None),
 
     Fournisseur("cloudflare_famille", "Cloudflare", "famille", "famille", ("1.1.1.3", "1.0.0.3"),
                 ("2606:4700:4700::1113", "2606:4700:4700::1003"),
