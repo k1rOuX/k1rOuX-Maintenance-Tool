@@ -676,6 +676,7 @@ class CoreMaintenance(Diagnostic):
         self.reseau = None  # réparation à proposer ; "" : plus aucune
         self.panne = None  # résumé du dernier diagnostic réseau
         self.a_voir = None  # « hosts » et « proxy », s'ils sont à vérifier, après un diagnostic
+        self.securite = None  # « antivirus » et « exclusions », s'ils sont à voir
         self.dns = None  # DNS en panne : ce que la fenêtre de choix doit afficher
         self.dns_restaurable = None  # un réglage DNS d'origine est enregistré
         self.etat = None  # (niveau, nombre) pour la pastille du tableau de bord
@@ -1211,6 +1212,7 @@ try { $c = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
         return not alertes, "\n".join([resume] + lignes)
 
     def system_info(self):
+        import securite  # pas en tête : ce module a besoin de celui-ci
         # chaque donnée est isolée : une requête en échec n'efface pas les autres
         script = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'
 $i = [Globalization.CultureInfo]::InvariantCulture  # calendrier fixe, quel que soit le pays
@@ -1229,9 +1231,6 @@ A barrette { Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "$($_.Capac
 A gpu { Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" } }
 A ip { CARTES | ForEach-Object { "$($_.IPv4Address.IPAddress) ($($_.InterfaceAlias))" } }
 A mac { Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { "$($_.MacAddress) ($($_.Name))" } }
-A secureboot { Confirm-SecureBootUEFI }
-A tpm { (Get-Tpm).TpmReady }
-A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
 """.replace("CARTES", serveurs_dns.CARTES)
         code, sortie = self._executer(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -1246,22 +1245,24 @@ A defender { (Get-MpComputerStatus).RealTimeProtectionEnabled }
         lignes = []
         for section, cles in (("si_systeme", ("os", "version", "installe", "allume", "nom")),
                               ("si_materiel", ("cpu", "carte", "bios", "memoire", "barrette", "gpu")),
-                              ("si_reseau", ("ip", "mac", "secureboot", "tpm", "defender"))):
+                              ("si_reseau", ("ip", "mac"))):
             lignes.append("▸ " + t(self.langue, section))
             for cle in cles:
                 for v in donnees.get(cle, ["—"]):
-                    if v in ("True", "False"):
-                        v = t(self.langue, "oui" if v == "True" else "non")
-                    else:
-                        if cle in ("memoire", "barrette"):
-                            v = DECIMALE_GB.sub(
-                                lambda m: nombre(self.langue, float(f"{m[1]}.{m[2]}")), v)
-                        v = lisible(self.langue, v)
+                    if cle in ("memoire", "barrette"):
+                        v = DECIMALE_GB.sub(
+                            lambda m: nombre(self.langue, float(f"{m[1]}.{m[2]}")), v)
+                    v = lisible(self.langue, v)
                     if self.langue == "fr":
                         v = v.replace(" GB", " Go")
                     else:
                         v = re.sub(r"(\d+) j ", r"\1 d ", v)
                     lignes.append(f"{t(self.langue, 'si_' + cle):<23}: {v}")
+        details, self.securite, graves = securite.examiner(self)
+        lignes += ["▸ " + t(self.langue, "si_securite"), *details]
+        if graves:
+            self.partiel = True
+            lignes.insert(0, t(self.langue, "sec_points_un" if graves == 1 else "sec_points_deux"))
         return True, "\n".join(lignes)
 
     def network_test(self):

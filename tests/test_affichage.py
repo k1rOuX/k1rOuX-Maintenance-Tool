@@ -896,7 +896,7 @@ class DefilementAuDoigt(unittest.TestCase):
                 with self.subTest(os.path.basename(chemin), zone=nom):
                     self.assertGreaterEqual(code.count(f"defiler_au_doigt({nom})"),
                                             code.count(f"{nom} = Q") + code.count(f"{nom} = Texte("))
-        self.assertEqual(zones, 8)  # sans les listes à cocher et le journal, déjà prévus
+        self.assertEqual(zones, 9)  # sans les listes à cocher et le journal, déjà prévus
 
 
 class FenetreParLangue(unittest.TestCase):

@@ -53,6 +53,7 @@ from orphelins import FenetreOrphelins
 import maj
 import mensuelle
 import redirections
+import securite
 from notification import LogoAnime, Notification
 from memoire import TESTS
 from performances import PARTS
@@ -438,8 +439,8 @@ class Pastille(QPushButton):
         self.setStyleSheet(f"QPushButton {{ border:2px solid {couleur}; }}")
 
 
-# « libellé aligné : valeur » (Informations système, mesure des performances)
-LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{23}): ")
+# « libellé aligné : valeur » (Informations système, mesure des performances), un symbole devant ou non
+LIBELLE = re.compile(r"^\s*(?=\S)(?:.{18}|.{23}|[✅🔵🟠] .{22}): ")
 # retrait ou heure, puis symbole, d'une ligne du journal : la suite d'une ligne longue s'y aligne
 RETRAIT = re.compile(r"^(?:\u00a0{6}\s*|\[\d\d:\d\d:\d\d\] )(?:[▸⬆💡✅⚠❌🔴🟠🔵•↳]\ufe0f?\s+)?")
 
@@ -862,6 +863,7 @@ class Worker(QThread):
         self.erreurs = None
         self.reseau = None
         self.a_voir = None
+        self.securite = None
         self.dns = None
         self.dns_restaurable = None
         self.depuis_outil = False  # DNS changés depuis Outils : la tuile réseau n'en dit rien
@@ -961,6 +963,8 @@ class Worker(QThread):
                 self.a_voir = cores[cle].a_voir
                 self.dns = cores[cle].dns
                 self.dns_restaurable = cores[cle].dns_restaurable
+            if cores[cle].securite is not None:
+                self.securite = cores[cle].securite
 
     def repondre(self, continuer):
         """Appelée par la fenêtre : libère la maintenance, suspendue par sa question."""
@@ -1017,6 +1021,7 @@ class Worker(QThread):
                 self.reseau = core.reseau
                 self.a_voir = core.a_voir
                 self.dns = core.dns
+            self.securite = core.securite
             if cle == "dnstool":
                 self.dns = core.dns
             if core.dns_restaurable is not None:
@@ -1232,6 +1237,12 @@ class MainWindow(QMainWindow):
         self.bouton_proxy.clicked.connect(self.ouvrir_proxy)
         self.verifier_reglages = self.cote_a_cote(self.bouton_hosts, self.bouton_proxy)
         principal.addWidget(self.verifier_reglages)
+        # de même après « Informations système »
+        self.bouton_antivirus, self.bouton_exclusions = QPushButton(), QPushButton()
+        self.bouton_antivirus.clicked.connect(lambda: maj.ouvrir(maj.SECURITE_WINDOWS))
+        self.bouton_exclusions.clicked.connect(self.ouvrir_exclusions)
+        self.verifier_securite = self.cote_a_cote(self.bouton_antivirus, self.bouton_exclusions)
+        principal.addWidget(self.verifier_securite)
         self.site_memtest, self.diagnostic_memoire = QPushButton(), QPushButton()
         self.site_memtest.setObjectName("principal")
         self.site_memtest.clicked.connect(self.ouvrir_memtest)
@@ -1548,6 +1559,8 @@ class MainWindow(QMainWindow):
         self.restaurer_dns.setText(t(self.langue, "op_dnsrestore"))
         self.bouton_hosts.setText(t(self.langue, "hosts_voir"))
         self.bouton_proxy.setText(t(self.langue, "proxy_reglages"))
+        self.bouton_antivirus.setText("🛡 " + t(self.langue, "sec_ouvrir"))
+        self.bouton_exclusions.setText("🛡 " + t(self.langue, "sec_voir"))
         self.site_memtest.setText(t(self.langue, "mem_site"))
         self.diagnostic_memoire.setText(t(self.langue, "mem_windows"))
         if self.suite_reseau:
@@ -2517,16 +2530,28 @@ class MainWindow(QMainWindow):
             maj.ouvrir(maj.PAGE_MEMTEST)
 
     def montrer_a_voir(self, reglages):
-        """Un bouton par réglage à vérifier ; le premier est coloré, comme ailleurs."""
-        for cle, bouton in (("hosts", self.bouton_hosts), ("proxy", self.bouton_proxy)):
-            bouton.setVisible(cle in reglages)
-            bouton.setObjectName("principal" if reglages and cle == reglages[0] else "")
+        self.montrer_rangee(self.verifier_reglages, reglages,
+                            hosts=self.bouton_hosts, proxy=self.bouton_proxy)
+
+    def montrer_securite(self, points):
+        self.montrer_rangee(self.verifier_securite, points,
+                            antivirus=self.bouton_antivirus, exclusions=self.bouton_exclusions)
+
+    @staticmethod
+    def montrer_rangee(rangee, a_verifier, **boutons):
+        """Un bouton par élément à vérifier ; le premier est coloré, comme ailleurs."""
+        for cle, bouton in boutons.items():
+            bouton.setVisible(cle in a_verifier)
+            bouton.setObjectName("principal" if a_verifier and cle == a_verifier[0] else "")
             bouton.style().unpolish(bouton)  # le style dépend du nom
             bouton.style().polish(bouton)
-        self.verifier_reglages.setVisible(bool(reglages))
+        rangee.setVisible(bool(a_verifier))
 
     def ouvrir_hosts(self):
         redirections.FenetreHosts(self, self.langue).exec_()
+
+    def ouvrir_exclusions(self):
+        securite.FenetreExclusions(self, self.langue).exec_()
 
     def ouvrir_proxy(self):
         if oui_non(self, t(self.langue, "op_net"), t(self.langue, "confirmer_proxy"), self.langue,
@@ -2786,6 +2811,7 @@ class MainWindow(QMainWindow):
         self.reparer_windows.setEnabled(libre)
         self.bouton_reseau.setEnabled(libre)
         self.verifier_reglages.setEnabled(libre)
+        self.verifier_securite.setEnabled(libre)
         self.confirmer_memoire.setEnabled(libre)
         self.restaurer_dns.setEnabled(libre)
         self.maj.setEnabled(libre)
@@ -2855,6 +2881,8 @@ class MainWindow(QMainWindow):
             self.bouton_reseau.setVisible(bool(self.suite_reseau))
         if self.worker.a_voir is not None:
             self.montrer_a_voir(self.worker.a_voir)
+        if self.worker.securite is not None:
+            self.montrer_securite(self.worker.securite)
         if self.worker.erreur_memoire is not None:
             self.confirmer_memoire.setVisible(self.worker.erreur_memoire)
         if self.worker.maj is not None:

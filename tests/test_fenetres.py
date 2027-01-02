@@ -518,7 +518,7 @@ class Coeur:
     """Remplace CoreMaintenance : note les étapes lancées, sans toucher au PC."""
     partiel, annule, etat, rapport = False, False, None, ""
     categories = erreurs_disque = reseau = a_voir = dns = None
-    dns_restaurable = erreur_memoire = None
+    dns_restaurable = erreur_memoire = securite = None
     maj_disponibles = gros_fichiers = None
     paquets, a_cibler = [], set()
 
@@ -2531,7 +2531,7 @@ class FinDeMaintenance(VraieFenetre):
         fenetre = self.ouvrir()
         fenetre.worker, fenetre.debut = mock.Mock(cles=["clean"], erreurs=None, maj=None,
                                                   dns_restaurable=None, reseau=None, a_voir=None,
-                                                  erreur_memoire=None, fichiers=None,
+                                                  erreur_memoire=None, securite=None, fichiers=None,
                                                   abandon=False), time.monotonic()
         fenetre.afficher_bilan([("Nettoyage temporaire", True, "✅")])
         self.assertFalse(fenetre.fin_maintenance.isVisibleTo(fenetre))

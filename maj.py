@@ -17,6 +17,8 @@ PAGE = f"https://github.com/{DEPOT}"
 PAGE_TELECHARGEMENT = f"{PAGE}/releases/latest"
 PAGE_MEMTEST = "https://www.memtest.org/"
 REGLAGES_PROXY = "ms-settings:network-proxy"  # page des Réglages de Windows, sans accès au réseau
+# « Protection contre les virus et menaces », réglages : les exclusions sont en bas de cette page
+SECURITE_WINDOWS = "windowsdefender://threatsettings/"
 API = f"https://api.github.com/repos/{DEPOT}/releases/latest"
 
 
